@@ -1,8 +1,14 @@
 ﻿function Get-CegaVersion([string]$Root) {
+    $Root=Get-CegaPayloadRoot $Root
     $info = Get-Content -LiteralPath (Join-Path $Root 'version.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($info.product -ne 'Cega Company' -or $info.schemaVersion -ne 1 -or $info.version -notmatch '^\d+\.\d{2,}(\.\d+)?$') { throw 'Invalid Cega Company version.json.' }
-    if ($info.repository -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' -or $info.assetName -ne 'CegaCompany-Lite.zip') { throw 'Invalid GitHub release configuration.' }
+    if ($info.repository -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' -or $info.assetName -notin @('CegaCompany.zip','CegaCompany-Lite.zip')) { throw 'Invalid GitHub release configuration.' }
     return $info
+}
+
+function Get-CegaPayloadRoot([string]$Root) {
+    if (Test-Path -LiteralPath (Join-Path $Root 'app/version.json') -PathType Leaf) { return (Join-Path $Root 'app') }
+    return $Root
 }
 
 function Test-CegaServiceName([string]$Name) {
@@ -10,6 +16,8 @@ function Test-CegaServiceName([string]$Name) {
 }
 
 function Set-CegaReleaseVisibility([string]$Root) {
+    if (Test-Path -LiteralPath (Join-Path $Root 'app/version.json')) { return }
+    if ((Split-Path -Leaf $Root) -eq 'app' -and (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $Root) 'START.cmd'))) { return }
     # Windows visibility only. Do not recurse, follow links, or alter personal files.
     if (!(Test-Path -LiteralPath $Root -PathType Container) -or (Test-Path -LiteralPath (Join-Path $Root '.git')) -or (Test-Path -LiteralPath (Join-Path $Root '.source-layout'))) { return }
     try { $items=@(Get-ChildItem -LiteralPath $Root -Force -ErrorAction Stop) }

@@ -1,44 +1,33 @@
 ﻿param([string]$Artifacts,[string]$FixtureParent=$env:TEMP,[string]$LegacyRoot)
 $ErrorActionPreference='Stop'
 $repo=Split-Path -Parent $PSScriptRoot
-if (!$Artifacts) {
-    $artifactRoot=$repo
-    if (Test-Path -LiteralPath (Join-Path $repo '.source-layout')) { $artifactRoot=Split-Path -Parent $repo }
-    $Artifacts=Join-Path $artifactRoot 'dist'
-}
+if (!$Artifacts) { $Artifacts=Join-Path (Split-Path -Parent $repo) 'dist' }
 . (Join-Path $repo 'Update.ps1')
 function Assert-True($Value,[string]$Message) { if(!$Value){throw $Message} }
-$fixture=Join-Path $FixtureParent ('cega-visibility-'+[guid]::NewGuid().ToString('N'))
-$expanded=Join-Path $fixture 'Release with spaces'
+$fixture=Join-Path $FixtureParent ('cega-layout-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $fixture | Out-Null
-$zip=Join-Path $Artifacts 'CegaCompany-Lite.zip'
-Expand-CegaRelease $zip $expanded
+$expanded=Join-Path $fixture 'Release with spaces'
+Expand-CegaRelease (Join-Path $Artifacts 'CegaCompany.zip') $expanded
 Test-CegaReleaseFiles $expanded (Get-CegaVersion $repo).version 'Gladn/Cega-Company' | Out-Null
-if ($LegacyRoot) {
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command ('. '''+(Join-Path $LegacyRoot 'Update.ps1')+'''; Test-CegaReleaseFiles '''+$expanded+''' '''+(Get-CegaVersion $repo).version+''' ''Gladn/Cega-Company'' | Out-Null')
-    Assert-True ($LASTEXITCODE -eq 0) 'Legacy updater rejected the release.'
+$names=@((Get-ChildItem -LiteralPath $expanded -Force).Name | Sort-Object)
+Assert-True (($names -join '|') -eq 'app|Lethal_Company_Mods.md|README.md|START.cmd') ('Unexpected physical root: '+($names -join ', '))
+foreach($name in @('Common.ps1','CegaCompany.ps1','version.json','release-manifest.json','Build.ps1')) {
+    Assert-True (Test-Path -LiteralPath (Join-Path $expanded ('app/'+$name))) "Missing app file: $name"
 }
-$visible=@((Get-ChildItem -LiteralPath $expanded).Name | Sort-Object)
-Assert-True (($visible -join '|') -eq 'Lethal_Company_Mods.md|README.md|START.cmd') ('Unexpected visible files: '+($visible -join ', '))
-Set-Content -LiteralPath (Join-Path $expanded 'my-notes.txt') 'personal file'
-New-Item -ItemType Directory -Path (Join-Path $expanded 'package-cache'),(Join-Path $expanded '.cega'),(Join-Path $expanded 'BuildInfo-fixture') | Out-Null
-$before=@{}
-foreach($file in Get-ChildItem $expanded -Recurse -File -Force){$before[$file.FullName]=(Get-FileHash -LiteralPath $file.FullName).Hash}
-Set-CegaReleaseVisibility $expanded
-Set-CegaReleaseVisibility $expanded
-foreach($path in $before.Keys){Assert-True ((Get-FileHash -LiteralPath $path).Hash -eq $before[$path]) 'Visibility changed file content.'}
-Assert-True (Test-Path -LiteralPath (Join-Path $expanded 'my-notes.txt')) 'Personal file was hidden.'
-Assert-True ((Get-ChildItem -LiteralPath $expanded).Name -contains 'my-notes.txt') 'Personal file visibility changed.'
-foreach($name in @('package-cache','.cega','BuildInfo-fixture')) {
-    Assert-True ((Get-Item -LiteralPath (Join-Path $expanded $name) -Force).Attributes -band [IO.FileAttributes]::Hidden) "Runtime folder remained visible: $name"
-}
-$archive=[IO.Compression.ZipFile]::OpenRead($zip)
-try {
-    foreach($name in @('Common.ps1','version.json','release-manifest.json','extras/','source/')) {
-        Assert-True ($archive.GetEntry($name).ExternalAttributes -band [int][IO.FileAttributes]::Hidden) "ZIP visibility metadata missing: $name"
-    }
-} finally { $archive.Dispose() }
-# Exercise START.cmd, without game operations or any startup network request.
+Assert-True (!(Test-Path -LiteralPath (Join-Path $expanded 'app/.source-layout'))) 'Source-only marker shipped.'
 $startup=& $env:ComSpec /d /c ('"'+(Join-Path $expanded 'START.cmd')+'" -Action Check -SkipStartupCheck') 2>&1
 Assert-True ($LASTEXITCODE -eq 0) ('START.cmd failed: '+($startup -join ' '))
-Write-Host 'PASS: three visible release files, hidden ZIP metadata, unchanged bytes, personal-file preservation, runtime folders and START.cmd.'
+$game=Join-Path $fixture 'game'
+New-Item -ItemType Directory -Path (Join-Path $game 'Lethal Company_Data') | Out-Null
+Set-Content -LiteralPath (Join-Path $game 'Lethal Company.exe') 'fixture only'
+$info=@('1','0') | & $env:ComSpec /d /c ('"'+(Join-Path $expanded 'START.cmd')+'" -SkipStartupCheck -GamePath "'+$game+'"') 2>&1
+Assert-True ($LASTEXITCODE -eq 0 -and ($info -join ' ').Contains((Join-Path $expanded 'Lethal_Company_Mods.md'))) 'Information points to the wrong document folder.'
+if ($LegacyRoot) {
+    $legacy=Join-Path $fixture 'legacy'
+    Expand-CegaRelease (Join-Path $Artifacts 'CegaCompany-Lite.zip') $legacy
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command ('. '''+(Join-Path $LegacyRoot 'Update.ps1')+'''; Test-CegaReleaseFiles '''+$legacy+''' '''+(Get-CegaVersion $repo).version+''' ''Gladn/Cega-Company'' | Out-Null')
+    Assert-True ($LASTEXITCODE -eq 0) 'Legacy updater rejected its compatibility package.'
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $legacy 'CegaCompany.ps1') -Action Check -SkipStartupCheck
+    Assert-True ($LASTEXITCODE -eq 0) 'Legacy compatibility entry failed.'
+}
+Write-Host 'PASS: physical four-entry root, app manifest and scripts, fresh START.cmd, information paths and legacy compatibility package.'

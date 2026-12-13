@@ -18,7 +18,7 @@ $AppHome=[IO.Path]::GetFullPath($AppHome).TrimEnd('\')
 . (Join-Path $root 'Update.ps1')
 
 function Start-CegaConsole([string]$ReleaseRoot, [string]$ApplicationHome, [string]$Mode, [string]$Game) {
-    $arguments=@('-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $ReleaseRoot 'CegaCompany.ps1'),'-Action',$Mode,'-AppHome',$ApplicationHome)
+    $arguments=@('-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path (Get-CegaPayloadRoot $ReleaseRoot) 'CegaCompany.ps1'),'-Action',$Mode,'-AppHome',$ApplicationHome)
     if ($Game) { $arguments+=@('-GamePath',$Game) }
     if ($SkipStartupCheck) { $arguments+='-SkipStartupCheck' }
     & powershell.exe @arguments | Out-Host
@@ -27,7 +27,7 @@ function Start-CegaConsole([string]$ReleaseRoot, [string]$ApplicationHome, [stri
 
 function Show-CegaInformation {
     $documentRoot=$root
-    if (Test-Path -LiteralPath (Join-Path $root '.source-layout')) { $documentRoot=Split-Path -Parent $root }
+    if (!(Test-Path -LiteralPath (Join-Path $root 'README.md'))) { $documentRoot=Split-Path -Parent $root }
     $packages=@(Get-Content -LiteralPath (Join-Path $root 'MODS-LOCK.txt') | Where-Object { $_.Trim() })
     $catalog=Get-Content -LiteralPath (Join-Path $root 'source/mod-descriptions.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     Write-Host ''
@@ -46,7 +46,7 @@ function Show-CegaInformation {
 try {
     Set-CegaReleaseVisibility $root
     if ($AppHome -ine $root) { Set-CegaReleaseVisibility $AppHome }
-    $active=Get-CegaActiveRelease $AppHome $root
+    $active=Get-CegaPayloadRoot (Get-CegaActiveRelease $AppHome $root)
     if ($active -ine $root) { exit (Start-CegaConsole $active $AppHome $Action $GamePath) }
     $config=Get-CegaVersion $root
     if ($Action -eq 'SelfTest') {

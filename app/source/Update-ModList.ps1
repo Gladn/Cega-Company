@@ -9,7 +9,7 @@ $rootIds = @(Get-Content -LiteralPath (Join-Path $ReleaseRoot 'mods.txt') -Encod
 $lockName = 'MODS-LOCK.txt'
 $documentRoot=$ReleaseRoot
 $lockLink=$lockName
-if (Test-Path -LiteralPath (Join-Path $ReleaseRoot '.source-layout')) {
+if ((Split-Path -Leaf $ReleaseRoot) -eq 'app' -and (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $ReleaseRoot) 'START.cmd'))) {
     $documentRoot=Split-Path -Parent $ReleaseRoot
     $lockLink='app/'+$lockName
 }

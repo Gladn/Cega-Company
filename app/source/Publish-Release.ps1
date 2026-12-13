@@ -23,7 +23,8 @@ try {
     $zip=Join-Path $artifactDirectory $config.assetName
     & git push origin HEAD
     if ($LASTEXITCODE -ne 0) { throw 'Cannot publish the release commit to origin.' }
-    & gh release create $tag $zip ($zip+'.sha256') --repo $config.repository --target $commit --title ('Cega Company '+$config.version) --notes-file $notes --latest
+    $legacy=Join-Path $artifactDirectory 'CegaCompany-Lite.zip'
+    & gh release create $tag $zip ($zip+'.sha256') $legacy ($legacy+'.sha256') --repo $config.repository --target $commit --title ('Cega Company '+$config.version) --notes-file $notes --latest
     if ($LASTEXITCODE -ne 0) { throw 'GitHub release publication failed.' }
     Write-Host 'ГОТОВО: релиз опубликован.' -ForegroundColor Green
 } finally { Pop-Location }

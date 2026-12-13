@@ -8,9 +8,9 @@ function Get-CegaLatestRelease($Config) {
     $tag = [string]$release.tag_name
     $version = $tag -replace '^v',''
     if ($version -notmatch '^\d+\.\d{2,}(\.\d+)?$') { throw "Unsupported release tag: $tag" }
-    $zip = @($release.assets | Where-Object name -eq $Config.assetName)
-    $hash = @($release.assets | Where-Object name -eq ($Config.assetName+'.sha256'))
-    if ($zip.Count -ne 1 -or $hash.Count -ne 1) { throw 'GitHub release must contain the Lite ZIP and its SHA256 file.' }
+    $zip = @($release.assets | Where-Object name -eq 'CegaCompany.zip')
+    $hash = @($release.assets | Where-Object name -eq 'CegaCompany.zip.sha256')
+    if ($zip.Count -ne 1 -or $hash.Count -ne 1) { throw 'GitHub release must contain CegaCompany.zip and its SHA256 file.' }
     $prefix = 'https://github.com/'+$Config.repository+'/releases/download/'
     foreach ($asset in @($zip[0],$hash[0])) {
         if (![string]$asset.browser_download_url -or !$asset.browser_download_url.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)) { throw 'Unexpected release asset URL.' }
@@ -24,7 +24,7 @@ function Get-CegaDownload([string]$Url, [string]$Path) {
 
 function Test-CegaArchiveHash([string]$Zip, [string]$Checksum, [string]$Digest) {
     $value = [IO.File]::ReadAllText($Checksum).Trim()
-    if ($value -notmatch '^([A-Fa-f0-9]{64})(\s+\*?CegaCompany-Lite\.zip)?$') { throw 'Invalid SHA256 checksum file.' }
+    if ($value -notmatch '^([A-Fa-f0-9]{64})(\s+\*?CegaCompany(?:-Lite)?\.zip)?$') { throw 'Invalid SHA256 checksum file.' }
     $expected = $Matches[1]
     $actual = (Get-FileHash -LiteralPath $Zip -Algorithm SHA256).Hash
     if ($actual -ine $expected) { throw 'Downloaded ZIP checksum mismatch; update stopped.' }
@@ -61,7 +61,10 @@ function Test-CegaReleaseFiles([string]$Root, [string]$Version, [string]$Reposit
     $Root=(Resolve-Path -LiteralPath $Root).ProviderPath
     $config = Get-CegaVersion $Root
     if ($config.version -ne $Version -or $config.repository -cne $Repository) { throw 'Release version/repository does not match GitHub.' }
-    $manifest = Get-Content -LiteralPath (Join-Path $Root 'release-manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    $payload=Get-CegaPayloadRoot $Root
+    $prefix=if ($payload -ine $Root) { 'app/' } else { '' }
+    $manifestPath=$prefix+'release-manifest.json'
+    $manifest = Get-Content -LiteralPath (Join-Path $Root $manifestPath) -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($manifest.product -ne 'Cega Company' -or $manifest.version -ne $Version -or $manifest.schemaVersion -ne 1) { throw 'Invalid release file manifest.' }
     $seen=@{}
     foreach ($entry in $manifest.files) {
@@ -73,16 +76,18 @@ function Test-CegaReleaseFiles([string]$Root, [string]$Version, [string]$Reposit
     }
     foreach ($file in Get-ChildItem -LiteralPath $Root -Recurse -File -Force) {
         $relative=$file.FullName.Substring($Root.TrimEnd('\').Length+1).Replace('\','/')
-        if ($relative -ne 'release-manifest.json' -and !$seen.ContainsKey($relative)) { throw "Unexpected release file: $relative" }
+        if ($relative -ne $manifestPath -and !$seen.ContainsKey($relative)) { throw "Unexpected release file: $relative" }
     }
     foreach ($required in @('CegaCompany.ps1','Build.ps1','AutoInstall.ps1','Remove.ps1','Common.ps1','Update.ps1','Compatibility.ps1','Validation.ps1','Presets.ps1','README.md','MODS-LOCK.txt','mods.txt','Lethal_Company_Mods.md','version.json','START.cmd')) {
-        if (!$seen.ContainsKey($required)) { throw "Required release file missing: $required" }
+        $path=$required
+        if ($required -notin @('START.cmd','README.md','Lethal_Company_Mods.md')) { $path=$prefix+$required }
+        if (!$seen.ContainsKey($path)) { throw "Required release file missing: $path" }
     }
     return $config
 }
 
 function Invoke-CegaReleaseInstall([string]$ReleaseRoot, [string]$Game, [string]$Cache) {
-    & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File (Join-Path $ReleaseRoot 'Build.ps1') -GamePath $Game -DownloadCache $Cache | Out-Host
+    & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File (Join-Path (Get-CegaPayloadRoot $ReleaseRoot) 'Build.ps1') -GamePath $Game -DownloadCache $Cache | Out-Host
     if ($LASTEXITCODE -ne 0) { throw 'New release installation failed. The previous active installer is retained.' }
 }
 
@@ -104,7 +109,7 @@ function Install-CegaUpdate([string]$ApplicationHome, [string]$CurrentRoot, [str
     New-Item -ItemType Directory -Path $stateRoot -Force | Out-Null
     $work=Get-CegaChildPath $ApplicationHome ('.cega/download-'+[guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $work | Out-Null
-    $zip=Join-Path $work 'CegaCompany-Lite.zip'
+    $zip=Join-Path $work 'CegaCompany.zip'
     $checksum=$zip+'.sha256'
     Get-CegaDownload $latest.ZipUrl $zip
     Get-CegaDownload $latest.HashUrl $checksum

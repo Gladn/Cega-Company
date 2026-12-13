@@ -69,16 +69,17 @@ if (!$Artifacts) {
     $Artifacts=Join-Path $artifactRoot 'dist'
     & (Join-Path $repo 'source/New-Release.ps1') -OutputDirectory $Artifacts
 }
-$sourceZip=Join-Path $Artifacts 'CegaCompany-Lite.zip'
+$sourceZip=Join-Path $Artifacts 'CegaCompany.zip'
 $nextSource=Join-Path $fixture 'next-source'
 Expand-CegaRelease $sourceZip $nextSource
 $version=Get-CegaVersion $nextSource
 $version.version=$nextVersion
-Write-CegaJson (Join-Path $nextSource 'version.json') $version
+$nextPayload=Get-CegaPayloadRoot $nextSource
+Write-CegaJson (Join-Path $nextPayload 'version.json') $version
 $nextArtifacts=Join-Path $fixture 'next-artifacts'
-& (Join-Path $nextSource 'source/New-Release.ps1') -OutputDirectory $nextArtifacts -UpdatedDate '2026-12-13'
-$fakeZip=Join-Path $nextArtifacts 'CegaCompany-Lite.zip'
-$fake=[pscustomobject]@{Version=$nextVersion;Tag=('v'+$nextVersion);ZipUrl='https://github.com/Gladn/Cega-Company/releases/download/v1.02/CegaCompany-Lite.zip';HashUrl='https://github.com/Gladn/Cega-Company/releases/download/v1.02/CegaCompany-Lite.zip.sha256';Digest='sha256:'+(Get-FileHash $fakeZip).Hash.ToLowerInvariant()}
+& (Join-Path $nextPayload 'source/New-Release.ps1') -ReleaseRoot $nextSource -OutputDirectory $nextArtifacts -UpdatedDate '2026-12-13'
+$fakeZip=Join-Path $nextArtifacts 'CegaCompany.zip'
+$fake=[pscustomobject]@{Version=$nextVersion;Tag=('v'+$nextVersion);ZipUrl='https://github.com/Gladn/Cega-Company/releases/download/v1.02/CegaCompany.zip';HashUrl='https://github.com/Gladn/Cega-Company/releases/download/v1.02/CegaCompany.zip.sha256';Digest='sha256:'+(Get-FileHash $fakeZip).Hash.ToLowerInvariant()}
 $script:installCalls=0; $script:failInstall=$false; $script:corruptHash=$false
 function Get-CegaLatestRelease($Config) { return $fake }
 function Get-CegaDownload([string]$Url,[string]$Path) {
@@ -103,6 +104,9 @@ Assert-True ((Get-CegaInstalledVersion $game) -eq $nextVersion) 'Updated game re
 $again=Install-CegaUpdate $app $next $game
 Assert-True ($null -eq $again -and $script:installCalls -eq 1) 'Up-to-date update reinstalled unexpectedly.'
 Write-Host "PASS: verified update $currentVersion -> $nextVersion, activation, receipt, no-op when current."
+$launch=& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'CegaCompany.ps1') -Action Check -SkipStartupCheck -AppHome $app -GamePath $game
+Assert-True ($LASTEXITCODE -eq 0 -and ($launch -join ' ').Contains("Cega Company: $nextVersion")) 'Console did not delegate to the active app payload.'
+Write-Host 'PASS: console delegates to the activated clean-layout payload.'
 
 $script:failInstall=$true
 $failedApp=Join-Path $fixture 'failed-app'
