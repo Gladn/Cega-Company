@@ -54,6 +54,7 @@ namespace CEGACompany
             Patch(harmony, RequireMethod(extraction, "PlayAudioLocal"), "ValidExtractionAudio");
             emoteType = RequireType("TooManyEmotes.Patches.ThirdPersonEmoteController");
             Patch(harmony, RequireMethod(emoteType, "OnStopCustomEmoteLocal"), "CanStopEmote");
+            TrapCompatibility.Install(harmony);
             Application.logMessageReceived += OnUnityLog;
             log.LogInfo("Gameplay guards ready: server fuel timers, enemy indices, meteor lifetime, pickup parenting, extraction audio and session UI.");
         }

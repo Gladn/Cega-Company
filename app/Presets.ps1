@@ -1,5 +1,9 @@
 ﻿function Apply-CegaPresets([string]$BepRoot) {
     $files = @(
+        'config\com.insanitymod.lethalcompany.cfg',
+        'config\MoreScreams.cfg',
+        'config\org.lethalcompanymodding.shipinventoryupdated.cfg',
+        'plugins\LethalCompanyModding-ShipInventoryUpdated\Languages\ru.json',
         'plugins\CEGARuntimeFixes\CEGARuntimeFixes.dll',
         'config\TestAccount666.GoodItemScan.cfg',
         'config\AutoTranslatorConfig.ini',

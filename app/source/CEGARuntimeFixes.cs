@@ -11,13 +11,14 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.runtimefixes", "CEGA Runtime Fixes", "1.1.0")]
+    [BepInPlugin("cega.company.runtimefixes", "CEGA Runtime Fixes", "1.2.0")]
     [BepInDependency("LCBetterSaves", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("rectorado.JKConfig", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("imabatby.lethallevelloader", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("Emil.UsualScrap", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("com.malco.lethalcompany.moreshipupgrades", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("FlipMods.TooManyEmotes", BepInDependency.DependencyFlags.HardDependency)]
+    [BepInDependency("HQ_Team.LethalThingsReloaded.Internals", BepInDependency.DependencyFlags.HardDependency)]
     public sealed class RuntimeFixes : BaseUnityPlugin
     {
         private Harmony harmony;

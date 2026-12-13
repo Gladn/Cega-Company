@@ -49,5 +49,13 @@ try {
     foreach($name in @('Initialize','AttemptPlaySound','SetNextTime')){Get-Method $behaviour $name|Out-Null}
     $sample=@($skin.MainModule.GetType('SkinwalkersCompat.SkinwalkerModPersistent').Methods|Where-Object {$_.Name -eq 'TryGetSample' -and $_.Parameters.Count -eq 2 -and $_.ReturnType.FullName -eq 'System.Boolean'})
     if($sample.Count -ne 1){throw 'Voice sample hook signature changed.'}
+    $trapDll=Get-ChildItem (Join-Path $ReleaseRoot 'BepInEx/plugins/HQ_Team-LethalThingsReloaded') -Recurse -Filter LethalThings.dll|Select-Object -First 1
+    $trap=(Open-Assembly $trapDll.FullName).MainModule.GetType('LethalThings.MonoBehaviours.TeleporterTrap')
+    foreach($name in @('OnTriggerStay','TeleportEnemy','TeleportEnemyCoroutine','PlayPrimeServerRpc')) {
+        Get-Method $trap $name|Out-Null
+    }
+    foreach($name in @('teleportCooldown','teleportingAI')) {
+        if(!@($trap.Fields|Where-Object Name -eq $name).Count){throw "Missing trap field: $name"}
+    }
     Write-Host 'PASS: real pinned DLL targets, RPC execution stage, both pickup sites, camera calls, server defusal write and the exact LGU sound-category bug.'
 } finally { foreach($a in $assemblies){$a.Dispose()} }

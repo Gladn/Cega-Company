@@ -88,3 +88,7 @@ coderCleric-Poltergeist-1.2.12
 SCREAMFORME-Poltergeist_Possession-1.0.0
 RTLC-XUnity_AutoTranslator-5.6.11
 Y4NGZ313-Y4NGZContent-1.1.1
+CptDristyler-InsanityModV81-1.0.8
+egeadam-MoreScreams-1.0.3
+LethalResonance-LETHALRESONANCE-4.7.8
+LethalCompanyModding-ShipInventoryUpdated-2.0.10

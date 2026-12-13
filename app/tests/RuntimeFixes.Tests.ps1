@@ -5,7 +5,7 @@ $fixture=Join-Path (Resolve-Path -LiteralPath $FixtureParent).ProviderPath ('run
 New-Item -ItemType Directory -Path $fixture | Out-Null
 $compiler=Join-Path $env:WINDIR 'Microsoft.NET/Framework/v4.0.30319/csc.exe'
 $exe=Join-Path $fixture 'Regression.exe'
-& $compiler /nologo /target:exe /nowarn:0067,0649 ('/out:'+$exe) (Join-Path $PSScriptRoot 'RuntimeFixes.Harness.cs') (Join-Path $PSScriptRoot 'GameplayFixes.Harness.cs') (Join-Path $PSScriptRoot 'VoiceProfile.Harness.cs') (Join-Path $ReleaseRoot 'source/CEGARuntimeFixes.cs') (Join-Path $ReleaseRoot 'source/CEGAGameplayFixes.cs') (Join-Path $ReleaseRoot 'source/CEGAMimicBalance.cs') (Join-Path $ReleaseRoot 'source/CEGAVoiceProfile.cs') (Join-Path $ReleaseRoot 'source/CEGABackgroundMusic.cs')
+& $compiler /nologo /target:exe /nowarn:0067,0649 ('/out:'+$exe) (Join-Path $PSScriptRoot 'RuntimeFixes.Harness.cs') (Join-Path $PSScriptRoot 'GameplayFixes.Harness.cs') (Join-Path $PSScriptRoot 'VoiceProfile.Harness.cs') (Join-Path $ReleaseRoot 'source/CEGARuntimeFixes.cs') (Join-Path $ReleaseRoot 'source/CEGAGameplayFixes.cs') (Join-Path $ReleaseRoot 'source/CEGATrapCompatibility.cs') (Join-Path $ReleaseRoot 'source/CEGAMimicBalance.cs') (Join-Path $ReleaseRoot 'source/CEGAVoiceProfile.cs') (Join-Path $ReleaseRoot 'source/CEGABackgroundMusic.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Fixture compilation failed.' }
 & $exe
 if ($LASTEXITCODE -ne 0) { throw 'Runtime regression fixture failed.' }

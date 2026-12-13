@@ -13,7 +13,7 @@ using UnityEngine.SceneManagement;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.backgroundmusic", "CEGA Minecraft Background", "1.0.2")]
+    [BepInPlugin("cega.company.backgroundmusic", "CEGA Minecraft Background", "1.0.3")]
     public sealed class BackgroundMusic : BaseUnityPlugin
     {
         private ConfigEntry<bool> enabledMusic;
@@ -25,6 +25,9 @@ namespace CEGACompany
         private GameObject player;
         private AudioClip ownedClip;
         private string[] tracks;
+        private string[] expeditionTracks;
+        private bool expedition;
+        private float silenceUntil;
         private readonly System.Random random = new System.Random();
         private int lastTrack = -1;
         private bool skip;
@@ -52,6 +55,12 @@ namespace CEGACompany
             string folder = Path.Combine(Path.GetDirectoryName(typeof(BackgroundMusic).Assembly.Location), "Tracks");
             tracks = Directory.Exists(folder) ? Directory.GetFiles(folder, "*.mp3", SearchOption.TopDirectoryOnly) : new string[0];
             Array.Sort(tracks, StringComparer.OrdinalIgnoreCase);
+            var darkTracks = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "Ballad of the Cats", "Concrete Halls", "Dead Voxel", "Death",
+                "Eleven", "Excuse", "The End", "Thirteen"
+            };
+            expeditionTracks = Array.FindAll(tracks, path => darkTracks.Contains(Path.GetFileNameWithoutExtension(path)));
             if (tracks.Length == 0)
             {
                 Logger.LogError("No Minecraft background tracks found at " + folder + ". Rebuild Cega Company to download the background tracks.");
@@ -74,12 +83,26 @@ namespace CEGACompany
         private void Update()
         {
             if (tracks == null || tracks.Length == 0) return;
+            StartOfRound round = StartOfRound.Instance;
+            bool onExpedition = round != null && !round.inShipPhase && round.shipHasLanded;
+            if (onExpedition != expedition)
+            {
+                expedition = onExpedition;
+                silenceUntil = expedition ? Time.unscaledTime + random.Next(12, 26) : 0f;
+                lastTrack = -1;
+                if (source != null) source.Stop();
+                skip = true;
+            }
             EnsurePlayer();
             Keyboard keyboard = Keyboard.current;
             if (keyboard != null)
             {
                 if (toggleKey.Value != Key.None && keyboard[toggleKey.Value].wasPressedThisFrame) enabledMusic.Value = !enabledMusic.Value;
-                if (nextKey.Value != Key.None && keyboard[nextKey.Value].wasPressedThisFrame) skip = true;
+                if (nextKey.Value != Key.None && keyboard[nextKey.Value].wasPressedThisFrame)
+                {
+                    skip = true;
+                    silenceUntil = 0f;
+                }
             }
             if (Time.unscaledTime >= nextEnvironmentCheck)
             {
@@ -96,20 +119,22 @@ namespace CEGACompany
         {
             while (true)
             {
-                while (!enabledMusic.Value) yield return null;
-                int index = random.Next(tracks.Length);
-                if (tracks.Length > 1 && index == lastTrack) index = (index + 1) % tracks.Length;
+                while (!enabledMusic.Value || (expedition && (expeditionTracks.Length == 0 || Time.unscaledTime < silenceUntil))) yield return null;
+                string[] pool = expedition ? expeditionTracks : tracks;
+                bool startedOnExpedition = expedition;
+                int index = random.Next(pool.Length);
+                if (pool.Length > 1 && index == lastTrack) index = (index + 1) % pool.Length;
                 lastTrack = index;
                 skip = false;
                 AudioClip clip = null;
-                using (UnityWebRequest request = UnityWebRequestMultimedia.GetAudioClip(new Uri(tracks[index]).AbsoluteUri, AudioType.MPEG))
+                using (UnityWebRequest request = UnityWebRequestMultimedia.GetAudioClip(new Uri(pool[index]).AbsoluteUri, AudioType.MPEG))
                 {
                     DownloadHandlerAudioClip handler = (DownloadHandlerAudioClip)request.downloadHandler;
                     handler.streamAudio = true;
                     yield return request.SendWebRequest();
                     if (request.result == UnityWebRequest.Result.Success)
                         clip = DownloadHandlerAudioClip.GetContent(request);
-                    else Logger.LogWarning("Background track failed: " + Path.GetFileName(tracks[index]) + " | " + request.error);
+                    else Logger.LogWarning("Background track failed: " + Path.GetFileName(pool[index]) + " | " + request.error);
                 }
                 if (clip == null)
                 {
@@ -145,6 +170,7 @@ namespace CEGACompany
                 if (source != null) { source.Stop(); source.clip = null; }
                 Destroy(clip);
                 ownedClip = null;
+                if (expedition && startedOnExpedition && !skip) silenceUntil = Time.unscaledTime + random.Next(45, 91);
                 yield return null;
             }
         }

@@ -15,8 +15,9 @@ namespace UnityEngine {
  public class Behaviour:Component {public bool enabled {get;set;} public Behaviour(){enabled=true;}}
  public class MonoBehaviour:Behaviour {public IEnumerator LastCoroutine;public object StartCoroutine(IEnumerator x){LastCoroutine=x;return null;} public void StopAllCoroutines(){} }
  public class Camera:Behaviour {}
+ public class Collider:Component {public Component Parent;public T GetComponentInParent<T>() where T:Component {return Parent as T;}}
  public class Renderer:Behaviour {} public class MeshRenderer:Renderer {} public class Light:Behaviour {} public enum AudioRolloffMode {Linear} public class Material:Object {}
- public static class Random {public static float Range(float a,float b){return a;}}
+ public static class Random {public static float Range(float a,float b){return a;}public static int Range(int a,int b){return a;}}
  public class ParticleSystem:Component {public bool isPlaying;public float speed;public void Stop(){isPlaying=false;}public void Play(){isPlaying=true;} public MainModule main {get{return new MainModule(this);}}public struct MainModule {ParticleSystem p;public MainModule(ParticleSystem p){this.p=p;}public float simulationSpeed {get{return p.speed;}set{p.speed=value;}}} }
  public enum LogType {Error,Warning,Log}
  public static class Application {public static event Action<string,string,LogType> logMessageReceived;}
@@ -37,12 +38,19 @@ namespace GameNetcodeStuff {
  }
 }
 public class GrabbableObject:NetworkBehaviour {public bool isHeld,isInShipRoom;}
-public class EnemyAI:NetworkBehaviour {public AudioSource creatureVoice;} public class MaskedPlayerEnemy:EnemyAI {public GameObject[] maskTypes;public MeshRenderer[] maskEyesGlow;public Light maskEyesGlowLight;}
+public class EnemyAI:NetworkBehaviour {public AudioSource creatureVoice;public bool isEnemyDead;public UnityEngine.AI.NavMeshAgent agent;} public class MaskedPlayerEnemy:EnemyAI {public GameObject[] maskTypes;public MeshRenderer[] maskEyesGlow;public Light maskEyesGlowLight;}
+public class EnemyAICollisionDetect:Component {public EnemyAI mainScript;}
+namespace UnityEngine.AI {
+ public class NavMeshAgent:Behaviour {public bool isActiveAndEnabled=true;public int agentTypeID,areaMask=-1;}
+ public struct NavMeshQueryFilter {public int agentTypeID,areaMask;}
+ public struct NavMeshHit {public Vector3 position;}
+ public static class NavMesh {public static bool Found;public static bool SamplePosition(Vector3 p,out NavMeshHit hit,float radius,NavMeshQueryFilter filter){hit=new NavMeshHit{position=p};return Found;}}
+}
 public class EnemyType:Object {public string enemyName;public int MaxCount;}
 public class SpawnableEnemyWithRarity {public EnemyType enemyType;public int rarity;public SpawnableEnemyWithRarity(){}public SpawnableEnemyWithRarity(EnemyType e,int r){enemyType=e;rarity=r;} }
 public class SelectableLevel:Object {public bool spawnEnemiesAndScrap=true;public List<SpawnableEnemyWithRarity> Enemies=new List<SpawnableEnemyWithRarity>();}
-public class RoundManager:NetworkBehaviour {public static RoundManager Instance;public SelectableLevel currentLevel;public GameObject mapPropsContainer;public void GenerateNewFloor(){} }
-public class StartOfRound:NetworkBehaviour {public static StartOfRound Instance;public PlayerControllerB[] allPlayerScripts;public PlayerControllerB localPlayerController;public Camera spectateCamera;public UnlockableList unlockablesList;public GameObject audioListener;}
+public class RoundManager:NetworkBehaviour {public static RoundManager Instance;public SelectableLevel currentLevel;public GameObject mapPropsContainer;public GameObject[] insideAINodes;public void GenerateNewFloor(){} }
+public class StartOfRound:NetworkBehaviour {public static StartOfRound Instance;public bool inShipPhase,shipHasLanded;public PlayerControllerB[] allPlayerScripts;public PlayerControllerB localPlayerController;public Camera spectateCamera;public UnlockableList unlockablesList;public GameObject audioListener;}
 public class UnlockableList {public List<object> unlockables=new List<object>();}
 public class GameNetworkManager:Object {public static GameNetworkManager Instance;public PlayerControllerB localPlayerController;}
 public class TimeOfDay:Object {public static TimeOfDay Instance;}
@@ -106,7 +114,26 @@ static class GameplayHarness {
   Console.WriteLine("PASS: client/server fuel authority, matching host/client enemy tables, vent RPC stages, stale meteors, scanner startup, extraction audio pools, local pickup sync restoration, deferred suits and camera teardown.");
   Console.WriteLine("PASS: targeted gameplay transpilers, fail-fast unknown-code guard, property-backed emote camera and bounded suit wait.");
   VoiceHarness.Run();
+  var trap=new TrapFixture {IsServer=true};
+  var trapType=typeof(TrapCompatibility);
+  var names=new[]{ "cooldown", "pending", "teleport", "prime" };
+  object[] members={typeof(TrapFixture).GetField("Cooldown"),typeof(TrapFixture).GetField("Pending"),typeof(TrapFixture).GetMethod("Teleport"),typeof(TrapFixture).GetMethod("Prime")};
+  for(int i=0;i<names.Length;i++)trapType.GetField(names[i],BindingFlags.Static|BindingFlags.NonPublic).SetValue(null,members[i]);
+  var trigger=trapType.GetMethod("TryTeleportEnemy",BindingFlags.Static|BindingFlags.NonPublic);
+  var target=new EnemyAI{agent=new UnityEngine.AI.NavMeshAgent()};
+  var collider=new Collider{Parent=new EnemyAICollisionDetect{mainScript=target}};
+  RoundManager.Instance.insideAINodes=new[]{new GameObject("inside node")};
+  UnityEngine.AI.NavMesh.Found=false;trigger.Invoke(null,new object[]{trap,collider});Assert(trap.Primed==0,"Trap primed without a valid NavMesh point");
+  UnityEngine.AI.NavMesh.Found=true;trigger.Invoke(null,new object[]{trap,collider});trigger.Invoke(null,new object[]{trap,collider});Assert(trap.Primed==1&&trap.Pending.Contains(target)&&trap.LastCoroutine!=null,"Child collider pickup or deduplication failed");
+  Console.WriteLine("PASS: interior trap resolves a nested enemy hitbox and waits for a valid NavMesh destination.");
  }
  [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
  static void MysteryServerRpc(){Call("OnUnityLog","Only the owner can invoke a ServerRpc that requires ownership!","",LogType.Error);}
+}
+class TrapFixture:NetworkBehaviour {
+ public NetworkVariable<float> Cooldown=new NetworkVariable<float>(0);
+ public List<EnemyAI> Pending=new List<EnemyAI>();
+ public int Primed;
+ public IEnumerator Teleport(EnemyAI enemy,Vector3 position){yield break;}
+ public void Prime(){Primed++;}
 }

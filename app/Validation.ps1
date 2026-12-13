@@ -140,7 +140,7 @@ function Assert-CegaBuild([string]$BepRoot, [string[]]$PackageIds) {
     if (@(Get-ChildItem -LiteralPath $online -Recurse -File -ErrorAction Stop).Count) { throw 'Online translation modules must be excluded.' }
     $profile = @{
         'Zaggy1024.OpenBodyCams.cfg' = @('HorizontalResolution = 320','Framerate = 20','RenderDistance = 25','DisableCameraWhileTargetIsOnShip = true','DisplayOriginalScreenWhenDisabled = true')
-        'TestAccount666.GoodItemScan.cfg' = @('Scan Node Delay = 0','Use Cache = true','Always Rescan = false','Scan Nodes Hard Limit = 40','Scan Node Update Timer = 0.15')
+        'TestAccount666.GoodItemScan.cfg' = @('Scan Node Delay = 0','Use Cache = true','Always Rescan = false','Scan Nodes Hard Limit = 60','Scan Node Update Timer = 0.10')
         'FlipMods.BetterStamina.cfg' = @('CarryWeightPenaltyMultiplier = 0.65','IdleStaminaRegenMultiplier = 1.25','WalkStaminaRegenMultiplier = 1.1','SprintStaminaConsumptionMultiplier = 0.85','JumpStaminaConsumptionMultiplier = 0.85')
     }
     foreach ($file in $profile.Keys) {

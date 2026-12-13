@@ -248,6 +248,11 @@ function Build {
             }
         }
         Apply-CegaPresets (Join-Path $game 'BepInEx')
+        $soundPack = Join-Path $game 'BepInEx/plugins/LethalResonance-LETHALRESONANCE/LethalResonance/sound_pack.json'
+        $soundText = Get-Content -LiteralPath $soundPack -Raw
+        $menuTheme = '("EnabledSounds:menu_theme"\s*:\s*\{[^}]*?"default"\s*:\s*)true'
+        if ($soundText -notmatch $menuTheme) { throw 'Unexpected LETHALRESONANCE menu theme setting.' }
+        [IO.File]::WriteAllText($soundPack, ($soundText -replace $menuTheme, '${1}false'), [Text.UTF8Encoding]::new($false))
         Disable-CegaOnlineTranslators (Join-Path $game 'BepInEx')
         Repair-CegaCasinoApi (Join-Path $game 'BepInEx')
         Repair-CegaManuLogger (Join-Path $game 'BepInEx')
