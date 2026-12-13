@@ -42,7 +42,9 @@ $rules=@(
     @('(?i)^Value:\s*(.+)$','Стоимость: $1'),
     @('(?i)^Weight:\s*(.+)$','Вес: $1'),
     @('(?i)^Reward:\s*(.+)$','Награда: $1'),
-    @('(?i)^Penalty:\s*(.+)$','Штраф: $1')
+    @('(?i)^Penalty:\s*(.+)$','Штраф: $1'),
+    @('(?i)^Trap and contain (\d+) specimens$','Поймайте особей: $1'),
+    @('(?i)^Load \$(\d+)/\$(\d+) scrap into the chamber$','Загрузите лут в камеру: $$$1 / $$$2')
 )
 foreach ($rule in $rules) { [regex]::new($rule[0]) | Out-Null; $lines.Add('r:"'+$rule[0]+'"='+$rule[1]) }
 # Split line-oriented UI blocks into exact dictionary lookups. Bounded by engine recursion.

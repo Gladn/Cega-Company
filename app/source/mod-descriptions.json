@@ -391,9 +391,9 @@
     },
     {
       "name": "CEGA Russian Font",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "file": "extras/BepInEx/plugins/CEGARussianFont/CEGARussianFont.dll",
-      "description": "Создаёт резервный атлас кириллицы для TextMeshPro из системного Arial или Segoe UI, установленного в Windows."
+      "description": "Создаёт резервный атлас кириллицы из системного шрифта Windows и переводит динамические строки Contracted в HUD, на корабельном мониторе и в списке контрактов терминала."
     },
     {
       "name": "CEGA Runtime Fixes",
@@ -497,9 +497,9 @@
   "localContent": [
     {
       "name": "CEGA Russian Text",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "file": "extras/BepInEx/config/Translation/ru/Text/CegaCompany.txt",
-      "description": "Собственный словарь: 573 исходные пары, 1456 точных записей с вариантами регистра, 15 правил для динамических подсказок. Включает кнопки главного меню и экран выбора режима запуска, базовые действия, предметы, врагов, погоду и часть интерфейсов LGU, CompanyRnD, Contracted, Ship Comms, эмоций и наблюдения."
+      "description": "Собственный словарь: 640 исходных пар, 1630 точных записей с вариантами регистра, 17 правил для динамических подсказок. Включает меню и основные элементы игры, в том числе этапы контрактов Contracted, статусы и цели с числовыми значениями."
     },
     {
       "name": "CEGA Russian Ship Inventory",

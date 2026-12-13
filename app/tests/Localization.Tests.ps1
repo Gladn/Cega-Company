@@ -22,7 +22,24 @@ foreach ($label in @('> Host', '> Join a crew', '> Join LAN session', '> Setting
         'Launch mode:', 'Launch mode', '> Online', '> LAN', '(Recommended)')) {
     Assert-True ($keys.Contains($label)) "Missing menu label: $label"
 }
-foreach($sample in @(@('Grab : [E]','Взять : [E]'),@('3 days left','Дней осталось: 3'),@('Risk level: S','Уровень опасности: S'),@('Spectating: Alice','Наблюдение: Alice'))) {
+$font = (Resolve-Path (Join-Path $bep 'plugins/CEGARussianFont/CEGARussianFont.dll')).ProviderPath
+$format = [Reflection.Assembly]::LoadFile($font).GetType('CEGACompany.ContractTextFormatting', $true)
+$binding = [Reflection.BindingFlags]'Static,NonPublic'
+$lookup = [Func[string,string]] {
+    param($phrase)
+    $entry = $source.translations.PSObject.Properties[$phrase]
+    if ($null -ne $entry) { return [string]$entry.Value }
+    return $phrase
+}
+$objective = $format.GetMethod('TranslateObjective', $binding).Invoke($null, @('Cut the wires · SERIAL · 3:07', $lookup))
+Assert-True ($objective -ceq 'Перережьте провода · СЕРИЙНЫЙ НОМЕР · 3:07') 'Contract objective lost its timer or serial label.'
+$terminal = $format.GetMethod('TranslateTerminal', $binding)
+$list = $terminal.Invoke($null, @("CONTRACTS`nContract: Extraction — 21 Offense`n", $lookup))
+Assert-True ($list.Contains('Контракт: Эвакуация — 21 Offense')) 'Contract list changed or failed to translate the assignment.'
+$rich = $terminal.Invoke($null, @("CONTRACT: <color=#00D7E6>[Defusal]</color>`nlookup <serial>", $lookup))
+Assert-True ($rich.Contains('<color=#00D7E6>[Обезвреживание]</color>') -and $rich.EndsWith('lookup <serial>')) 'Contract tags or command syntax changed.'
+foreach($sample in @(@('Grab : [E]','Взять : [E]'),@('3 days left','Дней осталось: 3'),@('Risk level: S','Уровень опасности: S'),@('Spectating: Alice','Наблюдение: Alice'),
+    @('Trap and contain 3 specimens','Поймайте особей: 3'), @('Load $15/$90 scrap into the chamber','Загрузите лут в камеру: $15 / $90'))) {
     $matched=$false
     foreach($line in $dictionary | Where-Object { $_.StartsWith('r:"') }) {
         $split=$line.IndexOf('=');$pattern=$line.Substring(3,$split-4)

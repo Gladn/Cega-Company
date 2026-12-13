@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using BepInEx;
+using HarmonyLib;
 using TMPro;
 using UnityEngine;
 using UnityEngine.TextCore;
@@ -11,8 +12,9 @@ using UnityEngine.TextCore.LowLevel;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.russianfont", "CEGA Russian Font", "1.0.1")]
+    [BepInPlugin("cega.company.russianfont", "CEGA Russian Font", "1.0.2")]
     [BepInDependency("gravydevsupreme.xunity.autotranslator", BepInDependency.DependencyFlags.HardDependency)]
+    [BepInDependency("com.y4ngz.company", BepInDependency.DependencyFlags.SoftDependency)]
     public sealed class RussianFont : BaseUnityPlugin
     {
         private const string Characters = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя«»—…";
@@ -23,6 +25,14 @@ namespace CEGACompany
         private Texture2D atlas;
         private Material material;
         private List<TMP_FontAsset> registeredFonts;
+        private Harmony contracts;
+
+        private void Awake()
+        {
+            if (!BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey("com.y4ngz.company")) return;
+            contracts = new Harmony("cega.company.contracttext");
+            ContractText.Install(contracts, Logger);
+        }
 
         private IEnumerator Start()
         {
@@ -34,7 +44,7 @@ namespace CEGACompany
             }
             catch (Exception error)
             {
-                OnDestroy();
+                DisposeFont();
                 Logger.LogError("Could not install Cyrillic fallback: " + error);
             }
         }
@@ -120,6 +130,12 @@ namespace CEGACompany
         }
 
         private void OnDestroy()
+        {
+            if (contracts != null) contracts.UnpatchSelf();
+            DisposeFont();
+        }
+
+        private void DisposeFont()
         {
             if (registeredFonts != null) registeredFonts.Remove(fallback);
             if (fallback != null) Destroy(fallback);
