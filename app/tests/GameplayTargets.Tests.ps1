@@ -39,5 +39,15 @@ try {
     $type=$emotes.MainModule.GetType('TooManyEmotes.Patches.ThirdPersonEmoteController')
     foreach($name in @('gameplayCamera','emoteCamera','emoteCameraPivot','isPerformingEmote')) {if(!@($type.Fields|Where-Object Name -eq $name).Count){throw "Missing emote field: $name"}}
     if(!@($type.Properties|Where-Object Name -eq 'localPlayerCameraContainer').Count){throw 'Missing emote camera-container getter.'}
+    $masked=$base.MainModule.GetType('MaskedPlayerEnemy')
+    foreach($name in @('maskTypes','maskEyesGlow','maskEyesGlowLight')){if(!@($masked.Fields|Where-Object Name -eq $name).Count){throw "Missing mask visual field: $name"}}
+    foreach($name in @('Update','SetMaskType','SetMaskGlow','SetVisibilityOfMaskedEnemy')){Get-Method $masked $name|Out-Null}
+    $skinPath=Get-ChildItem (Join-Path $ReleaseRoot 'BepInEx/plugins/ALAN_TEAM-SkinwalkersCompat') -Recurse -Filter '*.dll'|Select-Object -First 1
+    $skin=Open-Assembly $skinPath.FullName
+    $behaviour=$skin.MainModule.GetType('SkinwalkersCompat.SkinwalkerBehaviour')
+    foreach($name in @('ai','audioSource','nextTimeToPlayAudio')){if(!@($behaviour.Fields|Where-Object Name -eq $name).Count){throw "Missing voice field: $name"}}
+    foreach($name in @('Initialize','AttemptPlaySound','SetNextTime')){Get-Method $behaviour $name|Out-Null}
+    $sample=@($skin.MainModule.GetType('SkinwalkersCompat.SkinwalkerModPersistent').Methods|Where-Object {$_.Name -eq 'TryGetSample' -and $_.Parameters.Count -eq 2 -and $_.ReturnType.FullName -eq 'System.Boolean'})
+    if($sample.Count -ne 1){throw 'Voice sample hook signature changed.'}
     Write-Host 'PASS: real pinned DLL targets, RPC execution stage, both pickup sites, camera calls, server defusal write and the exact LGU sound-category bug.'
 } finally { foreach($a in $assemblies){$a.Dispose()} }

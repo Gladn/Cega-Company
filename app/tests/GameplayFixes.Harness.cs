@@ -15,7 +15,7 @@ namespace UnityEngine {
  public class Behaviour:Component {public bool enabled {get;set;} public Behaviour(){enabled=true;}}
  public class MonoBehaviour:Behaviour {public IEnumerator LastCoroutine;public object StartCoroutine(IEnumerator x){LastCoroutine=x;return null;} public void StopAllCoroutines(){} }
  public class Camera:Behaviour {}
- public class Renderer:Component {} public class Material:Object {}
+ public class Renderer:Behaviour {} public class MeshRenderer:Renderer {} public class Light:Behaviour {} public enum AudioRolloffMode {Linear} public class Material:Object {}
  public static class Random {public static float Range(float a,float b){return a;}}
  public class ParticleSystem:Component {public bool isPlaying;public float speed;public void Stop(){isPlaying=false;}public void Play(){isPlaying=true;} public MainModule main {get{return new MainModule(this);}}public struct MainModule {ParticleSystem p;public MainModule(ParticleSystem p){this.p=p;}public float simulationSpeed {get{return p.speed;}set{p.speed=value;}}} }
  public enum LogType {Error,Warning,Log}
@@ -30,18 +30,19 @@ namespace Unity.Netcode {
 }
 namespace GameNetcodeStuff {
  public class PlayerControllerB:NetworkBehaviour {
+  public bool isPlayerDead;
   public Renderer thisPlayerModel,thisPlayerModelLOD1,thisPlayerModelLOD2,thisPlayerModelArms;
   public AudioSource movementAudio;public Transform headCostumeContainer,lowerTorsoCostumeContainer,headCostumeContainerLocal;
   public GrabbableObject[] ItemSlots;
  }
 }
 public class GrabbableObject:NetworkBehaviour {public bool isHeld,isInShipRoom;}
-public class EnemyAI:NetworkBehaviour {} public class MaskedPlayerEnemy:EnemyAI {}
+public class EnemyAI:NetworkBehaviour {public AudioSource creatureVoice;} public class MaskedPlayerEnemy:EnemyAI {public GameObject[] maskTypes;public MeshRenderer[] maskEyesGlow;public Light maskEyesGlowLight;}
 public class EnemyType:Object {public string enemyName;public int MaxCount;}
 public class SpawnableEnemyWithRarity {public EnemyType enemyType;public int rarity;public SpawnableEnemyWithRarity(){}public SpawnableEnemyWithRarity(EnemyType e,int r){enemyType=e;rarity=r;} }
 public class SelectableLevel:Object {public bool spawnEnemiesAndScrap=true;public List<SpawnableEnemyWithRarity> Enemies=new List<SpawnableEnemyWithRarity>();}
 public class RoundManager:NetworkBehaviour {public static RoundManager Instance;public SelectableLevel currentLevel;public GameObject mapPropsContainer;public void GenerateNewFloor(){} }
-public class StartOfRound:NetworkBehaviour {public static StartOfRound Instance;public PlayerControllerB[] allPlayerScripts;public UnlockableList unlockablesList;public GameObject audioListener;}
+public class StartOfRound:NetworkBehaviour {public static StartOfRound Instance;public PlayerControllerB[] allPlayerScripts;public PlayerControllerB localPlayerController;public Camera spectateCamera;public UnlockableList unlockablesList;public GameObject audioListener;}
 public class UnlockableList {public List<object> unlockables=new List<object>();}
 public class GameNetworkManager:Object {public static GameNetworkManager Instance;public PlayerControllerB localPlayerController;}
 public class TimeOfDay:Object {public static TimeOfDay Instance;}
@@ -104,6 +105,7 @@ static class GameplayHarness {
   var diagnostics=new BepInEx.Logging.ManualLogSource();Set("log",diagnostics);MysteryServerRpc();MysteryServerRpc();Assert(diagnostics.Warnings.Count==1&&diagnostics.Warnings[0].Contains("MysteryServerRpc"),"Ownership diagnostic did not identify and deduplicate the caller");
   Console.WriteLine("PASS: client/server fuel authority, matching host/client enemy tables, vent RPC stages, stale meteors, scanner startup, extraction audio pools, local pickup sync restoration, deferred suits and camera teardown.");
   Console.WriteLine("PASS: targeted gameplay transpilers, fail-fast unknown-code guard, property-backed emote camera and bounded suit wait.");
+  VoiceHarness.Run();
  }
  [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
  static void MysteryServerRpc(){Call("OnUnityLog","Only the owner can invoke a ServerRpc that requires ownership!","",LogType.Error);}

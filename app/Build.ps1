@@ -11,6 +11,7 @@ $base = $PSScriptRoot
 . (Join-Path $base 'Presets.ps1')
 . (Join-Path $base 'Compatibility.ps1')
 . (Join-Path $base 'source/Repair-ManuLogger.ps1')
+. (Join-Path $base 'source/Repair-TextGetter.ps1')
 if (Test-Path -LiteralPath (Join-Path $base 'Lethal Company.exe')) { Write-Host 'Run this builder outside the game directory.' -ForegroundColor Red; exit 1 }
 $cache = if ($DownloadCache) { [IO.Path]::GetFullPath($DownloadCache) } else { Join-Path $base 'package-cache' }
 $readCaches = @()
@@ -250,6 +251,7 @@ function Build {
         Disable-CegaOnlineTranslators (Join-Path $game 'BepInEx')
         Repair-CegaCasinoApi (Join-Path $game 'BepInEx')
         Repair-CegaManuLogger (Join-Path $game 'BepInEx')
+        Repair-CegaTextGetter (Join-Path $game 'BepInEx')
         Assert-CegaBuild (Join-Path $game 'BepInEx') $ids
         $ids | Set-Content -LiteralPath (Join-Path $game 'MODS-LOCK.txt') -Encoding UTF8
         # Keep original package documentation and licenses separately.

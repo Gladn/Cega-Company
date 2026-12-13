@@ -8,13 +8,11 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.mimicbalance", "CEGA Mimic Balance", "1.0.1")]
+    [BepInPlugin("cega.company.mimicbalance", "CEGA Mimic Balance", "1.0.2")]
     [BepInDependency("ALAN_TEAM.SkinwalkersCompat", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("Slayer6409.NightOfTheLivingMimic", BepInDependency.DependencyFlags.HardDependency)]
     public sealed class MimicBalance : BaseUnityPlugin
     {
-        private static ConfigEntry<float> maskedFrequency;
-        private static ConfigEntry<float> otherFrequency;
         private static ConfigEntry<bool> addNaturalMasked;
         private static ConfigEntry<int> maskedWeight;
         private static ConfigEntry<int> naturalLimit;
@@ -26,8 +24,6 @@ namespace CEGACompany
 
         private void Awake()
         {
-            maskedFrequency = Config.Bind("Voices", "MaskedFrequencyMultiplier", 1.5f, new ConfigDescription("Masked voice frequency relative to Skinwalkers global frequency.", new AcceptableValueRange<float>(0.1f, 4f)));
-            otherFrequency = Config.Bind("Voices", "OtherFrequencyMultiplier", 0.5f, new ConfigDescription("Other enabled enemies speak less often.", new AcceptableValueRange<float>(0.1f, 4f)));
             addNaturalMasked = Config.Bind("Spawns", "AllowMaskedOnAllHostileMoons", true, "Add a small Masked spawn weight to moons that spawn indoor enemies. Applied on every peer to keep enemy indices aligned.");
             maskedWeight = Config.Bind("Spawns", "MinimumMaskedWeight", 12, new ConfigDescription("Minimum relative spawn weight, NOT a percentage. Other enemies keep their weights.", new AcceptableValueRange<int>(1, 100)));
             naturalLimit = Config.Bind("Spawns", "NaturalMaskedLimit", 2, new ConfigDescription("Vanilla natural-spawn cap. Does not cap death-conversion spawns.", new AcceptableValueRange<int>(1, 6)));
@@ -41,9 +37,11 @@ namespace CEGACompany
             Type bodyCheck = AccessTools.TypeByName("SlayerDeadBodiesBecomeZombiesRandomly.BodyCheck");
             MethodInfo revivalCheck = bodyCheck == null ? null : AccessTools.Method(bodyCheck, "becomeZombieCheck");
             if (revivalCheck == null) throw new MissingMethodException("NightOfTheLivingMimic 1.2.1 revival check is missing.");
+            VoiceProfile.Configure(Config, Logger);
             harmony = new Harmony("cega.company.mimicbalance");
             try
             {
+                VoiceProfile.Install(harmony, behaviour);
                 harmony.Patch(schedule, postfix: new HarmonyMethod(typeof(MimicBalance), "AdjustVoiceInterval"));
                 harmony.Patch(AccessTools.Method(typeof(RoundManager), "GenerateNewFloor"), prefix: new HarmonyMethod(typeof(MimicBalance), "PrepareMaskedSpawns"));
                 harmony.Patch(revivalCheck, prefix: new HarmonyMethod(typeof(MimicBalance), "OneRevivalAttempt"));
@@ -73,8 +71,7 @@ namespace CEGACompany
             if (float.IsNaN(next) || float.IsInfinity(next) || next <= Time.time) return;
             EnemyAI enemy = aiField.GetValue(__instance) as EnemyAI;
             if (enemy == null) return;
-            float multiplier = enemy is MaskedPlayerEnemy ? maskedFrequency.Value : otherFrequency.Value;
-            nextVoiceField.SetValue(__instance, Time.time + (next - Time.time) / multiplier);
+            nextVoiceField.SetValue(__instance, Time.time + VoiceProfile.Delay(enemy is MaskedPlayerEnemy));
         }
 
         private static void PrepareMaskedSpawns(RoundManager __instance)

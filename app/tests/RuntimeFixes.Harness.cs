@@ -57,13 +57,14 @@ namespace UnityEngine {
   public Dictionary<Type,Component> components=new Dictionary<Type,Component>();
   public T AddComponent<T>() where T:Component,new(){var c=new T {gameObject=this};components[typeof(T)]=c;return c;}
   public T GetComponent<T>() where T:Component {foreach(var c in components.Values)if(c is T)return (T)c;return null;}
+  public T[] GetComponentsInChildren<T>(bool inactive) where T:Component {var result=new List<T>();foreach(var c in components.Values)if(c is T)result.Add((T)c);return result.ToArray();}
   public static GameObject Find(string p){foreach(var g in all)if(g.name==p && g.active && !g.destroyed)return g;return null;}
  }
  public class Transform:Component {public Dictionary<string,Transform> children=new Dictionary<string,Transform>();public Vector3 position;public bool throwOnParent,syncDuringParent; public void SetParent(Transform p,bool keep){var n=GetComponent<NetworkObject>();syncDuringParent=n!=null&&n.AutoObjectParentSync;if(throwOnParent)throw new InvalidOperationException("fixture");} public Transform Find(string p){Transform t;return children.TryGetValue(p,out t)?t:null;} }
- public struct Vector3 {public float sqrMagnitude {get{return 0;}} public static Vector3 operator -(Vector3 a,Vector3 b){return new Vector3();}}
+ public struct Vector3 {public float x,y,z;public float sqrMagnitude {get{return x*x+y*y+z*z;}} public static Vector3 operator -(Vector3 a,Vector3 b){return new Vector3 {x=a.x-b.x,y=a.y-b.y,z=a.z-b.z};}}
  public class AudioClip:Object {}
  public class AudioSource:Behaviour {
-  public bool playOnAwake,loop,ignoreListenerPause; public float spatialBlend,volume,pitch; public AudioClip clip; bool playing;
+  public bool playOnAwake,loop,ignoreListenerPause; public float spatialBlend,volume,pitch,minDistance,maxDistance; public AudioRolloffMode rolloffMode;public object outputAudioMixerGroup;public AudioClip clip; bool playing;
   public bool isPlaying {get{if(destroyed)throw new NullReferenceException("Destroyed AudioSource");return playing;}}
   public void Play(){playing=true;} public void Stop(){playing=false;} public void Pause(){playing=false;} public void UnPause(){playing=true;}
  }
