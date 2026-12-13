@@ -18,6 +18,10 @@ foreach($line in $dictionary) {
     elseif(!$key.StartsWith('sr:"')) { Assert-True ($value -match '[А-Яа-яЁё]') "Untranslated value: $key"; $literalCount++ }
 }
 Assert-True ($literalCount -eq $report.literalEntries -and $regexCount -eq $report.regexRules) 'Compiled dictionary count mismatch.'
+foreach ($label in @('> Host', '> Join a crew', '> Join LAN session', '> Settings', '> Credits', '> Quit', '> LethalConfig',
+        'Launch mode:', 'Launch mode', '> Online', '> LAN', '(Recommended)')) {
+    Assert-True ($keys.Contains($label)) "Missing menu label: $label"
+}
 foreach($sample in @(@('Grab : [E]','Взять : [E]'),@('3 days left','Дней осталось: 3'),@('Risk level: S','Уровень опасности: S'),@('Spectating: Alice','Наблюдение: Alice'))) {
     $matched=$false
     foreach($line in $dictionary | Where-Object { $_.StartsWith('r:"') }) {

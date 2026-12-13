@@ -361,9 +361,9 @@
   "localPlugins": [
     {
       "name": "CEGA COMPANY — логотип",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "file": "extras/BepInEx/plugins/CEGACompany/CEGACompany.dll",
-      "description": "Заменяет логотип MoreCompany в меню и на экране загрузки на CEGA COMPANY. Игровые функции MoreCompany сохраняются."
+      "description": "Показывает логотип CEGA COMPANY над кнопками главного меню и на экране загрузки. Размер в меню учитывает место над кнопкой создания лобби. Скрывает общую подпись с версиями игры, MoreCompany и Enhanced Monsters."
     },
     {
       "name": "CEGA Minecraft Background",
@@ -391,9 +391,9 @@
     },
     {
       "name": "CEGA Russian Font",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "file": "extras/BepInEx/plugins/CEGARussianFont/CEGARussianFont.dll",
-      "description": "Добавляет кириллический fallback TextMeshPro из установленного в Windows Arial/Segoe UI. Не заменяет логотип и не содержит чужих платных шрифтов или ассетов RTLC."
+      "description": "Создаёт резервный атлас кириллицы для TextMeshPro из системного Arial или Segoe UI, установленного в Windows."
     },
     {
       "name": "CEGA Runtime Fixes",
@@ -497,9 +497,9 @@
   "localContent": [
     {
       "name": "CEGA Russian Text",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "file": "extras/BepInEx/config/Translation/ru/Text/CegaCompany.txt",
-      "description": "Собственный словарь: 561 исходные пары, 1439 точные записи с вариантами регистра, 15 правил для динамических подсказок. Меню, базовые действия, предметы, враги, погода и часть интерфейсов LGU, CompanyRnD, Contracted, Ship Comms, эмоций и наблюдения. Это первый текстовый выпуск, не полный перевод каждого мода."
+      "description": "Собственный словарь: 573 исходные пары, 1456 точных записей с вариантами регистра, 15 правил для динамических подсказок. Включает кнопки главного меню и экран выбора режима запуска, базовые действия, предметы, врагов, погоду и часть интерфейсов LGU, CompanyRnD, Contracted, Ship Comms, эмоций и наблюдения."
     },
     {
       "name": "CEGA Russian Ship Inventory",
