@@ -39,6 +39,8 @@ function Show-CegaInformation {
 }
 
 try {
+    Set-CegaReleaseVisibility $root
+    if ($AppHome -ine $root) { Set-CegaReleaseVisibility $AppHome }
     $active=Get-CegaActiveRelease $AppHome $root
     if ($active -ine $root) { exit (Start-CegaConsole $active $AppHome $Action $GamePath) }
     $config=Get-CegaVersion $root
@@ -102,6 +104,9 @@ try {
         } catch {
             Write-Host ('НЕ ГОТОВО: '+$_.Exception.Message) -ForegroundColor Red
             if ($Action -ne 'Menu') { exit 1 }
+        } finally {
+            Set-CegaReleaseVisibility $root
+            if ($AppHome -ine $root) { Set-CegaReleaseVisibility $AppHome }
         }
     }
     exit 0

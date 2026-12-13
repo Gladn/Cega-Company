@@ -9,3 +9,4 @@
 - Publish the reviewed commit and matching Lite assets to Gladn/Cega-Company. Do not claim in-game compatibility or measured FPS from static checks.
 - Write commit messages as descriptions of the changes, without release/version numbers. Keep version numbers in version.json, Git tags and GitHub release titles.
 - End completion replies with ГОТОВО. only when the requested deliverable is actually ready.
+- Keep only START.cmd, README.md and Lethal_Company_Mods.md visible in Windows release folders. Maintain the Hidden allowlist and explicit ZIP packing so hidden service files remain included. Preserve flat paths for legacy updaters; run tests/Visibility.Tests.ps1 for packaging/startup changes.

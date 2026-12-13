@@ -54,6 +54,7 @@ function Expand-CegaRelease([string]$Zip, [string]$Destination) {
             [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$target,$false)
         }
     } finally { $archive.Dispose() }
+    Set-CegaReleaseVisibility $Destination
 }
 
 function Test-CegaReleaseFiles([string]$Root, [string]$Version, [string]$Repository) {
@@ -118,6 +119,7 @@ function Install-CegaUpdate([string]$ApplicationHome, [string]$CurrentRoot, [str
     Invoke-CegaReleaseInstall $next $Game $cache
     # Do not switch the startup pointer if downloading, verification or installation failed.
     Write-CegaJson (Join-Path $stateRoot 'active.json') ([ordered]@{version=$latest.Version;relativePath=$relative;activatedAtUtc=[DateTime]::UtcNow.ToString('o')})
+    Set-CegaReleaseVisibility $ApplicationHome
     Write-Host "ГОТОВО: установлена Cega Company $($latest.Version)." -ForegroundColor Green
     return $next
 }

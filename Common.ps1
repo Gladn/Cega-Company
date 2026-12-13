@@ -5,6 +5,27 @@
     return $info
 }
 
+function Test-CegaServiceName([string]$Name) {
+    return ($Name -in @('CegaCompany.ps1','Common.ps1','AutoInstall.ps1','Build.ps1','Remove.ps1','Update.ps1','Validation.ps1','Presets.ps1','Compatibility.ps1','COMPATIBILITY.md','version.json','mods.txt','MODS-LOCK.txt','release-manifest.json','extras','source','tests','package-cache','.cega','BepInEx','dist','LAST-INSTALL.txt') -or $Name -like 'BuildInfo-*' -or $Name -like 'BepInEx-backup-*')
+}
+
+function Set-CegaReleaseVisibility([string]$Root) {
+    # Windows visibility only. Do not recurse, follow links, or alter personal files.
+    if (!(Test-Path -LiteralPath $Root -PathType Container) -or (Test-Path -LiteralPath (Join-Path $Root '.git'))) { return }
+    try { $items=@(Get-ChildItem -LiteralPath $Root -Force -ErrorAction Stop) }
+    catch { Write-Warning 'Could not update release file visibility.'; return }
+    foreach ($item in $items) {
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+        try {
+            if (Test-CegaServiceName $item.Name) {
+                $item.Attributes = $item.Attributes -bor [IO.FileAttributes]::Hidden
+            } elseif ($item.Name -in @('START.cmd','README.md','Lethal_Company_Mods.md')) {
+                $item.Attributes = $item.Attributes -band (-bnot [IO.FileAttributes]::Hidden)
+            }
+        } catch { Write-Warning ('Could not set file visibility: '+$item.Name) }
+    }
+}
+
 function Get-CegaChildPath([string]$Root, [string]$Relative) {
     if (!$Relative -or [IO.Path]::IsPathRooted($Relative) -or $Relative -match '(^|[\\/])\.\.?([\\/]|$)|:') { throw "Unsafe relative path: $Relative" }
     $parent = [IO.Path]::GetFullPath($Root).TrimEnd('\')

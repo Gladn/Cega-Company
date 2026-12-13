@@ -12,8 +12,8 @@ $files=@()
 foreach ($name in $names) {
     $path=Join-Path $ReleaseRoot $name
     if (!(Test-Path -LiteralPath $path)) { throw "Release file missing: $name" }
-    if (Test-Path -LiteralPath $path -PathType Container) { $files+=@(Get-ChildItem -LiteralPath $path -Recurse -File) }
-    else { $files+=Get-Item -LiteralPath $path }
+    if (Test-Path -LiteralPath $path -PathType Container) { $files+=@(Get-ChildItem -LiteralPath $path -Recurse -File -Force) }
+    else { $files+=Get-Item -LiteralPath $path -Force }
 }
 $entries=@($files | Sort-Object FullName | ForEach-Object {
     [ordered]@{path=$_.FullName.Substring($ReleaseRoot.Length+1).Replace('\','/');sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}
@@ -21,8 +21,23 @@ $entries=@($files | Sort-Object FullName | ForEach-Object {
 Write-CegaJson (Join-Path $ReleaseRoot 'release-manifest.json') ([ordered]@{product='Cega Company';schemaVersion=1;version=$config.version;files=$entries})
 New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
 $zip=Join-Path $OutputDirectory $config.assetName
-$paths=@($names+'release-manifest.json' | ForEach-Object {Join-Path $ReleaseRoot $_})
-Compress-Archive -LiteralPath $paths -DestinationPath $zip -CompressionLevel Optimal -Force
+# Create entries explicitly: Compress-Archive skips files marked Hidden on Windows.
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+$stream=[IO.File]::Open($zip,[IO.FileMode]::Create,[IO.FileAccess]::ReadWrite)
+$archive=[IO.Compression.ZipArchive]::new($stream,[IO.Compression.ZipArchiveMode]::Create)
+try {
+    foreach ($file in @($files)+(Get-Item -LiteralPath (Join-Path $ReleaseRoot 'release-manifest.json') -Force)) {
+        $name=$file.FullName.Substring($ReleaseRoot.Length+1).Replace('\','/')
+        $entry=[IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,$file.FullName,$name,[IO.Compression.CompressionLevel]::Optimal)
+        if ($name -notmatch '/' -and (Test-CegaServiceName $name)) {
+            $entry.ExternalAttributes=$entry.ExternalAttributes -bor [int][IO.FileAttributes]::Hidden
+        }
+    }
+    foreach ($directory in @('extras/','source/')) {
+        $entry=$archive.CreateEntry($directory)
+        $entry.ExternalAttributes=[int][IO.FileAttributes]::Directory -bor [int][IO.FileAttributes]::Hidden
+    }
+} finally { $archive.Dispose(); $stream.Dispose() }
 [IO.File]::WriteAllText(($zip+'.sha256'),((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()+'  '+$config.assetName+"`n"),[Text.UTF8Encoding]::new($false))
 $check=Join-Path $OutputDirectory ('verify-'+[guid]::NewGuid().ToString('N'))
 try {
