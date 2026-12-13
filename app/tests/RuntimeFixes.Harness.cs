@@ -12,7 +12,7 @@ using Object = UnityEngine.Object;
 using Unity.Netcode;
 using LethalLevelLoader;
 
-namespace BepInEx.Logging { public class ManualLogSource { public List<string> Warnings=new List<string>();public void LogInfo(object x){} public void LogWarning(object x){Warnings.Add(x.ToString());} public void LogError(object x){} } }
+namespace BepInEx.Logging { public class ManualLogSource { public List<string> Warnings=new List<string>();public void LogInfo(object x){} public void LogDebug(object x){} public void LogWarning(object x){Warnings.Add(x.ToString());} public void LogError(object x){} } }
 namespace BepInEx.Configuration {
  public class ConfigEntry<T> { public T Value; public ConfigEntry(T x){Value=x;} }
  public class ConfigDescription { public ConfigDescription(string x, object y){} }
@@ -61,7 +61,15 @@ namespace UnityEngine {
   public static GameObject Find(string p){foreach(var g in all)if(g.name==p && g.active && !g.destroyed)return g;return null;}
  }
  public class Transform:Component {public Dictionary<string,Transform> children=new Dictionary<string,Transform>();public Vector3 position;public bool throwOnParent,syncDuringParent; public void SetParent(Transform p,bool keep){var n=GetComponent<NetworkObject>();syncDuringParent=n!=null&&n.AutoObjectParentSync;if(throwOnParent)throw new InvalidOperationException("fixture");} public Transform Find(string p){Transform t;return children.TryGetValue(p,out t)?t:null;} }
- public struct Vector3 {public float x,y,z;public float sqrMagnitude {get{return x*x+y*y+z*z;}} public static Vector3 operator -(Vector3 a,Vector3 b){return new Vector3 {x=a.x-b.x,y=a.y-b.y,z=a.z-b.z};}}
+ public struct Vector3 {
+  public float x,y,z;
+  public float sqrMagnitude {get{return x*x+y*y+z*z;}}
+  public static Vector3 up {get{return new Vector3{y=1};}}
+  public static Vector3 down {get{return new Vector3{y=-1};}}
+  public static Vector3 operator +(Vector3 a,Vector3 b){return new Vector3{x=a.x+b.x,y=a.y+b.y,z=a.z+b.z};}
+  public static Vector3 operator -(Vector3 a,Vector3 b){return new Vector3{x=a.x-b.x,y=a.y-b.y,z=a.z-b.z};}
+  public static Vector3 operator *(Vector3 a,float b){return new Vector3{x=a.x*b,y=a.y*b,z=a.z*b};}
+ }
  public class AudioClip:Object {}
  public class AudioSource:Behaviour {
   public bool playOnAwake,loop,ignoreListenerPause; public float spatialBlend,volume,pitch,minDistance,maxDistance; public AudioRolloffMode rolloffMode;public object outputAudioMixerGroup;public AudioClip clip; bool playing;

@@ -16,6 +16,13 @@ namespace UnityEngine {
  public class MonoBehaviour:Behaviour {public IEnumerator LastCoroutine;public object StartCoroutine(IEnumerator x){LastCoroutine=x;return null;} public void StopAllCoroutines(){} }
  public class Camera:Behaviour {}
  public class Collider:Component {public Component Parent;public T GetComponentInParent<T>() where T:Component {return Parent as T;}}
+ public enum QueryTriggerInteraction { Ignore }
+ public struct RaycastHit {public Vector3 point,normal;}
+ public static class Physics {
+  public static bool Floor=true,Blocked;
+  public static bool Raycast(Vector3 origin,Vector3 dir,out RaycastHit hit,float range,int mask,QueryTriggerInteraction query){hit=new RaycastHit{point=origin-Vector3.up*0.4f,normal=Vector3.up};return Floor;}
+  public static bool CheckCapsule(Vector3 a,Vector3 b,float radius,int mask,QueryTriggerInteraction query){return Blocked||a.x>3;}
+ }
  public class Renderer:Behaviour {} public class MeshRenderer:Renderer {} public class Light:Behaviour {} public enum AudioRolloffMode {Linear} public class Material:Object {}
  public static class Random {public static float Range(float a,float b){return a;}public static int Range(int a,int b){return a;}}
  public class ParticleSystem:Component {public bool isPlaying;public float speed;public void Stop(){isPlaying=false;}public void Play(){isPlaying=true;} public MainModule main {get{return new MainModule(this);}}public struct MainModule {ParticleSystem p;public MainModule(ParticleSystem p){this.p=p;}public float simulationSpeed {get{return p.speed;}set{p.speed=value;}}} }
@@ -31,7 +38,9 @@ namespace Unity.Netcode {
 }
 namespace GameNetcodeStuff {
  public class PlayerControllerB:NetworkBehaviour {
-  public bool isPlayerDead;
+  public bool isPlayerDead,isPlayerControlled=true;
+  public Component deadBody;
+  public AudioSource currentVoiceChatAudioSource;
   public Renderer thisPlayerModel,thisPlayerModelLOD1,thisPlayerModelLOD2,thisPlayerModelArms;
   public AudioSource movementAudio;public Transform headCostumeContainer,lowerTorsoCostumeContainer,headCostumeContainerLocal;
   public GrabbableObject[] ItemSlots;
@@ -44,20 +53,21 @@ namespace UnityEngine.AI {
  public class NavMeshAgent:Behaviour {public bool isActiveAndEnabled=true;public int agentTypeID,areaMask=-1;}
  public struct NavMeshQueryFilter {public int agentTypeID,areaMask;}
  public struct NavMeshHit {public Vector3 position;}
- public static class NavMesh {public static bool Found;public static bool SamplePosition(Vector3 p,out NavMeshHit hit,float radius,NavMeshQueryFilter filter){hit=new NavMeshHit{position=p};return Found;}}
+ public static class NavMesh {public const int AllAreas=-1;public static bool Found;public static bool SamplePosition(Vector3 p,out NavMeshHit hit,float radius,NavMeshQueryFilter filter){hit=new NavMeshHit{position=p};return Found;} public static bool SamplePosition(Vector3 p,out NavMeshHit hit,float radius,int mask){return SamplePosition(p,out hit,radius,new NavMeshQueryFilter());}}
 }
 public class EnemyType:Object {public string enemyName;public int MaxCount;}
 public class SpawnableEnemyWithRarity {public EnemyType enemyType;public int rarity;public SpawnableEnemyWithRarity(){}public SpawnableEnemyWithRarity(EnemyType e,int r){enemyType=e;rarity=r;} }
 public class SelectableLevel:Object {public bool spawnEnemiesAndScrap=true;public List<SpawnableEnemyWithRarity> Enemies=new List<SpawnableEnemyWithRarity>();}
 public class RoundManager:NetworkBehaviour {public static RoundManager Instance;public SelectableLevel currentLevel;public GameObject mapPropsContainer;public GameObject[] insideAINodes;public void GenerateNewFloor(){} }
-public class StartOfRound:NetworkBehaviour {public static StartOfRound Instance;public bool inShipPhase,shipHasLanded;public PlayerControllerB[] allPlayerScripts;public PlayerControllerB localPlayerController;public Camera spectateCamera;public UnlockableList unlockablesList;public GameObject audioListener;}
+public class StartOfRound:NetworkBehaviour {public static StartOfRound Instance;public bool inShipPhase,shipHasLanded;public int collidersRoomMaskDefaultAndPlayers;public PlayerControllerB[] allPlayerScripts;public PlayerControllerB localPlayerController;public Camera spectateCamera;public UnlockableList unlockablesList;public GameObject audioListener;}
 public class UnlockableList {public List<object> unlockables=new List<object>();}
 public class GameNetworkManager:Object {public static GameNetworkManager Instance;public PlayerControllerB localPlayerController;}
 public class TimeOfDay:Object {public static TimeOfDay Instance;}
 public class EnemyVent:NetworkBehaviour {public RoundManager roundManager;}
 public class Meteor {public int phase;public GameObject meteorObject,distantSprite;public ParticleSystem fireParticle,fireParticle2;}
 public class MeteorShowers:NetworkBehaviour {public List<Meteor> meteors=new List<Meteor>();}
-public class HUDManager:MonoBehaviour {}
+public class HUDManager:MonoBehaviour {public static HUDManager Instance;}
+public class SoundManager:MonoBehaviour {public static SoundManager Instance;}
 public class UnlockableSuit:NetworkBehaviour {public int suitID;public static int Applied;public static void SwitchSuitForPlayer(PlayerControllerB p,int id,bool audio){Applied++;}}
 public class StormyWeather:MonoBehaviour {public int Calls;public void SwitchCamera(Camera c){Calls++;}}
 class FuelFixture:NetworkBehaviour {
@@ -116,6 +126,7 @@ static class GameplayHarness {
   VoiceHarness.Run();
   var trap=new TrapFixture {IsServer=true};
   var trapType=typeof(TrapCompatibility);
+  trapType.GetField("log",BindingFlags.Static|BindingFlags.NonPublic).SetValue(null,diagnostics);
   var names=new[]{ "cooldown", "pending", "teleport", "prime" };
   object[] members={typeof(TrapFixture).GetField("Cooldown"),typeof(TrapFixture).GetField("Pending"),typeof(TrapFixture).GetMethod("Teleport"),typeof(TrapFixture).GetMethod("Prime")};
   for(int i=0;i<names.Length;i++)trapType.GetField(names[i],BindingFlags.Static|BindingFlags.NonPublic).SetValue(null,members[i]);
@@ -126,10 +137,37 @@ static class GameplayHarness {
   UnityEngine.AI.NavMesh.Found=false;trigger.Invoke(null,new object[]{trap,collider});Assert(trap.Primed==0,"Trap primed without a valid NavMesh point");
   UnityEngine.AI.NavMesh.Found=true;trigger.Invoke(null,new object[]{trap,collider});trigger.Invoke(null,new object[]{trap,collider});Assert(trap.Primed==1&&trap.Pending.Contains(target)&&trap.LastCoroutine!=null,"Child collider pickup or deduplication failed");
   Console.WriteLine("PASS: interior trap resolves a nested enemy hitbox and waits for a valid NavMesh destination.");
+  Ready();
+  var destination=trapType.GetMethod("ValidatePlayerDestination",BindingFlags.Static|BindingFlags.NonPublic);
+  object[] request={trap,0,new Vector3{x=10}};
+  Assert((bool)destination.Invoke(null,request)&&((Vector3)request[2]).x==10,"Sending stage must keep the original request");
+  trap.__rpc_exec_stage=Stage.Execute;
+  RoundManager.Instance.insideAINodes=new[]{new GameObject("clear interior")};
+  Assert((bool)destination.Invoke(null,request)&&((Vector3)request[2]).x==0,"Server did not replace blocked landing");
+  Physics.Blocked=true;
+  Assert(!(bool)destination.Invoke(null,request),"Trap accepted blocked candidate and fallback");
+  Physics.Blocked=false; Physics.Floor=false;
+  Assert(!(bool)destination.Invoke(null,request),"Trap accepted a spot without a floor");
+  Physics.Floor=true; trap.IsServer=false;
+  Assert(!(bool)destination.Invoke(null,request),"Client processed the server-side destination validation");
+  Set("deathVoicePlayer",typeof(DeathVoiceFixture).GetField("playerControllerB"));
+  var voice=new DeathVoiceFixture{playerControllerB=StartOfRound.Instance.allPlayerScripts[0]};
+  voice.playerControllerB.deadBody=new Component();
+  object[] body={voice,null};
+  Assert((bool)M("DeathVoiceBody").Invoke(null,body),"Existing body did not retain MoreScreams behaviour");
+  Object.Destroy(voice.playerControllerB.deadBody);
+  Assert(!(bool)M("DeathVoiceBody").Invoke(null,body)&&body[1]==null,"Destroyed body reached original MoreScreams getter");
+  object[] source={voice,new Transform()};
+  Assert(!(bool)M("DeathVoiceSource").Invoke(null,source)&&source[1]==null,"Missing voice source reached original getter");
+  Object.Destroy(voice.playerControllerB);
+  object[] expired={voice,false};
+  Assert(!(bool)M("DeathVoicePlayerPresent").Invoke(null,expired)&&(bool)expired[1],"Disconnected voice state was not expired");
+  Console.WriteLine("PASS: host trap validation covers clear alternative, blocked volume and missing floor; MoreScreams handles removed body, source and player.");
  }
  [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
  static void MysteryServerRpc(){Call("OnUnityLog","Only the owner can invoke a ServerRpc that requires ownership!","",LogType.Error);}
 }
+class DeathVoiceFixture {public PlayerControllerB playerControllerB;}
 class TrapFixture:NetworkBehaviour {
  public NetworkVariable<float> Cooldown=new NetworkVariable<float>(0);
  public List<EnemyAI> Pending=new List<EnemyAI>();

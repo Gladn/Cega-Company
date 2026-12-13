@@ -54,7 +54,8 @@ namespace CEGACompany
             Patch(harmony, RequireMethod(extraction, "PlayAudioLocal"), "ValidExtractionAudio");
             emoteType = RequireType("TooManyEmotes.Patches.ThirdPersonEmoteController");
             Patch(harmony, RequireMethod(emoteType, "OnStopCustomEmoteLocal"), "CanStopEmote");
-            TrapCompatibility.Install(harmony);
+            TrapCompatibility.Install(harmony, logger);
+            InstallDeathVoiceGuards(harmony);
             Application.logMessageReceived += OnUnityLog;
             log.LogInfo("Gameplay guards ready: server fuel timers, enemy indices, meteor lifetime, pickup parenting, extraction audio and session UI.");
         }
@@ -65,7 +66,50 @@ namespace CEGACompany
         private static void Patch(Harmony h, MethodInfo m, string prefix = null, string postfix = null, string transpiler = null)
         { h.Patch(m, prefix == null ? null : new HarmonyMethod(typeof(GameplayFixes), prefix), postfix == null ? null : new HarmonyMethod(typeof(GameplayFixes), postfix), transpiler == null ? null : new HarmonyMethod(typeof(GameplayFixes), transpiler)); }
         private static void Warn(string key, string message) { if (warnings.Add(key)) log.LogWarning(message); }
-        private static bool Receiving(NetworkBehaviour owner) { return Convert.ToInt32(rpcStage.GetValue(owner)) == 1; }
+        internal static bool Receiving(NetworkBehaviour owner) { return Convert.ToInt32(rpcStage.GetValue(owner)) == 1; }
+
+        private static FieldInfo deathVoicePlayer;
+
+        private static void InstallDeathVoiceGuards(Harmony harmony)
+        {
+            Type config = RequireType("MoreScreams.Patches.AudioConfig");
+            deathVoicePlayer = RequireField(config, "playerControllerB");
+            Patch(harmony, RequireMethod(config, "get_DeadBodyT"), "DeathVoiceBody");
+            Patch(harmony, RequireMethod(config, "get_AudioSourceT"), "DeathVoiceSource");
+            Patch(harmony, RequireMethod(config, "get_IsAliveOrShuttedUp"), "DeathVoicePlayerPresent");
+            Type effects = RequireType("MoreScreams.Patches.UpdatePlayerVoiceEffectsPatch");
+            Patch(harmony, RequireMethod(effects, "Prefix"), "DeathVoiceHudReady");
+        }
+
+        private static PlayerControllerB DeathVoicePlayer(object config)
+        {
+            return deathVoicePlayer.GetValue(config) as PlayerControllerB;
+        }
+
+        private static bool DeathVoiceBody(object __instance, ref Transform __result)
+        {
+            var player = DeathVoicePlayer(__instance);
+            if (player != null && player.deadBody != null) return true;
+            __result = null;
+            return false;
+        }
+
+        private static bool DeathVoiceSource(object __instance, ref Transform __result)
+        {
+            var player = DeathVoicePlayer(__instance);
+            if (player != null && player.currentVoiceChatAudioSource != null) return true;
+            __result = null;
+            return false;
+        }
+
+        private static bool DeathVoicePlayerPresent(object __instance, ref bool __result)
+        {
+            if (DeathVoicePlayer(__instance) != null) return true;
+            __result = true;
+            return false;
+        }
+
+        private static bool DeathVoiceHudReady() { return HUDManager.Instance != null && SoundManager.Instance != null; }
 
         private static bool LocalFuelPitch(NetworkBehaviour __instance, ref IEnumerator __result)
         { __result = FuelPitch(__instance); return false; }

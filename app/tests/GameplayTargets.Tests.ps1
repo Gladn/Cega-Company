@@ -51,11 +51,19 @@ try {
     if($sample.Count -ne 1){throw 'Voice sample hook signature changed.'}
     $trapDll=Get-ChildItem (Join-Path $ReleaseRoot 'BepInEx/plugins/HQ_Team-LethalThingsReloaded') -Recurse -Filter LethalThings.dll|Select-Object -First 1
     $trap=(Open-Assembly $trapDll.FullName).MainModule.GetType('LethalThings.MonoBehaviours.TeleporterTrap')
-    foreach($name in @('OnTriggerStay','TeleportEnemy','TeleportEnemyCoroutine','PlayPrimeServerRpc')) {
+    foreach($name in @('OnTriggerStay','TeleportEnemy','TeleportEnemyCoroutine','PlayPrimeServerRpc','TeleportPlayerServerRpc')) {
         Get-Method $trap $name|Out-Null
     }
     foreach($name in @('teleportCooldown','teleportingAI')) {
         if(!@($trap.Fields|Where-Object Name -eq $name).Count){throw "Missing trap field: $name"}
     }
+    $playerRpc=Get-Method $trap 'TeleportPlayerServerRpc'
+    Assert-Count $playerRpc '*::TeleportPlayerClientRpc(System.Int32,UnityEngine.Vector3)' 1
+    $screamsDll=Get-ChildItem (Join-Path $ReleaseRoot 'BepInEx/plugins/egeadam-MoreScreams') -Recurse -Filter MoreScreams.dll|Select-Object -First 1
+    $screams=(Open-Assembly $screamsDll.FullName).MainModule
+    $voiceConfig=$screams.GetType('MoreScreams.Patches.AudioConfig')
+    foreach($name in @('get_DeadBodyT','get_AudioSourceT','get_IsAliveOrShuttedUp')) {Get-Method $voiceConfig $name|Out-Null}
+    if(!@($voiceConfig.Fields|Where-Object Name -eq 'playerControllerB').Count){throw 'Missing death voice player field'}
+    Get-Method ($screams.GetType('MoreScreams.Patches.UpdatePlayerVoiceEffectsPatch')) 'Prefix'|Out-Null
     Write-Host 'PASS: real pinned DLL targets, RPC execution stage, both pickup sites, camera calls, server defusal write and the exact LGU sound-category bug.'
 } finally { foreach($a in $assemblies){$a.Dispose()} }
