@@ -1,0 +1,225 @@
+﻿# Explicit compatibility policy for this Lethal Company pack.
+# Enhanced_Monsters declares the Risk of Rain 2 loader alias. Resolve the
+# loader requirement to the Mono Unity pack without importing RoR2 patchers.
+function Resolve-CegaPackage([string]$Id) {
+    if ($Id -notmatch '^([A-Za-z0-9_]+)-([A-Za-z0-9_]+)-(\d+\.\d+\.\d+)$') { throw "Invalid package: $Id" }
+    $key = $Matches[1] + '-' + $Matches[2]
+    $version = [version]$Matches[3]
+    if ($key -eq 'Magic_Wesley-Wesleys_Shenanigans' -and $version -lt [version]'1.0.26') { $version = [version]'1.0.26' }
+    if ($key -eq 'pacoito-itolib' -and $version -lt [version]'0.9.3') { $version = [version]'0.9.3' }
+    if ($key -in @('qwbarch-Mirage','qwbarch-MirageCore','qwbarch-MirageRevive','CptDristyler-MirageReviveV81','RugbugRedfern-Skinwalkers','LynxDev-OptimizedSkinwalkers','Coppertiel-MaskedEnemyOverhaulFork','ZetaArcade-SimpleMimicRevive')) {
+        throw "Conflicting or alternative mimic stack blocked in Cega: $Id"
+    }
+    if ($key -in @('Steven-Custom_Boombox_Music','rafl-CustomBoomboxMusicFixed','CodeEnder-Custom_Boombox_Fix','KoderTeh-Boombox_Controller','FutureSavior-Boombox_Sync_Fix')) {
+        throw "Obsolete boombox loader blocked in Cega: $Id"
+    }
+    if ($key -eq 'bbepis-BepInExPack') {
+        $key = 'BepInEx-BepInExPack'
+        $version = [version]'5.4.2305'
+    }
+    if ($key -eq 'BepInEx-BepInExPack' -and $version -lt [version]'5.4.2305') { $version = [version]'5.4.2305' }
+    if ($key -eq 'mattymatty-MonkeyInjectionLibrary' -and $version -lt [version]'1.0.3') { $version = [version]'1.0.3' }
+    if ($key -in @('RiskofThunder-BepInEx_GUI', 'RiskofThunder-FixPluginTypesSerialization', 'RiskofThunder-RoR2BepInExPack', 'pseudopulse-SeekersPatcher', 'score-MiscFixes')) {
+        throw "Wrong-game dependency blocked: $Id. This package belongs to the RoR2 loader chain."
+    }
+    return "$key-$version"
+}
+
+function Assert-CegaBuild([string]$BepRoot, [string[]]$PackageIds) {
+    foreach ($id in $PackageIds) {
+        if ((Resolve-CegaPackage $id) -ne $id) { throw "Unresolved compatibility rule: $id" }
+    }
+    if (@($PackageIds | Where-Object { $_ -like '*-BepInExPack-*' }).Count -ne 1) { throw 'Expected exactly one BepInEx loader package.' }
+    if ($PackageIds -notcontains 'mattymatty-MonkeyInjectionLibrary-1.0.3') { throw 'Required InjectionLibrary 1.0.3 is missing.' }
+    $more = Join-Path $BepRoot 'plugins\notnotnotswipez-MoreCompany\MoreCompany.dll'
+    if (!(Test-Path -LiteralPath $more -PathType Leaf)) { throw 'MoreCompany is missing from the built pack.' }
+    $required = @{
+        'mrgrm7-LethalCasino-1.1.3' = 'plugins\mrgrm7-LethalCasino\mrgrm7.LethalCasino.dll'
+        'lethal_coder-Casino_v81_Patch-1.0.0' = 'plugins\lethal_coder-Casino_v81_Patch\casinov81patch\LethalCasinoPatch.dll'
+        'TheBukaroTeam-NewRestartMod-1.0.2' = 'plugins\TheBukaroTeam-NewRestartMod\NewRestartMod.dll'
+    }
+    foreach ($id in $required.Keys) {
+        if ($PackageIds -notcontains $id) { throw "Cega package missing: $id" }
+        if (!(Test-Path -LiteralPath (Join-Path $BepRoot $required[$id]) -PathType Leaf)) { throw "Cega plugin missing: $id" }
+    }
+    $newFiles = @(
+        'plugins\x753-More_Suits\MoreSuits.dll',
+        'plugins\JuninCsr-Boombox_Controller_Remastered\BoomboxController.dll',
+        'plugins\CEGABackgroundMusic\CEGABackgroundMusic.dll',
+        'config\cega.company.backgroundmusic.cfg',
+        'config\ALAN_TEAM.SkinwalkersCompat.cfg',
+        'config\VirusTLNR.LethalIntelligence.cfg',
+        'config\NightOfTheLivingMimic.cfg',
+        'config\cega.company.mimicbalance.cfg',
+        'plugins\CEGAMimicBalance\CEGAMimicBalance.dll',
+        'plugins\MintyMods-HDLCPatch\HDLethalCompanyPatch.dll',
+        'plugins\SleepyMiles-ResolutionAdjust\ResolutionAdjust.dll',
+        'config\HDLCPatch.cfg',
+        'config\Miles.ResolutionAdjust.cfg',
+        'plugins\FlipMods-ObjectVolumeController\ObjectVolumeController.dll',
+        'plugins\CEGACompany\CEGACompany.dll',
+        'plugins\CEGACompany\cega-company.png',
+        'config\TestAccount666.GoodItemScan.cfg',
+        'config\Zaggy1024.OpenBodyCams.cfg'
+    )
+    foreach ($relative in $newFiles) {
+        if (!(Test-Path -LiteralPath (Join-Path $BepRoot $relative) -PathType Leaf)) { throw "Cega file missing: $relative" }
+    }
+    foreach ($id in @('ALAN_TEAM-SkinwalkersCompat-2.1.5','VirusTLNR-LethalIntelligenceExperimental-0.4.9','slayer6409-NightOfTheLivingMimic-1.2.1','VirusTLNR-MaskedInvisFix-0.0.3','Generic_GMD-Generic_Interiors-5.2.1','Magic_Wesley-WesleysInteriors-5.0.19','Beaniebe-Deepcore_Mines-1.0.9','KayNetsua-E_Gypt_Moon-2.0.27','DistinctBlaze-DistinctMoonVariety-3.0.5')) {
+        if ($PackageIds -notcontains $id) { throw "Required Cega mimic package missing: $id" }
+    }
+    foreach ($packageKey in @('Generic_GMD-Generic_Interiors','Magic_Wesley-WesleysInteriors','Beaniebe-Deepcore_Mines','KayNetsua-E_Gypt_Moon','DistinctBlaze-DistinctMoonVariety')) {
+        $content = Join-Path $BepRoot (Join-Path 'plugins' $packageKey)
+        if (!(Test-Path -LiteralPath $content -PathType Container)) { throw "Cega content folder missing: $packageKey" }
+        $assets = @(Get-ChildItem -LiteralPath $content -Recurse -File | Where-Object { $_.Extension -eq '.lethalbundle' -or $_.Extension -eq '.bundle' -or $_.Extension -eq '.assets' -or !$_.Extension })
+        if (!$assets.Count) { throw "Cega content assets missing: $packageKey" }
+    }
+    if ($PackageIds -notcontains 'Zaggy1024-DunGenReferenceFixer-0.0.2') { throw 'DunGen reference compatibility patch is required for these interiors.' }
+    if ($PackageIds -notcontains 'Magic_Wesley-Wesleys_Shenanigans-1.0.26') { throw 'Updated Wesley helper dependency is required.' }
+    if ($PackageIds -notcontains 'pacoito-itolib-0.9.3') { throw 'v81-compatible itolib dependency is required.' }
+    if (!(Get-ChildItem -LiteralPath (Join-Path $BepRoot 'patchers') -Recurse -File -Filter 'DunGenReferenceFixer.dll')) { throw 'DunGen reference preloader is missing.' }
+    $creatures = @{
+        'Reiko88-Observer-2.1.0' = 'Reiko888.Observers.dll'
+        'SoftDiamond-RollingGiant-2.6.3' = 'RollingGiant.dll'
+        'super_fucking_cool_and_badass_team-Biodiversity-0.2.95' = 'com.github.biodiversitylc.Biodiversity.dll'
+        'x753-Peepers-1.0.5' = 'Peepers.dll'
+        'Necessitas-LightBat-1.1.0' = 'LightBat.dll'
+    }
+    foreach ($id in $creatures.Keys) {
+        if ($PackageIds -notcontains $id) { throw "New creature package missing: $id" }
+        $key = $id.Substring(0,$id.LastIndexOf('-'))
+        $folder = Join-Path (Join-Path $BepRoot 'plugins') $key
+        if (!(Get-ChildItem -LiteralPath $folder -Recurse -File -Filter $creatures[$id])) { throw "New creature DLL missing: $id" }
+    }
+    foreach ($id in @('seechela-LethalElementsForky-1.4.2','Zigzag-LegendWeathers-2.2.2','rectorado-Kenjis_Weathers-1.1.2','mrov-WeatherRegistry-0.8.8')) {
+        if ($PackageIds -notcontains $id) { throw "Missing weather package: $id" }
+        $key = $id.Substring(0,$id.LastIndexOf('-'))
+        $folder = Join-Path (Join-Path $BepRoot 'plugins') $key
+        if (!(Test-Path -LiteralPath $folder -PathType Container)) { throw "Missing weather folder: $key" }
+        if (!(Get-ChildItem -LiteralPath $folder -Recurse -File | Where-Object { $_.Extension -in @('.dll','.weatherbundle','.bundle') -or !$_.Extension })) { throw "Missing weather content: $key" }
+    }
+    $weather = Get-Content -LiteralPath (Join-Path $BepRoot 'config\mrov.WeatherRegistry.cfg') -Raw
+    if (!$weather.Contains('First Day Clear Weather = true') -or !$weather.Contains('[Modded Weather: MajoraMoon]')) { throw 'Weather preset missing.' }
+    $legend = Get-Content -LiteralPath (Join-Path $BepRoot 'config\zigzag.legendweathers.cfg') -Raw
+    if (!$legend.Contains('Enemy resurrection blacklist = Masked') -or !$legend.Contains('Remove Timer UI = false')) { throw 'Legend weather balance missing.' }
+    $newPackages = @{
+        'Terraformer9x-TerrasScrap-81.4.2' = 'TerrasScrap.dll'
+        'Turkeysteaks-CoronerIntegrations-0.7.0' = 'Coroner - Integrations.dll'
+        'Swaggies-BetterEXP-3.0.1' = 'LCBetterEXP.dll'
+        'Swaggies-BetterPaycheck-0.9.2' = 'BetterPaycheck.dll'
+        'DiggC-CruiserImproved-1.6.4' = 'DiggC.CruiserImproved.dll'
+        'Pooble-LCBetterSaves-1.7.3' = 'LCBetterSaves.dll'
+    }
+    foreach ($id in $newPackages.Keys) {
+        if ($PackageIds -notcontains $id) { throw "Missing Cega package: $id" }
+        $key = $id.Substring(0,$id.LastIndexOf('-'))
+        $folder = Join-Path (Join-Path $BepRoot 'plugins') $key
+        if (!(Get-ChildItem -LiteralPath $folder -Recurse -File -Filter $newPackages[$id])) { throw "Missing Cega plugin: $key" }
+    }
+    if ($PackageIds -notcontains 'Beaniebe-Beanies_Furniture-1.0.6') { throw 'Furniture package missing.' }
+    $furniture = Join-Path $BepRoot 'plugins\Beaniebe-Beanies_Furniture'
+    if (!(Get-ChildItem -LiteralPath $furniture -Recurse -File -Filter '*.lethalbundle')) { throw 'Furniture content missing.' }
+    $optimizationPlugins = @{
+        'Zaggy1024-PathfindingLagFix-2.4.2' = 'PathfindingLagFix.dll'
+        'Scoops-LethalSponge-1.4.3' = 'LethalSponge.dll'
+        'chuxiaaaa-LoadingInfo-1.1.4' = 'LoadingInfo.dll'
+        'DaanSmoki-ReviveDesyncPatch-1.0.0' = 'ReviveDesyncPatch.dll'
+    }
+    foreach ($id in $optimizationPlugins.Keys) {
+        if ($PackageIds -notcontains $id) { throw "Missing Cega optimization: $id" }
+        $key = $id.Substring(0,$id.LastIndexOf('-'))
+        if (!(Get-ChildItem -LiteralPath (Join-Path $BepRoot "plugins\$key") -Recurse -File -Filter $optimizationPlugins[$id])) { throw "Missing optimization DLL: $key" }
+    }
+    foreach ($id in @('mattymatty-AsyncLoggers-2.2.4','DiFFoZ-BepInEx_Faster_Load_AssetBundles_Patcher-1.2.0')) {
+        if ($PackageIds -notcontains $id) { throw "Missing Cega patcher: $id" }
+    }
+    foreach ($dll in @('AsyncLoggers.dll','BepInExFasterLoadAssetBundles.dll')) {
+        if (@(Get-ChildItem -LiteralPath (Join-Path $BepRoot 'patchers') -Recurse -File -Filter $dll).Count -ne 1) { throw "Expected exactly one preloader patcher: $dll" }
+        if (Get-ChildItem -LiteralPath (Join-Path $BepRoot 'plugins') -Recurse -File -Filter $dll) { throw "Preloader misplaced inside plugins: $dll" }
+    }
+    $sponge = Get-Content -LiteralPath (Join-Path $BepRoot 'config\LethalSponge.cfg') -Raw
+    foreach ($setting in @('fixFoliageLOD = false','fixCameraSettings = false','patchCameraScript = false','qualityOverrides = false','resizeTextures = false','fixComplexMeshes = false','verboseLogging = false')) {
+        if (!$sponge.Contains($setting)) { throw "Missing Sponge compatibility setting: $setting" }
+    }
+    foreach ($id in @('AllToasters-SpectateEnemies-2.9.1','DeathWrench-FPSSpectate-1.0.4')) {
+        if ($PackageIds -notcontains $id) { throw "Missing Cega spectating package: $id" }
+    }
+    foreach ($relative in @('plugins\AllToasters-SpectateEnemies\SpectateEnemy.dll','plugins\DeathWrench-FPSSpectate\FPSSpectate.dll','config\5Bit.FPSSpectate.cfg','config\SpectateEnemy.cfg')) {
+        if (!(Test-Path -LiteralPath (Join-Path $BepRoot $relative) -PathType Leaf)) { throw "Missing Cega spectating file: $relative" }
+    }
+    $fps = Get-Content -LiteralPath (Join-Path $BepRoot 'config\5Bit.FPSSpectate.cfg') -Raw
+    if (!$fps.Contains('Default to first person = true') -or !$fps.Contains('Keybind = V')) { throw 'First-person spectator preset missing.' }
+    $fixPackages = @{
+        'ButteryStancakes-MaskFixes-1.6.3' = 'MaskFixes.dll'
+        'Hardy-LCMaxSoundsFix-1.2.0' = 'LCMaxSoundsFix.dll'
+        'ButteryStancakes-EnemySoundFixes-1.9.23' = 'EnemySoundFixes.dll'
+        'fumiko-CullFactory-2.1.0' = 'CullFactory.dll'
+        'mattymatty-AdditionalNetworking-2.4.1' = 'AdditionalNetworking.dll'
+        'Zaggy1024-SmartEnemyPathfinding-0.0.4' = 'SmartEnemyPathfinding.dll'
+    }
+    foreach ($id in $fixPackages.Keys) {
+        if ($PackageIds -notcontains $id) { throw "Cega fix missing: $id" }
+        $key = $id.Substring(0,$id.LastIndexOf('-'))
+        $folder = Join-Path $BepRoot "plugins\$key"
+        if (!(Get-ChildItem -LiteralPath $folder -Recurse -File -Filter $fixPackages[$id])) { throw "Cega fix DLL missing: $key" }
+    }
+    foreach ($pair in @(
+        @('butterystancakes.lethalcompany.maskfixes.cfg','Patch Roaming Behavior = false'),
+        @('butterystancakes.lethalcompany.maskfixes.cfg','Patch Hiding Behavior = false'),
+        @('mattymatty.AdditionalNetworking.cfg','Boombox = false'),
+        @('Zaggy1024.SmartEnemyPathfinding.cfg','GlobalRoaming = false'),
+        @('com.fumiko.CullFactory.cfg','Culling type = PortalOcclusionCulling')
+    )) {
+        $content = Get-Content -LiteralPath (Join-Path $BepRoot ('config\'+$pair[0])) -Raw
+        if (!$content.Contains($pair[1])) { throw "Cega compatibility preset missing: $($pair[0]) / $($pair[1])" }
+    }
+    if (!('Mono.Cecil.AssemblyDefinition' -as [type])) { [Reflection.Assembly]::Load([IO.File]::ReadAllBytes((Join-Path $BepRoot 'core\Mono.Cecil.dll'))) | Out-Null }
+    $casino = [Mono.Cecil.AssemblyDefinition]::ReadAssembly((Join-Path $BepRoot 'plugins\mrgrm7-LethalCasino\mrgrm7.LethalCasino.dll'))
+    try {
+        foreach ($member in $casino.MainModule.GetMemberReferences()) {
+            if ($member.FullName -match 'MenuManager::DisplayMenuNotification|HUDManager::loadingDarkenScreen') { throw "Unrepaired Casino v81 API: $member" }
+        }
+    } finally { $casino.Dispose() }
+    $revival = Get-Content -LiteralPath (Join-Path $BepRoot 'config\NightOfTheLivingMimic.cfg') -Raw
+    foreach ($setting in @('Percent Chance = 20','Continuous = false','Masked Turn Back = false','Masked Respawn Once On Death = true','Chaos = false')) {
+        if (!$revival.Contains($setting)) { throw "Balanced revival setting missing: $setting" }
+    }
+    $graphics = Get-Content -LiteralPath (Join-Path $BepRoot 'config\HDLCPatch.cfg') -Raw
+    if ($graphics -notmatch '(?m)^DisableResolutionConfig\s*=\s*true\s*$' -or $graphics -notmatch '(?m)^EnableResolutionOverride\s*=\s*false\s*$') { throw 'Only ResolutionAdjust may control render resolution.' }
+    if ($graphics -notmatch '(?m)^AAMode\s*=\s*SMAA\s*$') { throw 'SMAA graphics preset missing.' }
+    $songs = @(Get-ChildItem -LiteralPath (Join-Path $BepRoot 'plugins\CEGABackgroundMusic\Tracks') -Filter '*.mp3' -File)
+    if ($songs.Count -ne 54) { throw 'Minecraft music pack must contain all 54 tracks.' }
+    if (Test-Path -LiteralPath (Join-Path $BepRoot 'plugins\Lodgercat-Minecraft_Boombox\Custom Songs')) { throw 'Minecraft songs must not remain in the boombox content folder.' }
+    if (Test-Path -LiteralPath (Join-Path $BepRoot 'Custom Songs\Boombox Music')) { throw 'Boombox music override must not be installed.' }
+    $suits = @(Get-ChildItem -LiteralPath (Join-Path $BepRoot 'plugins\x753-More_Suits\moresuits') -Filter '*.png' -File)
+    if ($suits.Count -lt 9) { throw 'Default More Suits textures are missing.' }
+    $patchers = Join-Path $BepRoot 'patchers'
+    $managed = @()
+    foreach ($file in @(Get-ChildItem -LiteralPath $patchers -Recurse -Filter '*.dll' -File)) {
+        try {
+            $identity = [Reflection.AssemblyName]::GetAssemblyName($file.FullName)
+        } catch [BadImageFormatException] { continue }
+        $managed += [pscustomobject]@{Name=$identity.Name; Version=$identity.Version; Path=$file.FullName}
+    }
+    foreach ($group in @($managed | Group-Object Name)) {
+        if ($group.Count -gt 1) { throw ("Duplicate patcher assembly: " + $group.Name + ' | ' + (($group.Group | ForEach-Object { $_.Path }) -join '; ')) }
+    }
+    $fixes = @($managed | Where-Object Name -eq 'FixPluginTypesSerialization')
+    if ($fixes.Count -ne 1) { throw 'Expected exactly one FixPluginTypesSerialization assembly.' }
+    $injection = @($managed | Where-Object Name -eq 'MonkeyInjectionLibrary')
+    if ($injection.Count -ne 1 -or $injection[0].Version -lt [version]'1.0.3.0') { throw 'InjectionLibrary assembly must be version 1.0.3 or newer.' }
+    if (Get-ChildItem -LiteralPath (Join-Path $BepRoot 'plugins') -Recurse -Filter 'winhttp.dll' -File) { throw 'Nested loader found inside plugins.' }
+    Write-Host 'VALIDATED: Cega fixes, compatibility presets and repaired Casino v81 API; previous content retained.' -ForegroundColor Green
+}
+
+function Test-CegaPolicy {
+    $oldLoaderBlocked = $false
+    try { Resolve-CegaPackage 'CodeEnder-Custom_Boombox_Fix-1.2.4' | Out-Null } catch { $oldLoaderBlocked = $true }
+    if (!$oldLoaderBlocked) { throw 'Obsolete boombox loader self-test failed.' }
+    if ((Resolve-CegaPackage 'bbepis-BepInExPack-5.4.2121') -ne 'BepInEx-BepInExPack-5.4.2305') { throw 'Loader alias self-test failed.' }
+    if ((Resolve-CegaPackage 'mattymatty-MonkeyInjectionLibrary-1.0.2') -ne 'mattymatty-MonkeyInjectionLibrary-1.0.3') { throw 'InjectionLibrary pin self-test failed.' }
+    $blocked = $false
+    try { Resolve-CegaPackage 'pseudopulse-SeekersPatcher-1.3.7' | Out-Null } catch { $blocked = $true }
+    if (!$blocked) { throw 'Wrong-game package self-test failed.' }
+    Write-Host 'SELF-TEST OK: Cega dependency compatibility rules.' -ForegroundColor Green
+}

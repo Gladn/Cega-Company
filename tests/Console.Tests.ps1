@@ -1,0 +1,125 @@
+﻿param([string]$Artifacts, [string]$FixtureParent=$env:TEMP)
+$ErrorActionPreference='Stop'
+$repo=Split-Path -Parent $PSScriptRoot
+. (Join-Path $repo 'Common.ps1')
+. (Join-Path $repo 'AutoInstall.ps1')
+. (Join-Path $repo 'Remove.ps1')
+. (Join-Path $repo 'Update.ps1')
+$currentVersion=(Get-CegaVersion $repo).version
+$parsedVersion=[version]$currentVersion
+$nextVersion=('{0}.{1:00}' -f $parsedVersion.Major,($parsedVersion.Minor+1))
+function Assert-True($Condition,[string]$Message) { if (!$Condition) { throw $Message } }
+function Assert-Fails([scriptblock]$Action,[string]$Message) { $failed=$false; try { & $Action | Out-Null } catch { $failed=$true }; Assert-True $failed $Message }
+$fixture=Join-Path $FixtureParent ('cega-tests-'+[guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $fixture | Out-Null
+function Assert-GameClosed([string]$Target) { Assert-True ($Target.StartsWith($fixture+'\',[StringComparison]::OrdinalIgnoreCase)) 'Test attempted to touch the real game.' }
+$game=Join-Path $fixture 'Game with spaces'
+$built=Join-Path $fixture 'built/BepInEx'
+$report=Join-Path $fixture 'report'
+$saves=Join-Path $fixture 'saves'
+New-Item -ItemType Directory -Path $game,(Join-Path $built 'core'),(Join-Path $built 'plugins'),$report,$saves | Out-Null
+Set-Content (Join-Path $game 'Lethal Company.exe') 'fixture executable'
+Set-Content (Join-Path $built 'core/BepInEx.Preloader.dll') 'fixture loader'
+Set-Content (Join-Path $built 'plugins/test.dll') 'fixture plugin'
+Set-Content (Join-Path $report 'MODS-LOCK.txt') 'fixture lock'
+foreach ($name in @('winhttp.dll','doorstop_config.ini')) { Set-Content (Join-Path $report $name) "new $name"; Set-Content (Join-Path $game $name) "old $name" }
+New-Item -ItemType Directory (Join-Path $game 'BepInEx') | Out-Null
+Set-Content (Join-Path $game 'BepInEx/old.dll') 'old plugin'
+Write-CegaJson (Join-Path $game 'CegaCompany-install.json') @{product='Cega Company';version='1.00'}
+Set-Content (Join-Path $saves 'LCSaveFile1') 'precious fixture save'
+$saveHash=(Get-FileHash (Join-Path $saves 'LCSaveFile1')).Hash
+$originalBackup=${function:Backup-LethalSaves}
+function Backup-LethalSaves([string]$Backup) { & $originalBackup $Backup $saves }
+$backup=Install-LethalMods $game $built $report
+Assert-True ((Get-CegaInstalledVersion $game) -eq $currentVersion) 'Installation receipt version missing.'
+Assert-True (Test-Path (Join-Path $backup 'BepInEx/old.dll')) 'Old mods not backed up.'
+Assert-True ((Get-FileHash (Join-Path $backup 'PlayerSaves/LCSaveFile1')).Hash -eq $saveHash) 'Save backup mismatch.'
+Assert-True ((Get-Content (Join-Path $backup 'CegaCompany-install.json') -Raw | ConvertFrom-Json).version -eq '1.00') 'Old version receipt not backed up.'
+Write-Host 'PASS: installation, old receipt backup, new receipt and save backup.'
+
+$script:failMove=$null
+$script:failInstallStage=$true
+function Move-Item {
+    param([string]$LiteralPath,[string]$Destination,[switch]$Force,[string]$ErrorAction)
+    if ($script:failInstallStage -and $LiteralPath -like '*LethalCompany-Cega-stage-*\winhttp.dll') { $script:failInstallStage=$false; throw 'Injected install-stage failure' }
+    if ($script:failMove -and $LiteralPath -eq $script:failMove) { $script:failMove=$null; throw 'Injected move failure' }
+    Microsoft.PowerShell.Management\Move-Item @PSBoundParameters
+}
+Assert-Fails { Install-LethalMods $game $built $report } 'Partial installation failure was not detected.'
+Assert-True (Test-Path (Join-Path $game 'BepInEx/plugins/test.dll')) 'Installation rollback lost plugins.'
+Assert-True ((Get-CegaInstalledVersion $game) -eq $currentVersion) 'Installation rollback lost version receipt.'
+Write-Host 'PASS: partial installation failure restores previous mods and receipt.'
+$script:failMove=Join-Path $game 'doorstop_config.ini'
+Assert-Fails { Remove-CegaMods $game } 'Uninstall failure was not detected.'
+Assert-True (Test-Path (Join-Path $game 'BepInEx/plugins/test.dll')) 'Uninstall rollback lost plugins.'
+Assert-True ((Get-CegaInstalledVersion $game) -eq $currentVersion) 'Uninstall rollback lost version receipt.'
+$removed=Remove-CegaMods $game
+foreach ($name in @('BepInEx','winhttp.dll','doorstop_config.ini','CegaCompany-install.json')) { Assert-True (!(Test-Path (Join-Path $game $name))) "Uninstall left $name active." }
+Assert-True (Test-Path (Join-Path $removed 'BepInEx/plugins/test.dll')) 'Uninstall did not retain backup.'
+Assert-True ((Get-FileHash (Join-Path $saves 'LCSaveFile1')).Hash -eq $saveHash) 'Uninstall changed saves.'
+Assert-True ($null -eq (Remove-CegaMods $game)) 'Repeated uninstall should be harmless.'
+Remove-Item Function:\Move-Item
+Write-Host 'PASS: uninstall, rollback on partial failure, preserved saves and repeated uninstall.'
+
+Assert-True ([version]'1.10' -gt [version]'1.09') 'Version comparison failed.'
+Assert-Fails { Get-CegaChildPath $fixture '../escape' } 'Traversal path allowed.'
+if (!$Artifacts) { $Artifacts=Join-Path $repo 'dist'; & (Join-Path $repo 'source/New-Release.ps1') -OutputDirectory $Artifacts }
+$sourceZip=Join-Path $Artifacts 'CegaCompany-Lite.zip'
+$nextSource=Join-Path $fixture 'next-source'
+Expand-CegaRelease $sourceZip $nextSource
+$version=Get-CegaVersion $nextSource
+$version.version=$nextVersion
+Write-CegaJson (Join-Path $nextSource 'version.json') $version
+$nextArtifacts=Join-Path $fixture 'next-artifacts'
+& (Join-Path $nextSource 'source/New-Release.ps1') -OutputDirectory $nextArtifacts -UpdatedDate '2026-12-13'
+$fakeZip=Join-Path $nextArtifacts 'CegaCompany-Lite.zip'
+$fake=[pscustomobject]@{Version=$nextVersion;Tag=('v'+$nextVersion);ZipUrl='https://github.com/Gladn/Cega-Company/releases/download/v1.02/CegaCompany-Lite.zip';HashUrl='https://github.com/Gladn/Cega-Company/releases/download/v1.02/CegaCompany-Lite.zip.sha256';Digest='sha256:'+(Get-FileHash $fakeZip).Hash.ToLowerInvariant()}
+$script:installCalls=0; $script:failInstall=$false; $script:corruptHash=$false
+function Get-CegaLatestRelease($Config) { return $fake }
+function Get-CegaDownload([string]$Url,[string]$Path) {
+    if ($Url.EndsWith('.sha256')) {
+        if ($script:corruptHash) { Set-Content -LiteralPath $Path -Value ('0'*64) }
+        else { Copy-Item -LiteralPath ($fakeZip+'.sha256') -Destination $Path }
+    } else { Copy-Item -LiteralPath $fakeZip -Destination $Path }
+}
+function Invoke-CegaReleaseInstall([string]$ReleaseRoot,[string]$Game,[string]$Cache) {
+    Assert-GameClosed $Game
+    $script:installCalls++
+    if ($script:failInstall) { throw 'Injected build/install failure' }
+    Write-CegaJson (Join-Path $Game 'CegaCompany-install.json') @{product='Cega Company';version=(Get-CegaVersion $ReleaseRoot).version}
+}
+$app=Join-Path $fixture 'app'
+New-Item -ItemType Directory -Path $app | Out-Null
+$next=Install-CegaUpdate $app $repo $game
+Assert-True ($next -is [string]) 'Update leaked command output into the returned path.'
+Assert-True ((Get-CegaVersion $next).version -eq $nextVersion) 'Updated files were not selected.'
+Assert-True ((Get-CegaActiveRelease $app $repo) -eq $next) 'Active pointer not switched.'
+Assert-True ((Get-CegaInstalledVersion $game) -eq $nextVersion) 'Updated game receipt missing.'
+$again=Install-CegaUpdate $app $next $game
+Assert-True ($null -eq $again -and $script:installCalls -eq 1) 'Up-to-date update reinstalled unexpectedly.'
+Write-Host "PASS: verified update $currentVersion -> $nextVersion, activation, receipt, no-op when current."
+
+$script:failInstall=$true
+$failedApp=Join-Path $fixture 'failed-app'
+New-Item -ItemType Directory -Path $failedApp | Out-Null
+Assert-Fails { Install-CegaUpdate $failedApp $repo $game } 'Failed install was activated.'
+Assert-True (!(Test-Path (Join-Path $failedApp '.cega/active.json'))) 'Failed install changed active release.'
+$script:failInstall=$false; $script:corruptHash=$true
+$calls=$script:installCalls
+Assert-Fails { Install-CegaUpdate $failedApp $repo $game } 'Corrupt ZIP checksum accepted.'
+Assert-True ($script:installCalls -eq $calls) 'Install ran after checksum failure.'
+Write-Host 'PASS: failed install keeps old activation; checksum failure blocks installation.'
+
+$tamper=Join-Path $fixture 'tamper'
+Expand-CegaRelease $sourceZip $tamper
+Add-Content (Join-Path $tamper 'README.md') 'tampered'
+Assert-Fails { Test-CegaReleaseFiles $tamper $currentVersion 'Gladn/Cega-Company' } 'Modified file passed integrity verification.'
+$badZip=Join-Path $fixture 'traversal.zip'
+$stream=[IO.File]::Open($badZip,[IO.FileMode]::CreateNew)
+$archive=[IO.Compression.ZipArchive]::new($stream,[IO.Compression.ZipArchiveMode]::Create)
+$entry=$archive.CreateEntry('../escape.txt')
+$writer=[IO.StreamWriter]::new($entry.Open()); $writer.Write('escape'); $writer.Dispose(); $archive.Dispose(); $stream.Dispose()
+Assert-Fails { Expand-CegaRelease $badZip (Join-Path $fixture 'unsafe-extract') } 'ZIP traversal accepted.'
+Assert-True (!(Test-Path (Join-Path $fixture 'escape.txt'))) 'ZIP escaped extraction root.'
+Write-Host 'PASS: tampered release file and ZIP traversal rejected.'
+Write-Host "ALL TESTS PASSED. Fixtures: $fixture" -ForegroundColor Green

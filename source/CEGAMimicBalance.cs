@@ -1,0 +1,106 @@
+using System;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using BepInEx;
+using BepInEx.Configuration;
+using HarmonyLib;
+using UnityEngine;
+
+namespace CEGACompany
+{
+    [BepInPlugin("cega.company.mimicbalance", "CEGA Mimic Balance", "1.0.0")]
+    [BepInDependency("ALAN_TEAM.SkinwalkersCompat", BepInDependency.DependencyFlags.HardDependency)]
+    [BepInDependency("Slayer6409.NightOfTheLivingMimic", BepInDependency.DependencyFlags.HardDependency)]
+    public sealed class MimicBalance : BaseUnityPlugin
+    {
+        private static ConfigEntry<float> maskedFrequency;
+        private static ConfigEntry<float> otherFrequency;
+        private static ConfigEntry<bool> addNaturalMasked;
+        private static ConfigEntry<int> maskedWeight;
+        private static ConfigEntry<int> naturalLimit;
+        private static FieldInfo aiField;
+        private static FieldInfo nextVoiceField;
+        private Harmony harmony;
+        private sealed class RevivalAttempt { public bool Tried; }
+        private static readonly ConditionalWeakTable<object, RevivalAttempt> revivalAttempts = new ConditionalWeakTable<object, RevivalAttempt>();
+
+        private void Awake()
+        {
+            maskedFrequency = Config.Bind("Voices", "MaskedFrequencyMultiplier", 1.25f, new ConfigDescription("Masked voice frequency relative to Skinwalkers global frequency.", new AcceptableValueRange<float>(0.1f, 4f)));
+            otherFrequency = Config.Bind("Voices", "OtherFrequencyMultiplier", 0.25f, new ConfigDescription("Other enabled enemies speak less often.", new AcceptableValueRange<float>(0.1f, 4f)));
+            addNaturalMasked = Config.Bind("Spawns", "AllowMaskedOnAllHostileMoons", true, "Add a small Masked spawn weight to moons that spawn indoor enemies. Host only.");
+            maskedWeight = Config.Bind("Spawns", "MinimumMaskedWeight", 12, new ConfigDescription("Minimum relative spawn weight, NOT a percentage. Other enemies keep their weights.", new AcceptableValueRange<int>(1, 100)));
+            naturalLimit = Config.Bind("Spawns", "NaturalMaskedLimit", 2, new ConfigDescription("Vanilla natural-spawn cap. Does not cap death-conversion spawns.", new AcceptableValueRange<int>(1, 6)));
+            Type behaviour = AccessTools.TypeByName("SkinwalkersCompat.SkinwalkerBehaviour");
+            if (behaviour == null) throw new MissingMemberException("SkinwalkersCompat behaviour was not found.");
+            aiField = AccessTools.Field(behaviour, "ai");
+            nextVoiceField = AccessTools.Field(behaviour, "nextTimeToPlayAudio");
+            MethodInfo schedule = AccessTools.Method(behaviour, "SetNextTime");
+            if (aiField == null || nextVoiceField == null || schedule == null)
+                throw new MissingMemberException("SkinwalkersCompat 2.1.5 voice scheduling API was not found.");
+            Type bodyCheck = AccessTools.TypeByName("SlayerDeadBodiesBecomeZombiesRandomly.BodyCheck");
+            MethodInfo revivalCheck = bodyCheck == null ? null : AccessTools.Method(bodyCheck, "becomeZombieCheck");
+            if (revivalCheck == null) throw new MissingMethodException("NightOfTheLivingMimic 1.2.1 revival check is missing.");
+            harmony = new Harmony("cega.company.mimicbalance");
+            try
+            {
+                harmony.Patch(schedule, postfix: new HarmonyMethod(typeof(MimicBalance), "AdjustVoiceInterval"));
+                harmony.Patch(AccessTools.Method(typeof(RoundManager), "GenerateNewFloor"), prefix: new HarmonyMethod(typeof(MimicBalance), "PrepareMaskedSpawns"));
+                harmony.Patch(revivalCheck, prefix: new HarmonyMethod(typeof(MimicBalance), "OneRevivalAttempt"));
+            }
+            catch
+            {
+                harmony.UnpatchSelf();
+                throw;
+            }
+            Logger.LogInfo("Balanced mimics ready: Masked voices x1.25, other enabled voices x0.25; natural cap 2, minimum relative weight 12.");
+        }
+
+        private static bool OneRevivalAttempt(object __instance, ref bool __0)
+        {
+            RevivalAttempt attempt = revivalAttempts.GetValue(__instance, delegate(object key) { return new RevivalAttempt(); });
+            if (attempt.Tried) return false;
+            attempt.Tried = true;
+            // Apply the configured probability even to the original mod's forced
+            // pickup/curse path. A failed roll must not be retried every 45 seconds.
+            __0 = false;
+            return true;
+        }
+
+        private static void AdjustVoiceInterval(object __instance)
+        {
+            float next = (float)nextVoiceField.GetValue(__instance);
+            if (float.IsNaN(next) || float.IsInfinity(next) || next <= Time.time) return;
+            EnemyAI enemy = aiField.GetValue(__instance) as EnemyAI;
+            if (enemy == null) return;
+            float multiplier = enemy is MaskedPlayerEnemy ? maskedFrequency.Value : otherFrequency.Value;
+            nextVoiceField.SetValue(__instance, Time.time + (next - Time.time) / multiplier);
+        }
+
+        private static void PrepareMaskedSpawns(RoundManager __instance)
+        {
+            if (!addNaturalMasked.Value || !__instance.IsServer) return;
+            SelectableLevel level = __instance.currentLevel;
+            if (level == null || !level.spawnEnemiesAndScrap || level.Enemies == null) return;
+            foreach (SpawnableEnemyWithRarity entry in level.Enemies)
+            {
+                if (entry.enemyType == null || entry.enemyType.enemyName != "Masked") continue;
+                entry.rarity = Math.Max(entry.rarity, maskedWeight.Value);
+                entry.enemyType.MaxCount = naturalLimit.Value;
+                return;
+            }
+            foreach (EnemyType enemy in Resources.FindObjectsOfTypeAll<EnemyType>())
+            {
+                if (enemy == null || enemy.enemyName != "Masked") continue;
+                enemy.MaxCount = naturalLimit.Value;
+                level.Enemies.Add(new SpawnableEnemyWithRarity(enemy, maskedWeight.Value));
+                return;
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (harmony != null) harmony.UnpatchSelf();
+        }
+    }
+}

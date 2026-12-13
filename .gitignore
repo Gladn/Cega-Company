@@ -1,0 +1,12 @@
+/package-cache/
+/BepInEx/
+/BepInEx-backup-*/
+/BuildInfo-*/
+/.cega/
+/LAST-INSTALL.txt
+*.zip
+*.sha256
+/release-manifest.json
+/dist/
+*.previous
+*.tmp

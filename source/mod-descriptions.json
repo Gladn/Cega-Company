@@ -1,0 +1,362 @@
+﻿{
+  "validationNote": "Состав модов и исправления совместимости сохранены из проверенной сборки: 111 пакетов Thunderstore, 3 локальных плагина. Проверена полная сборка 1.01 без установки в игру. В версии Cega Company добавлены консольное меню, отметка установленной версии, удаление с резервной копией и проверяемое обновление через GitHub Releases. Полный игровой запуск и мультиплеер этой версии пока не проверены.",
+  "packages": {
+    "notnotnotswipez-MoreCompany": {
+      "name": "MoreCompany",
+      "description": "Увеличивает число игроков в лобби, добавляет косметику. В сборке логотип заменён на CEGA COMPANY отдельным плагином."
+    },
+    "ShaosilGaming-GeneralImprovements": {
+      "name": "GeneralImprovements",
+      "description": "Удобства, исправления ошибок и настраиваемые улучшения интерфейса и игры."
+    },
+    "mattymatty-LobbyControl": {
+      "name": "LobbyControl",
+      "description": "Дополнительные возможности хоста, включая подключение после начала игры."
+    },
+    "TestAccount666-GoodItemScan": {
+      "name": "GoodItemScan",
+      "description": "Улучшает скан лута. В сборке убрана задержка добавления меток, ускорены анимации и обновление; можно удерживать кнопку скана."
+    },
+    "EliteMasterEric-Coroner": {
+      "name": "Coroner",
+      "description": "Показывает причину смерти в отчёте после вылазки."
+    },
+    "AinaVT-LethalConfig": {
+      "name": "LethalConfig",
+      "description": "Меню настройки модов прямо в игре."
+    },
+    "FlipMods-BetterStamina": {
+      "name": "BetterStamina",
+      "description": "Настраивает расход и восстановление выносливости, движение и влияние веса."
+    },
+    "malco-Lategame_Upgrades": {
+      "name": "Lategame Upgrades",
+      "description": "Покупаемые через терминал улучшения для дальнейшего развития."
+    },
+    "VELD-Enhanced_Monsters": {
+      "name": "Enhanced Monsters",
+      "description": "Добавляет систему рангов и возможность продавать убитых монстров."
+    },
+    "Jordo-NeedyCats": {
+      "name": "NeedyCats",
+      "description": "Коты на объектах: их можно найти и забрать на корабль."
+    },
+    "etherealemil-UsualScrap": {
+      "name": "UsualScrap",
+      "description": "Новые предметы лута с дополнительными взаимодействиями."
+    },
+    "TheFluff-FairAI": {
+      "name": "FairAI",
+      "description": "Ловушки могут убивать не только игроков, но и монстров."
+    },
+    "TestAccount666-ShipWindows": {
+      "name": "ShipWindows",
+      "description": "Окна на корабле с видом наружу."
+    },
+    "Zaggy1024-OpenBodyCams": {
+      "name": "OpenBodyCams",
+      "description": "Вид от лица выбранного игрока на мониторе корабля. Камера головы включена: 320 пикселей по горизонтали, 24 кадра/с."
+    },
+    "zealsprince-Locker": {
+      "name": "Locker",
+      "description": "Новый противник, играющий на внимательности игрока."
+    },
+    "TwinDimensionalProductions-CoilHeadStare": {
+      "name": "CoilHeadStare",
+      "description": "Пружиноголовый медленно поворачивается к тебе, даже когда ты смотришь на него."
+    },
+    "AudioKnight-StarlancerMoons": {
+      "name": "StarlancerMoons",
+      "description": "Четыре новые луны: Auralis, Solace, Triskelion и StarlancerZero."
+    },
+    "DiFFoZ-LethalPerformance": {
+      "name": "LethalPerformance",
+      "description": "Оптимизация производительности игры."
+    },
+    "ButteryStancakes-ButteryFixes": {
+      "name": "ButteryFixes",
+      "description": "Исправления различных ошибок обычной игры."
+    },
+    "ButteryStancakes-MeleeFixes": {
+      "name": "MeleeFixes",
+      "description": "Исправления ошибок лопат и ножей."
+    },
+    "Dev1A3-LethalFixes": {
+      "name": "LethalFixes",
+      "description": "Дополнительные исправления распространённых проблем."
+    },
+    "mrgrm7-LethalCasino": {
+      "name": "LethalCasino",
+      "description": "Казино на луне Компании: автоматы, рулетка, блэкджек и колесо. Ставки делаются собранным ломом."
+    },
+    "lethal_coder-Casino_v81_Patch": {
+      "name": "Casino v81 Patch",
+      "description": "Патч совместимости LethalCasino с версией игры v81."
+    },
+    "TheBukaroTeam-NewRestartMod": {
+      "name": "NewRestartMod",
+      "description": "Хост на орбите может начать забег заново: /restart, затем CONFIRM; DENY отменяет. Лобби пересоздавать не нужно."
+    },
+    "x753-More_Suits": {
+      "name": "More Suits",
+      "description": "Дополнительные костюмы на стойке корабля; пакет включает также платный Glow."
+    },
+    "Lodgercat-Minecraft_Boombox": {
+      "name": "Minecraft — аудиоконтент",
+      "description": "Источник 54 треков C418 для отдельного фонового плеера. В V14 треки перенесены из папки бумбокса в фон и не заменяют его плейлист."
+    },
+    "FlipMods-ObjectVolumeController": {
+      "name": "ObjectVolumeController",
+      "description": "Регулировка громкости бумбокса и других музыкальных предметов клавишами - и +."
+    },
+    "JuninCsr-Boombox_Controller_Remastered": {
+      "name": "Boombox Controller Remastered",
+      "description": "Разная музыка на бумбоксе: ссылки YouTube/SoundCloud, поиск по названию, очередь и локальные файлы. Для общего прослушивания мод нужен участникам."
+    },
+    "MintyMods-HDLCPatch": {
+      "name": "HDLCPatch",
+      "description": "Настройки графики: полное качество существующих текстур, детализация объектов High, туман Medium, цветокоррекция и SMAA. Управление разрешением отключено во избежание конфликта."
+    },
+    "SleepyMiles-ResolutionAdjust": {
+      "name": "ResolutionAdjust",
+      "description": "Чёткий рендер вместо сильной пикселизации: по умолчанию ширина 1920. Разрешение можно выбрать в Settings > Pixel Resolution с сохранением пропорций игрового кадра и HUD."
+    },
+    "ALAN_TEAM-SkinwalkersCompat": {
+      "name": "SkinwalkersCompat",
+      "description": "Заменяет Mirage: монстры проигрывают записи игровых голосов. В сборке мимики говорят чаще, а Бракен, жук-накопитель и пружиноголовый — изредка. Записи локальные; у игроков могут звучать разные фразы."
+    },
+    "VirusTLNR-LethalIntelligenceExperimental": {
+      "name": "LethalIntelligenceExperimental",
+      "description": "Более хитрые мимики: агрессивные, скрытные, коварные и обманчивые личности; взаимодействия с рациями, терминалом и светом. Без безумной личности, траты кредитов и принудительного взлёта корабля. Экспериментальный мод."
+    },
+    "slayer6409-NightOfTheLivingMimic": {
+      "name": "NightOfTheLivingMimic",
+      "description": "Тела погибших могут стать мимиками: 20% при одной попытке через 45 секунд. Повторные броски ограничены локальным плагином; убитые мимики не оживают снова. Хаос и Twitch-интеграция отключены."
+    },
+    "VirusTLNR-MaskedInvisFix": {
+      "name": "MaskedInvisFix",
+      "description": "Исправление невидимости мимиков в игре v81."
+    },
+    "Generic_GMD-Generic_Interiors": {
+      "name": "Generic Interiors",
+      "description": "Шесть интерьеров: Storehouse, Bunker, Drains, Substation, Tower и Liminal Facility. Выбор зависит от правил генерации и весов интерьеров."
+    },
+    "Magic_Wesley-WesleysInteriors": {
+      "name": "WesleysInteriors",
+      "description": "Набор крупных интерьеров: магазины, оружейная, галерея, оранжерея, музей и другие комплексы. Включены необходимые вспомогательные пакеты Wesley."
+    },
+    "Beaniebe-Deepcore_Mines": {
+      "name": "Deepcore Mines",
+      "description": "Большой пятиэтажный шахтный интерьер с вариантами пещер, лифтом и лестничной шахтой. Промежуточные этажи доступны по лестнице."
+    },
+    "KayNetsua-E_Gypt_Moon": {
+      "name": "E-Gypt Moon",
+      "description": "Дополнительная луна 10-EGypt в египетской тематике. Все участники должны установить пакет."
+    },
+    "DistinctBlaze-DistinctMoonVariety": {
+      "name": "DistinctMoonVariety",
+      "description": "Четыре дополнительные луны с разной сложностью, своими особенностями местности и новым ломом."
+    },
+    "Zaggy1024-DunGenReferenceFixer": {
+      "name": "DunGenReferenceFixer",
+      "description": "Исправляет старые ссылки интерьеров и их скриптов на DunGen в v80/v81. Используется preloader 0.0.2 с перенаправлениями типов."
+    },
+    "Reiko88-Observer": {
+      "name": "Observer",
+      "description": "Наблюдатель реагирует на сбор лута отдельными игроками и выбирает цели для преследователей. Оставлены авторские настройки."
+    },
+    "SoftDiamond-RollingGiant": {
+      "name": "RollingGiant",
+      "description": "Жуткая движущаяся фигура. В сборке редкое появление внутри объектов, максимум одна особь на уровне; режим RandomlyMoveWhileLooking без ежечасной смены поведения."
+    },
+    "super_fucking_cool_and_badass_team-Biodiversity": {
+      "name": "Biodiversity",
+      "description": "Новые существа, варианты привычных врагов, мелкая фауна и предметы. Некоторые существа могут помогать игрокам. Авторские настройки сохранены."
+    },
+    "x753-Peepers": {
+      "name": "Peepers",
+      "description": "Нелетальные существа, цепляющиеся за игрока и добавляющие вес. Группы 1–3, вес одной особи 6 фунтов, базовый почасовой шанс 4% с исключениями для Titan и Embrion."
+    },
+    "Necessitas-LightBat": {
+      "name": "LightBat",
+      "description": "Летучие мыши, питающиеся светом и разряжающие фонари. Вес появления снижен с 45 до 15; это относительный вес, не процент."
+    },
+    "Zigzag-LegendWeathers": {
+      "name": "LegendWeathers",
+      "description": "Кровавая луна с оживлением врагов и опасная Majora Moon; события настроены редкими."
+    },
+    "mrov-WeatherRegistry": {
+      "name": "WeatherRegistry",
+      "description": "Основная библиотека регистрации погоды, весов выбора и погодных модификаторов."
+    },
+    "seechela-LethalElementsForky": {
+      "name": "LethalElementsForky",
+      "description": "Снегопады, метели, солнечные вспышки, токсичный смог и жара."
+    },
+    "rectorado-Kenjis_Weathers": {
+      "name": "Kenjis Weathers",
+      "description": "Порывы ветра, заражённая насекомыми территория и кислотный дождь."
+    },
+    "DiggC-CruiserImproved": {
+      "name": "CruiserImproved",
+      "description": "Исправления физики и сетевой синхронизации Company Cruiser, обзор из кабины и удобства управления."
+    },
+    "Turkeysteaks-CoronerIntegrations": {
+      "name": "CoronerIntegrations",
+      "description": "Дополняет Coroner причинами смерти от поддерживаемых модовых существ, включая Biodiversity; покрытие зависит от интеграций автора."
+    },
+    "Swaggies-BetterEXP": {
+      "name": "BetterEXP",
+      "description": "Переработанная система опыта, званий, наград за вклад в сбор лута и убийства; дополнительные заметки в отчёте."
+    },
+    "Swaggies-BetterPaycheck": {
+      "name": "BetterPaycheck",
+      "description": "Подробный отчёт о продаже: отдельная строка для каждого предмета, сортировка по стоимости."
+    },
+    "Terraformer9x-TerrasScrap": {
+      "name": "TerrasScrap",
+      "description": "Новые предметы лута для продажи в стиле оригинальной игры."
+    },
+    "Pooble-LCBetterSaves": {
+      "name": "LCBetterSaves",
+      "description": "Дополнительные слоты сохранений и переименование. Перед установкой сборщик создаёт проверенную копию пользовательских сохранений."
+    },
+    "Beaniebe-Beanies_Furniture": {
+      "name": "Beanies Furniture",
+      "description": "Новая покупаемая мебель для корабля; контент поставляется через lethalbundle."
+    },
+    "DiFFoZ-BepInEx_Faster_Load_AssetBundles_Patcher": {
+      "name": "BepInEx Faster Load AssetBundles Patcher",
+      "description": "Preloader-патчер распаковывает AssetBundle в Cache/AssetBundles рядом с игрой и повторно использует их при загрузке. Рабочий кеш создаётся после установки и не входит в Lite ZIP."
+    },
+    "Scoops-LethalSponge": {
+      "name": "LethalSponge",
+      "description": "Оптимизации очистки ресурсов и ввода. В профиле CEGA отключены правки камер, повторное исправление растительности, упрощение моделей, уменьшение текстур и переопределение графического качества."
+    },
+    "mattymatty-AsyncLoggers": {
+      "name": "AsyncLoggers",
+      "description": "Preloader-патчер асинхронной обработки логов; устанавливается в BepInEx/patchers, авторские настройки."
+    },
+    "DaanSmoki-ReviveDesyncPatch": {
+      "name": "ReviveDesyncPatch",
+      "description": "Добавляет тайм-аут ожидания возрождения игроков в конце дня, предотвращая возможную блокировку цикла при рассинхронизации больших лобби. Не является модом оживления тел."
+    },
+    "chuxiaaaa-LoadingInfo": {
+      "name": "LoadingInfo",
+      "description": "Показывает игроков, которые ещё не закончили загрузку уровня."
+    },
+    "Zaggy1024-PathfindingLagFix": {
+      "name": "PathfindingLagFix",
+      "description": "Переносит многие задачи поиска пути стандартных врагов в фоновые задачи через PathfindingLib. Для модовых существ эффект зависит от использования стандартного AI."
+    },
+    "AllToasters-SpectateEnemies": {
+      "name": "SpectateEnemies",
+      "description": "После смерти переключает наблюдение между игроками и существами. E — смена режима, ЛКМ — следующая цель, Insert — меню выбора видов, ПКМ — фонарь. Для модовых врагов требуется EnemyType."
+    },
+    "DeathWrench-FPSSpectate": {
+      "name": "FPSSpectate (DeathWrench)",
+      "description": "Настраиваемый вид от первого лица при наблюдении за игроками после смерти. По умолчанию включён; V переключает первое/третье лицо. Используется один форк, без оригинального дубликата."
+    },
+    "Zaggy1024-SmartEnemyPathfinding": {
+      "name": "SmartEnemyPathfinding",
+      "description": "Помогает стандартным Masked строить пути через модовые лифты с PathfindingLib. GlobalRoaming выключен; не заменяет собственный AI LethalIntelligence."
+    },
+    "mattymatty-AdditionalNetworking": {
+      "name": "AdditionalNetworking",
+      "description": "Явная синхронизация инвентаря, выбранного слота и состояний предметов. Его синхронизация бумбокса выключена ради Boombox Controller; стандартная синхронизация стоимости лута сохранена."
+    },
+    "ButteryStancakes-MaskFixes": {
+      "name": "MaskFixes",
+      "description": "Исправляет конверсию игрока в мимика, синхронизацию внешности и другие ошибки масок. Самостоятельные правки блуждания и укрытий отключены ради LethalIntelligence и SmartEnemyPathfinding."
+    },
+    "fumiko-CullFactory": {
+      "name": "CullFactory",
+      "description": "Не отрисовывает невидимые помещения, предметы и свет. PortalOcclusionCulling, без принудительного включения на проблемных картах и без дополнительного ограничения дальности."
+    },
+    "Hardy-LCMaxSoundsFix": {
+      "name": "LCMaxSoundsFix",
+      "description": "Увеличивает лимит одновременных звуков для уменьшения пропавших шагов и эффектов. Уже был зависимостью; теперь явно указан в основном списке, без второго экземпляра."
+    },
+    "ButteryStancakes-EnemySoundFixes": {
+      "name": "EnemySoundFixes",
+      "description": "Исправляет отсутствующие звуки и эффекты врагов, воспроизводимые в неверный момент; авторские настройки."
+    }
+  },
+  "localPlugins": [
+    {
+      "name": "CEGA COMPANY — логотип",
+      "version": "1.0.0",
+      "file": "extras/BepInEx/plugins/CEGACompany/CEGACompany.dll",
+      "description": "Заменяет логотип MoreCompany в меню и на экране загрузки на CEGA COMPANY. Игровые функции MoreCompany сохраняются."
+    },
+    {
+      "name": "CEGA Minecraft Background",
+      "version": "1.0.0",
+      "file": "extras/BepInEx/plugins/CEGABackgroundMusic/CEGABackgroundMusic.dll",
+      "description": "Отдельная фоновая музыка Minecraft в меню, на корабле и во время вылазок. F6 — включить/выключить, F7 — следующий трек; рядом с играющим бумбоксом фон приглушается."
+    },
+    {
+      "name": "CEGA Mimic Balance",
+      "version": "1.0.0",
+      "file": "extras/BepInEx/plugins/CEGAMimicBalance/CEGAMimicBalance.dll",
+      "description": "Отдельные интервалы голосов: мимики примерно раз в 12–32 с, три выбранных других монстра — раз в 60–160 с. Минимальный вес появления мимиков 12 на враждебных лунах и природный лимит 2; превращения погибших считаются отдельно. Одна попытка превращения на тело, включая неудачную."
+    }
+  ],
+  "notes": [
+    "Фон Minecraft и бумбокс независимы. Фон перемешивается отдельно у каждого игрока; это личная музыка, а не общая трансляция.",
+    "Громкость фона по умолчанию 12%. Настройки: BepInEx/config/cega.company.backgroundmusic.cfg. Клавиши F6 и F7 можно изменить.",
+    "Бумбокс: /bplay <ссылка или название>, /badd, /bskip, /bstop, /bvolume 0-100, /blocal и /bhelp. Локальная музыка: Lethal Company/BoomboxController/other/local.",
+    "Для музыки по ссылкам бумбокс при первом запуске скачивает вспомогательные инструменты — около 150 МБ. Для синхронного прослушивания у участников должна быть одна версия мода; одинаковые локальные треки нужны у всех.",
+    "Казино находится на Gordion / луне Компании. Возьмите лом в руку и нажмите E у автомата или стола.",
+    "Быстрый скан: задержка добавления меток — 0; анимация лута — 0,15 с; обновление меток — 0,15 с. Дальность скана не увеличена.",
+    "В сборке один BepInEx и один патчер FixPluginTypesSerialization. MonkeyInjectionLibrary обновлена до 1.0.3. Лишняя цепочка патчей Risk of Rain 2 исключена.",
+    "Старые CustomBoomboxMusicFixed и Custom_Boombox_Fix убраны: они больше не должны подменять плейлист бумбокса.",
+    "Графический профиль — баланс качества и FPS: рендер шириной 1920 (1920×1161 с пропорциями игрового кадра), текстуры и LOD High, туман Medium, SMAA. Это настройки, а не измеренная гарантия FPS.",
+    "Разрешением управляет только ResolutionAdjust. Остальная графика — через LethalConfig > HDLCPatch. При падении FPS уменьшите Pixel Resolution до 1280×774 и FogQuality до Low.",
+    "Mirage и его аудиозависимости больше не используются. SyncedSkinwalkers — набор настроек Mirage, поэтому не включён. Deprecated MaskedEnemyOverhaulFork и второй механизм превращений SimpleMimicRevive не добавлены.",
+    "Профиль мимиков: напряжённо, но проходимо. Природный лимит — 2; естественное появление использует относительный вес минимум 12, а не гарантированный процент. Превращения тел могут добавить мимиков сверх природного лимита.",
+    "После смерти проверяется шанс 20% через 45 секунд; для тела допускается одна попытка. Подбор тела не даёт принудительный стопроцентный шанс. Повторные оживления убитых мимиков отключены.",
+    "Голосами подражают Masked, Bracken, Hoarding Bug и Coil-Head. Для остальных голосовое подражание отключено. Мимики настроены на частые реплики, остальные три — на редкие.",
+    "Участникам нужна одна сборка, а для подражания — включённый игровой микрофон и разговоры в игре. Записи Skinwalkers остаются локальными и не синхронизируются как голосовые файлы.",
+    "Настройки GeneralImprovements для изменения мимиков оставлены нейтральными; вращение их точек на радаре отключено. Поведением занимается LethalIntelligence.",
+    "В сборку включены Generic Interiors 5.2.1, WesleysInteriors 5.0.19, Deepcore Mines 1.0.9, E-Gypt Moon 2.0.27 и DistinctMoonVariety 3.0.5.",
+    "Для нового контента включены LethalLevelLoader 1.7.13, JLL 1.10.1, DungeonGenerationPlus 1.5.1 и другие объявленные библиотеки. Wesley добавляет обязательные варианты врагов и вспомогательные механики.",
+    "Для v81 добавлен DunGenReferenceFixer 0.0.2, Wesley helper обновлён до 1.0.26, itolib — до 0.9.3. Версия itolib выбрана до удаления старых компонентов в ветке 0.10.",
+    "Оставлены авторские правила генерации новых лун и интерьеров. Установка пакетов не означает, что все интерьеры выпадут на первой высадке.",
+    "Все участники должны установить V16 и полностью перезапустить игру: новый контент, сетевые префабы и preloader нужны каждому.",
+    "Lite ZIP не содержит кеша. Пять новых основных архивов занимают около 1 ГБ; дополнительные библиотеки и варианты врагов увеличивают первое скачивание.",
+    "В сборку включены Observer 2.1.0, RollingGiant 2.6.3, Biodiversity 0.2.95, Peepers 1.0.5 и LightBat 1.1.0. Все пакеты V13 сохранены.",
+    "Умеренный профиль новых существ: RollingGiant только внутри, вес 8 на прочих лунах, максимум 1 на уровне; Peepers группами 1–3 с весом 6 фунтов на особь; LightBat с весом появления 15 вместо 45. Observer и Biodiversity используют авторские настройки.",
+    "Голоса новых модовых существ не включаются: в SkinwalkersCompat оставлены выключенными все категории модовых врагов. Настройки мимиков V12 сохранены.",
+    "В списке указаны версии архивов Thunderstore. Внутренние версии DLL могут отличаться: Biodiversity 0.3.0 внутри архива 0.2.95; LightBat 1.5.14 внутри архива 1.1.0.",
+    "V16 добавляет три погодных набора и WeatherRegistry 0.8.8. Все основные пакеты V14 сохранены; зависимости обновлены по требованиям новых модов.",
+    "Первый день — ясный. Относительные веса: ясная погода 100, Snowfall 12, Gusty 10; опасные новые события 5–6, Blood Moon 2, Majora Moon 1. Это веса, а не гарантированные проценты; авторские фильтры лун сохранены.",
+    "У Blood Moon ожидание воскрешения 25 секунд; Masked исключён из воскрешения, чтобы не отменять баланс мимиков. Таймер Majora Moon и повторные предупреждения включены.",
+    "V16 добавляет TerrasScrap 81.4.2, CoronerIntegrations 0.7.0, BetterEXP 3.0.1, BetterPaycheck 0.9.2, CruiserImproved 1.6.4, Beanies Furniture 1.0.6 и LCBetterSaves 1.7.3. Все 91 пакет из V15 сохранены с прежними версиями.",
+    "Новые моды используют авторские настройки: экономика, квота, цены мебели и опыт дополнительно не ускорены. Наличие причины смерти зависит от поддержки конкретного существа в Coroner и CoronerIntegrations.",
+    "Перед заменой модов установщик копирует папку AppData/LocalLow/ZeekerssRBLX/Lethal Company в PlayerSaves внутри отдельной резервной копии установки и проверяет SHA256 файлов. Исходные сохранения не перемещаются. Если копирование не удалось, замена модов не начинается.",
+    "LCBetterSaves: New Save создаёт новый слот. Для переименования в Online выберите слот, задайте имя в Lobby Name и нажмите I рядом со слотом. Glowstick с LCBetterSaves несовместим и в сборку не включён.",
+    "V17 добавляет PathfindingLagFix 2.4.2, LethalSponge 1.4.3, AsyncLoggers 2.2.4, LoadingInfo 1.1.4, ReviveDesyncPatch 1.0.0 и BepInEx Faster Load AssetBundles Patcher 1.2.0. Все 98 пакетов V16 сохранены с прежними версиями.",
+    "LethalSponge: fixFoliageLOD=false из-за аналогичного исправления LethalPerformance; fixCameraSettings=false и patchCameraScript=false для сохранения текущего управления камерами. qualityOverrides=false, resizeTextures=false, generateLODs=false, generateLODMeshes=false и fixComplexMeshes=false сохраняют выбранный графический профиль и модели; подробная диагностика выключена.",
+    "AsyncLoggers и Faster Load AssetBundles устанавливаются в patchers, а не в plugins. Авторские настройки логирования и срок хранения кеша оставлены без изменений.",
+    "Cache/AssetBundles — рабочий кеш ускорителя внутри папки игры. Первый запуск создаёт кеш и может занять больше времени и дискового места; повторный использует подготовленные ресурсы. Этот кеш отличается от package-cache сборщика. Ни один кеш не включён в Lite ZIP.",
+    "ReviveDesyncPatch сохраняет стандартное ожидание 10 секунд. Он устраняет бесконечное ожидание в конце дня и не меняет шансы превращения тел в мимиков.",
+    "Ускорение не измерялось и не гарантируется. PathfindingLagFix не заменяет AI модовых существ. XUnity AutoTranslator и IntroTweaks, перечисленные автором Faster Load AssetBundles как несовместимые, отсутствуют в сборке.",
+    "V18 добавляет AllToasters-SpectateEnemies 2.9.1 и DeathWrench-FPSSpectate 1.0.4. Все предыдущие пакеты сохранены; InputUtils обновлён с 0.7.7 до требуемой версии 0.7.13.",
+    "После смерти: V — первое/третье лицо у игрока; E — игроки/существа; ЛКМ — следующая цель; Insert — список разрешённых видов; ПКМ — фонарь; колесо мыши — расстояние камеры монстра. Первое лицо игрока включено по умолчанию.",
+    "Камера монстров — отдельный режим SpectateEnemies; первое лицо каждого монстра не гарантируется. Поддерживаются существа с EnemyType. Дневные/пассивные существа по авторским настройкам могут быть выключены: включите нужные виды в Insert.",
+    "FPSSpectate использует конфиг 5Bit.FPSSpectate.cfg, хотя пакет называется DeathWrench-FPSSpectate. Внутренняя версия DLL 1.0.2 отличается от версии архива 1.0.4. Hide Model=false сохраняет модели и косметику; если она закрывает обзор, попробуйте V или измените настройку в LethalConfig.",
+    "SpectateEnemies при переходе к существам обнуляет spectatedPlayerScript; FPSSpectate меняет камеру только при ненулевой цели-игроке. Это проверка логики DLL, а не подтверждение совместимости при запуске.",
+    "V19 добавляет MaskFixes 1.6.3, EnemySoundFixes 1.9.23, CullFactory 2.1.0, AdditionalNetworking 2.4.1 и SmartEnemyPathfinding 0.0.4. LCMaxSoundsFix 1.2.0 уже был в V18 как зависимость, теперь явно выбран основным пакетом. Все 106 пакетов V18 сохранены с прежними версиями.",
+    "MaskFixes: Patch Roaming Behavior=false, Patch Hiding Behavior=false, Spin on Radar=false; Fix Attack Conversion=true. У автора есть автоматическое отключение roaming при наличии SmartEnemyPathfinding. Исправление EnableEnemyMesh также автоматически отключается при StarlancerAIFix, который уже входит в сборку. MaskedInvisFix сохранён, он исправляет другой метод — SetVisibilityOfMaskedEnemy.",
+    "SmartEnemyPathfinding использует уже установленную PathfindingLib 2.4.1, как и PathfindingLagFix. GlobalRoaming=false сохраняет текущие настройки поведения; собственные маршруты LethalIntelligence не становятся автоматически совместимыми со всеми модовыми лифтами.",
+    "AdditionalNetworking: Item state/Boombox=false, Item Values/SkipVanillaGrabbablesSync=false. Эти настройки уменьшают пересечения с Boombox Controller и другими модами стоимости лута; остальные параметры авторские. Всем участникам нужна одна V19.",
+    "CullFactory оставлен с авторскими чёрными списками и fallback portals для известных проблемных интерьеров. Принудительное включение на картах не используется, дополнительное distance culling выключено. Проверить новые интерьеры и камеры нужно в игре.",
+    "При сборке Compatibility.ps1 исправляет DLL LethalCasino 1.1.3 только при совпадении SHA256 оригинала: удаляет обращение рулетки к HUDManager.loadingDarkenScreen и неиспользуемое предупреждение MenuManager.DisplayMenuNotification. Отдельный Casino_v81_Patch сохранён. Это локальное исправление сборщика, не дополнительный плагин.",
+    "Подробный отчёт о проверке и оставшихся ограничениях включён в COMPATIBILITY.md. Статическое совпадение API и зависимостей не доказывает отсутствие конфликтов Harmony во время игры.",
+    "Cega Company 1.01: запуск START.cmd открывает консольное меню: установить моды, удалить моды, обновить сборку. Имена рабочих файлов и README не содержат номера старого выпуска.",
+    "Версия программы находится в version.json; после установки версия сборки записывается в CegaCompany-install.json в папке игры. Последний стабильный релиз определяется через GitHub Releases публичного Gladn/Cega-Company.",
+    "Обновление проверяет SHA256 ZIP и всех файлов из release-manifest.json, устанавливает новую сборку с резервной копией и только затем переключает активную версию программы в .cega/active.json.",
+    "Удаление переносит BepInEx, winhttp.dll, doorstop_config.ini и отметку установленной версии в резервную копию. Сохранения игры, кеш пакетов и рабочий кеш ресурсов остаются на месте."
+  ]
+}

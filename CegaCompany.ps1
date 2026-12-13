@@ -1,0 +1,89 @@
+﻿param(
+    [ValidateSet('Menu','Install','Remove','Update','Check','SelfTest')][string]$Action='Menu',
+    [string]$GamePath,
+    [string]$AppHome,
+    [switch]$SkipStartupCheck
+)
+$ErrorActionPreference='Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$root=$PSScriptRoot
+if (!$AppHome) { $AppHome=$root }
+$AppHome=[IO.Path]::GetFullPath($AppHome).TrimEnd('\')
+. (Join-Path $root 'Common.ps1')
+. (Join-Path $root 'AutoInstall.ps1')
+. (Join-Path $root 'Remove.ps1')
+. (Join-Path $root 'Update.ps1')
+
+function Start-CegaConsole([string]$ReleaseRoot, [string]$ApplicationHome, [string]$Mode, [string]$Game) {
+    $arguments=@('-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $ReleaseRoot 'CegaCompany.ps1'),'-Action',$Mode,'-AppHome',$ApplicationHome)
+    if ($Game) { $arguments+=@('-GamePath',$Game) }
+    if ($SkipStartupCheck) { $arguments+='-SkipStartupCheck' }
+    & powershell.exe @arguments | Out-Host
+    return $LASTEXITCODE
+}
+
+try {
+    $active=Get-CegaActiveRelease $AppHome $root
+    if ($active -ine $root) { exit (Start-CegaConsole $active $AppHome $Action $GamePath) }
+    $config=Get-CegaVersion $root
+    if ($Action -eq 'SelfTest') {
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Build.ps1') -SelfTestOnly
+        exit $LASTEXITCODE
+    }
+    $latest=$null; $updateStatus='не проверена'
+    if (!$SkipStartupCheck) {
+        try { $latest=Get-CegaLatestRelease $config; $updateStatus=$latest.Version }
+        catch { $updateStatus='недоступна (нет сети, лимит GitHub или релиз ещё не опубликован)' }
+    }
+    $game=$null
+    try { $game=Find-LethalCompany $GamePath } catch { if ($Action -notin @('Menu','Check')) { throw }; Write-Warning $_.Exception.Message }
+    if ($Action -eq 'Check') {
+        Write-Host "Cega Company: $($config.version)"
+        Write-Host ('Установлена: '+(Get-CegaInstalledVersion $game))
+        Write-Host "GitHub: $updateStatus"
+        exit 0
+    }
+    while ($true) {
+        if ($Action -eq 'Menu') {
+            Write-Host ''
+            Write-Host '===== CEGA COMPANY =====' -ForegroundColor Cyan
+            Write-Host "Версия установщика: $($config.version)"
+            Write-Host ('Установленная сборка: '+(Get-CegaInstalledVersion $game))
+            Write-Host "Последняя версия GitHub: $updateStatus"
+            if ($game) { Write-Host "Игра: $game" }
+            Write-Host ''
+            Write-Host '1) Установить моды'
+            Write-Host '2) Удалить моды'
+            Write-Host '3) Обновить сборку'
+            Write-Host '0) Выход'
+            $choice=Read-Host 'Выберите пункт'
+            if ($choice -eq '0') { break }
+            $operation=switch($choice) { '1' {'Install'} '2' {'Remove'} '3' {'Update'} default {''} }
+            if (!$operation) { Write-Host 'Введите 1, 2, 3 или 0.'; continue }
+        } else { $operation=$Action }
+        try {
+            if (!$game) {
+                $candidate=Read-Host 'Укажите папку с Lethal Company.exe'
+                $game=Find-LethalCompany $candidate
+            }
+            Assert-GameClosed $game
+            switch ($operation) {
+                'Install' {
+                    $cache=Get-CegaChildPath $AppHome 'package-cache'
+                    New-Item -ItemType Directory -Path $cache -Force | Out-Null
+                    Invoke-CegaReleaseInstall $root $game $cache
+                }
+                'Remove' { Remove-CegaMods $game | Out-Null }
+                'Update' {
+                    $next=Install-CegaUpdate $AppHome $root $game
+                    if ($next -and $next -ine $root) { exit (Start-CegaConsole $next $AppHome $Action $game) }
+                }
+            }
+            if ($Action -ne 'Menu') { exit 0 }
+        } catch {
+            Write-Host ('НЕ ГОТОВО: '+$_.Exception.Message) -ForegroundColor Red
+            if ($Action -ne 'Menu') { exit 1 }
+        }
+    }
+    exit 0
+} catch { Write-Host ('НЕ ГОТОВО: '+$_.Exception.Message) -ForegroundColor Red; exit 1 }

@@ -1,0 +1,26 @@
+﻿param([string]$ReleaseRoot=(Split-Path -Parent $PSScriptRoot))
+$ErrorActionPreference='Stop'
+$ReleaseRoot=(Resolve-Path -LiteralPath $ReleaseRoot).ProviderPath
+. (Join-Path $ReleaseRoot 'Common.ps1')
+$config=Get-CegaVersion $ReleaseRoot
+Push-Location $ReleaseRoot
+try {
+    & gh auth status
+    if ($LASTEXITCODE -ne 0) { throw 'Run gh auth login first.' }
+    $dirty=@(& git status --porcelain)
+    if ($LASTEXITCODE -ne 0 -or $dirty.Count) { throw 'Commit the reviewed release files before publishing.' }
+    $commit=(& git rev-parse HEAD).Trim()
+    if ($LASTEXITCODE -ne 0) { throw 'No release commit found.' }
+    & (Join-Path $PSScriptRoot 'New-Release.ps1') -ReleaseRoot $ReleaseRoot
+    $dirty=@(& git status --porcelain)
+    if ($dirty.Count) { throw 'Packaging regenerated tracked files. Review and commit them, then publish again.' }
+    $tag='v'+$config.version
+    $notes=Join-Path $ReleaseRoot 'dist/release-notes.md'
+    [IO.File]::WriteAllText($notes,"Cega Company $($config.version)`n`nКонсольный установщик: установка, удаление и обновление через GitHub Releases. Состав модов и инструкция включены в Lite ZIP. Кеша и скачанной музыки в архиве нет.`n",[Text.UTF8Encoding]::new($false))
+    $zip=Join-Path $ReleaseRoot ('dist/'+$config.assetName)
+    & git push origin HEAD
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot publish the release commit to origin.' }
+    & gh release create $tag $zip ($zip+'.sha256') --repo $config.repository --target $commit --title ('Cega Company '+$config.version) --notes-file $notes --latest
+    if ($LASTEXITCODE -ne 0) { throw 'GitHub release publication failed.' }
+    Write-Host 'ГОТОВО: релиз опубликован.' -ForegroundColor Green
+} finally { Pop-Location }

@@ -1,0 +1,50 @@
+﻿function Apply-CegaPresets([string]$BepRoot) {
+    $files = @(
+        'config\TestAccount666.GoodItemScan.cfg',
+        'config\Zaggy1024.OpenBodyCams.cfg',
+        'config\cega.company.backgroundmusic.cfg',
+        'config\LightBat.cfg',
+        'config\LethalSponge.cfg',
+        'config\com.fumiko.CullFactory.cfg',
+        'config\butterystancakes.lethalcompany.maskfixes.cfg',
+        'config\mattymatty.AdditionalNetworking.cfg',
+        'config\Zaggy1024.SmartEnemyPathfinding.cfg',
+        'config\5Bit.FPSSpectate.cfg',
+        'config\SpectateEnemy.cfg',
+        'config\mrov.WeatherRegistry.cfg',
+        'config\zigzag.legendweathers.cfg',
+        'config\x753.Peepers.cfg',
+        'config\nomnomab.rollinggiant.cfg',
+        'config\ALAN_TEAM.SkinwalkersCompat.cfg',
+        'config\VirusTLNR.LethalIntelligence.cfg',
+        'config\NightOfTheLivingMimic.cfg',
+        'config\ShaosilGaming.GeneralImprovements.cfg',
+        'config\cega.company.mimicbalance.cfg',
+        'plugins\CEGAMimicBalance\CEGAMimicBalance.dll',
+        'config\HDLCPatch.cfg',
+        'config\Miles.ResolutionAdjust.cfg',
+        'plugins\CEGABackgroundMusic\CEGABackgroundMusic.dll',
+        'plugins\CEGACompany\CEGACompany.dll',
+        'plugins\CEGACompany\cega-company.png'
+    )
+    foreach ($relative in $files) {
+        $source = Join-Path (Join-Path $base 'extras\BepInEx') $relative
+        if (!(Test-Path -LiteralPath $source -PathType Leaf)) { throw "Cega preset is missing: $relative" }
+        $target = Join-Path $BepRoot $relative
+        New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
+        Copy-Item -LiteralPath $source -Destination $target -Force -ErrorAction Stop
+    }
+    # Use the music archive only as background content. It must never be scanned
+    # as a boombox content pack or replace the boombox's normal track list.
+    $sourceSongs = Join-Path $BepRoot 'plugins\Lodgercat-Minecraft_Boombox\Custom Songs'
+    $backgroundSongs = Join-Path $BepRoot 'plugins\CEGABackgroundMusic\Tracks'
+    $rootPrefix = [IO.Path]::GetFullPath($BepRoot).TrimEnd('\') + '\'
+    foreach ($path in @($sourceSongs, $backgroundSongs)) {
+        if (![IO.Path]::GetFullPath($path).StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase)) { throw "Unsafe music destination: $path" }
+        if ((Test-Path -LiteralPath $path) -and ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "Music path is a link: $path" }
+    }
+    if (!(Test-Path -LiteralPath $sourceSongs -PathType Container)) { throw 'Minecraft source tracks are missing.' }
+    if (Test-Path -LiteralPath $backgroundSongs) { throw 'Background track destination must be empty before publishing.' }
+    Move-Item -LiteralPath $sourceSongs -Destination $backgroundSongs -ErrorAction Stop
+    Write-Host 'Cega presets applied: rare dangerous weather, moderate creatures, balanced mimics; previous CEGA features retained.'
+}

@@ -1,0 +1,292 @@
+﻿param([Parameter(Position=0)][string]$GamePath, [switch]$SelfTestOnly, [switch]$FindGameOnly, [switch]$BuildOnly, [string]$CachePath, [string]$DownloadCache)
+$ErrorActionPreference = 'Stop'
+Write-Host '=== CEGA COMPANY ===' -ForegroundColor Cyan
+Write-Host "Script: $PSCommandPath"
+$ProgressPreference = 'SilentlyContinue'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$base = $PSScriptRoot
+. (Join-Path $base 'AutoInstall.ps1')
+. (Join-Path $base 'Validation.ps1')
+. (Join-Path $base 'Presets.ps1')
+. (Join-Path $base 'Compatibility.ps1')
+if (Test-Path -LiteralPath (Join-Path $base 'Lethal Company.exe')) { Write-Host 'Run this builder outside the game directory.' -ForegroundColor Red; exit 1 }
+$cache = if ($DownloadCache) { [IO.Path]::GetFullPath($DownloadCache) } else { Join-Path $base 'package-cache' }
+$readCaches = @()
+if ($CachePath) { $readCaches += (Resolve-Path -LiteralPath $CachePath -ErrorAction Stop).ProviderPath }
+foreach ($oldVersion in @('v19','v18','v17','v16','v15','v14','v13','v12','v11','v10','v9','v8','v7','v6','v5','v4')) {
+    $readCaches += Join-Path (Split-Path -Parent $base) ("LethalCompany_ModPack_Builder_$oldVersion\package-cache")
+    $readCaches += Join-Path $env:USERPROFILE ("Downloads\LethalCompany_ModPack_Builder_$oldVersion\package-cache")
+    foreach ($drive in @(Get-PSDrive -PSProvider FileSystem)) {
+        $readCaches += Join-Path $drive.Root ("Downloads\LethalCompany_ModPack_Builder_$oldVersion\package-cache")
+    }
+}
+$readCaches = @($readCaches | Where-Object { Test-Path -LiteralPath $_ -PathType Container } | Select-Object -Unique)
+$selected = @{}
+$script:configConflicts = New-Object 'System.Collections.Generic.List[string]'
+$script:currentPackage = ''
+$script:gameRoot = ''
+$script:configOwners = @{}
+$queue = New-Object 'System.Collections.Generic.Queue[string]'
+$roots = @(Get-Content -LiteralPath (Join-Path $base 'mods.txt') | Where-Object { $_.Trim() })
+function Add-Package([string]$id) {
+    $id = Resolve-CegaPackage $id
+    if ($id -notmatch '^([A-Za-z0-9_]+)-([A-Za-z0-9_]+)-(\d+\.\d+\.\d+)$') { throw "Invalid package: $id" }
+    $key = $Matches[1] + '-' + $Matches[2]
+    $ver = [version]$Matches[3]
+    if (!$selected.ContainsKey($key) -or [version]($selected[$key].Split('-')[-1]) -lt $ver) {
+        $selected[$key] = $id
+        $queue.Enqueue($id)
+    }
+}
+function Get-Package([string]$id) {
+    New-Item -ItemType Directory -Force -Path $cache | Out-Null
+    $file = Join-Path $cache ($id + '.zip')
+    if (!(Test-Path -LiteralPath $file)) {
+        foreach ($readCache in $readCaches) {
+            $existing = Join-Path $readCache ($id + '.zip')
+            if (Test-Path -LiteralPath $existing -PathType Leaf) { Write-Host "Using cached $id"; return $existing }
+        }
+        $p = $id.Split('-')
+        $url = 'https://thunderstore.io/package/download/{0}/{1}/{2}/' -f $p[0],$p[1],$p[2]
+        Write-Host "Downloading $id"
+        $temp = $file + '.part'
+        for ($attempt = 1; $attempt -le 3; $attempt++) {
+            try {
+                Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $temp -TimeoutSec 1800
+                $check = [IO.Compression.ZipFile]::OpenRead($temp)
+                try { if (!$check.GetEntry('manifest.json')) { throw "Missing manifest: $id" } } finally { $check.Dispose() }
+                Move-Item -LiteralPath $temp -Destination $file -Force
+                break
+            } catch {
+                if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force }
+                if ($attempt -eq 3) { throw }
+                Start-Sleep -Seconds (2 * $attempt)
+            }
+        }
+    }
+    else { Write-Host "Using cached $id" }
+    return $file
+}
+function Read-Manifest([string]$file) {
+    $zip = [IO.Compression.ZipFile]::OpenRead($file)
+    try {
+        $entry = $zip.GetEntry('manifest.json')
+        if (!$entry) { throw "Missing manifest: $file" }
+        $reader = New-Object IO.StreamReader($entry.Open())
+        try { return ($reader.ReadToEnd() | ConvertFrom-Json) } finally { $reader.Dispose() }
+    } finally { $zip.Dispose() }
+}
+function Copy-Tree([string]$source,[string]$dest) {
+    New-Item -ItemType Directory -Force -Path $dest | Out-Null
+    Get-ChildItem -LiteralPath $source -Force | ForEach-Object {
+        $target = Join-Path $dest $_.Name
+        if ($_.PSIsContainer) { Copy-Tree $_.FullName $target }
+        else {
+            if (Test-Path -LiteralPath $target) {
+                if ((Get-FileHash -LiteralPath $_.FullName).Hash -ne (Get-FileHash -LiteralPath $target).Hash) {
+                    $configRoot = [IO.Path]::GetFullPath((Join-Path (Join-Path $script:gameRoot 'BepInEx') 'config')).TrimEnd([char[]]@('\','/')) + [IO.Path]::DirectorySeparatorChar
+                    $fullTarget = [IO.Path]::GetFullPath($target)
+                    $isConfig = $fullTarget.StartsWith($configRoot, [StringComparison]::OrdinalIgnoreCase) -and [IO.Path]::GetExtension($fullTarget) -ieq '.cfg'
+                    if ($isConfig) {
+                        $relative = $fullTarget.Substring($configRoot.Length)
+                        $owner = $script:configOwners[$target]
+                        if (!$owner) { $owner = 'unknown' }
+                        # For this specific config, prefer the package owning the fix over the base pack.
+                        $preferIncoming = ($relative -ieq 'FixPluginTypesSerialization.cfg' -and $script:currentPackage -match '^[^-]+-FixPluginTypesSerialization-')
+                        if ($preferIncoming) {
+                            $backupOwner = $owner
+                            $backupSource = $target
+                        } else {
+                            $backupOwner = $script:currentPackage
+                            $backupSource = $_.FullName
+                        }
+                        $backupRoot = Join-Path (Join-Path $script:gameRoot 'ModPackageInfo\ConfigConflicts') $backupOwner
+                        $backup = Join-Path $backupRoot $relative
+                        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $backup) | Out-Null
+                        if (Test-Path -LiteralPath $backup) { $backup += '.' + [guid]::NewGuid().ToString('N') + '.bak' }
+                        Copy-Item -LiteralPath $backupSource -Destination $backup
+                        if ($preferIncoming) {
+                            Copy-Item -LiteralPath $_.FullName -Destination $target -Force
+                            $script:configOwners[$target] = $script:currentPackage
+                        }
+                        $message = "Config collision: $relative | kept: $($script:configOwners[$target]) | backup: $backupOwner"
+                        $script:configConflicts.Add($message)
+                        Write-Warning $message
+                    } else { throw "File collision: $target" }
+                }
+            } else {
+                Copy-Item -LiteralPath $_.FullName -Destination $target
+                $script:configOwners[$target] = $script:currentPackage
+            }
+        }
+    }
+}
+function Test-ConfigCollision {
+    $test = Join-Path $base ('selftest-v19-' + [guid]::NewGuid().ToString('N'))
+    $script:gameRoot = Join-Path $test 'game'
+    $dest = Join-Path (Join-Path $script:gameRoot 'BepInEx') 'config'
+    $one = Join-Path $test 'one'
+    $two = Join-Path $test 'two'
+    $name = 'FixPluginTypesSerialization.cfg'
+    try {
+        New-Item -ItemType Directory -Force -Path $one,$two | Out-Null
+        Set-Content -LiteralPath (Join-Path $one $name) -Value 'base pack config'
+        Set-Content -LiteralPath (Join-Path $two $name) -Value 'fix package config'
+        $script:currentPackage = 'BepInEx-BepInExPack-5.4.2100'
+        Copy-Tree $one $dest
+        $script:currentPackage = 'Test-FixPluginTypesSerialization-1.0.0'
+        Copy-Tree $two $dest
+        if ((Get-Content -LiteralPath (Join-Path $dest $name) -Raw).Trim() -ne 'fix package config') { throw 'Self-test: expected fix config to win.' }
+        $backup = Join-Path (Join-Path (Join-Path $script:gameRoot 'ModPackageInfo') 'ConfigConflicts') 'BepInEx-BepInExPack-5.4.2100'
+        if (!(Test-Path -LiteralPath (Join-Path $backup $name))) { throw 'Self-test: original config was not backed up.' }
+        if ($script:configConflicts.Count -ne 1) { throw 'Self-test: collision was not logged.' }
+        Write-Host 'SELF-TEST OK: FixPluginTypesSerialization.cfg collision handled.' -ForegroundColor Green
+    } finally {
+        if (Test-Path -LiteralPath $test) { Assert-DirectChild $test $base; Remove-Item -LiteralPath $test -Recurse -Force }
+        $script:configConflicts.Clear()
+        $script:configOwners.Clear()
+        $script:currentPackage = ''
+        $script:gameRoot = ''
+    }
+}
+function Build {
+    $locked = @(Get-Content -LiteralPath (Join-Path $base 'MODS-LOCK.txt') | Where-Object { $_.Trim() })
+    foreach ($id in $roots) { Add-Package $id.Trim() }
+    while ($queue.Count -gt 0) {
+        $id = $queue.Dequeue()
+        $key = $id.Substring(0,$id.LastIndexOf('-'))
+        if ($selected[$key] -ne $id) { continue }
+        $file = Get-Package $id
+        $manifest = Read-Manifest $file
+        # The Minecraft package is repurposed as background-only audio content.
+        # Its old boombox loader dependencies are intentionally not installed.
+        if ($key -ne 'Lodgercat-Minecraft_Boombox') {
+            foreach ($dep in @($manifest.dependencies)) {
+                # The author explicitly supports NightOfTheLivingMimic without
+                # its optional Twitch integration. No Twitch client is bundled.
+                if ($key -eq 'slayer6409-NightOfTheLivingMimic' -and $dep -like 'Zehs-TwitchChatAPI-*') { continue }
+                if ($dep) { Add-Package $dep }
+            }
+        }
+    }
+    # Put the base loader first, then all other selected packages in stable order.
+    $ids = @($selected.Values | Sort-Object -Property @{Expression={ if ($_ -like 'BepInEx-BepInExPack-*') { 0 } else { 1 } }}, @{Expression={ $_ }})
+    if (@(Compare-Object $locked $ids).Count) { throw 'Resolved dependencies differ from MODS-LOCK.txt. Regenerate the release lock and mod list before publishing.' }
+    Write-Host "Resolved $($ids.Count) packages, including dependencies."
+    $stage = Join-Path ([IO.Path]::GetTempPath()) ('CC-' + [guid]::NewGuid().ToString('N').Substring(0,8))
+    $game = Join-Path $stage 'game'
+    $script:gameRoot = $game
+    $unpack = Join-Path $stage 'unpack'
+    New-Item -ItemType Directory -Force -Path $game,$unpack | Out-Null
+    try {
+        # Extract all selected archives in one run, each to its own directory.
+        foreach ($id in $ids) {
+            $file = Get-Package $id
+            $source = Join-Path $unpack $id
+            Write-Host "Extracting $id"
+            [IO.Compression.ZipFile]::ExtractToDirectory($file,$source)
+        }
+        foreach ($id in $ids) {
+            $script:currentPackage = $id
+            $key = $id.Substring(0,$id.LastIndexOf('-'))
+            $source = Join-Path $unpack $id
+            if ($key -eq 'BepInEx-BepInExPack') {
+                $pack = Join-Path $source 'BepInExPack'
+                if (!(Test-Path -LiteralPath $pack -PathType Container)) { throw 'Unexpected BepInExPack layout.' }
+                Copy-Tree $pack $game
+                continue
+            }
+            $bep = Join-Path $game 'BepInEx'
+            $plugin = Join-Path (Join-Path $bep 'plugins') $key
+            $metadata = @('manifest.json','README.md','CHANGELOG.md','icon.png','LICENSE','LICENSE.md','LICENSE.txt')
+            Get-ChildItem -LiteralPath $source -Force | ForEach-Object {
+                if ($metadata -contains $_.Name) { return }
+                if ($_.PSIsContainer -and $_.Name -eq 'BepInEx') {
+                    Get-ChildItem -LiteralPath $_.FullName -Force | ForEach-Object {
+                        if ($_.PSIsContainer -and $_.Name -eq 'plugins') { Copy-Tree $_.FullName $plugin }
+                        elseif ($_.PSIsContainer -and $_.Name -eq 'patchers') { Copy-Tree $_.FullName (Join-Path (Join-Path $bep 'patchers') $key) }
+                        elseif ($_.PSIsContainer) { Copy-Tree $_.FullName (Join-Path $bep $_.Name) }
+                        else { throw "Unexpected BepInEx root file: $($_.FullName)" }
+                    }
+                } elseif ($_.PSIsContainer -and $_.Name -eq 'plugins') { Copy-Tree $_.FullName $plugin }
+                elseif ($_.PSIsContainer -and $_.Name -eq 'patchers') { Copy-Tree $_.FullName (Join-Path (Join-Path $bep 'patchers') $key) }
+                elseif ($_.PSIsContainer -and $_.Name -in @('config','core','monomod')) { Copy-Tree $_.FullName (Join-Path $bep $_.Name) }
+                else {
+                    New-Item -ItemType Directory -Force -Path $plugin | Out-Null
+                    $target = Join-Path $plugin $_.Name
+                    if ($_.PSIsContainer) { Copy-Tree $_.FullName $target }
+                    else {
+                        if (Test-Path -LiteralPath $target) {
+                            if ((Get-FileHash -LiteralPath $_.FullName).Hash -ne (Get-FileHash -LiteralPath $target).Hash) { throw "File collision: $target" }
+                        } else { Copy-Item -LiteralPath $_.FullName -Destination $target }
+                    }
+                }
+            }
+        }
+        Apply-CegaPresets (Join-Path $game 'BepInEx')
+        Repair-CegaCasinoApi (Join-Path $game 'BepInEx')
+        Assert-CegaBuild (Join-Path $game 'BepInEx') $ids
+        $ids | Set-Content -LiteralPath (Join-Path $game 'MODS-LOCK.txt') -Encoding UTF8
+        # Keep original package documentation and licenses separately.
+        $docs = Join-Path $game 'ModPackageInfo'
+        foreach ($id in $ids) {
+            $src = Join-Path $unpack $id
+            $dest = Join-Path $docs $id
+            New-Item -ItemType Directory -Force -Path $dest | Out-Null
+            Get-ChildItem -LiteralPath $src -File | Where-Object { $_.Name -match '^(manifest\.json|readme|changelog|licen[cs]e|copying|notice)' } | Copy-Item -Destination $dest
+        }
+        if ($script:configConflicts.Count -gt 0) {
+            $script:configConflicts | Set-Content -LiteralPath (Join-Path $game 'CONFIG-CONFLICTS.txt') -Encoding UTF8
+        }
+        $suffix = (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0,6)
+        $output = Join-Path $base 'BepInEx'
+        $report = Join-Path $base ('BuildInfo-' + $suffix)
+        $builtBep = Join-Path $game 'BepInEx'
+        if (!(Test-Path -LiteralPath (Join-Path $builtBep 'plugins') -PathType Container)) { throw 'Missing built plugins folder.' }
+        # Publish reports and optional loader root files separately, not inside plugins.
+        New-Item -ItemType Directory -Path $report | Out-Null
+        Get-ChildItem -LiteralPath $game -Force | Where-Object { $_.Name -ne 'BepInEx' } | Move-Item -Destination $report
+        $backup = $null
+        if (Test-Path -LiteralPath $output) {
+            $backup = Join-Path $base ('BepInEx-backup-' + $suffix)
+            Assert-DirectChild $output $base
+            Assert-DirectChild $backup $base
+            Move-Item -LiteralPath $output -Destination $backup
+        }
+        try {
+            Move-Item -LiteralPath $builtBep -Destination $output
+        } catch {
+            if ($backup -and !(Test-Path -LiteralPath $output)) { Move-Item -LiteralPath $backup -Destination $output }
+            throw
+        }
+        Write-Host "SUCCESS: $(Join-Path $output 'plugins')" -ForegroundColor Green
+        Write-Host "BepInEx folder: $output" -ForegroundColor Green
+        Write-Host "Reports: $report"
+        Write-Host "Config conflicts handled: $($script:configConflicts.Count)"
+        if ($BuildOnly) {
+            Write-Host 'BUILD ONLY: game files were not changed.'
+        } else {
+            $installedBackup = Install-LethalMods $script:targetGame $output $report
+            @("Game: $script:targetGame", "Backup: $installedBackup", "Reports: $report") | Set-Content -LiteralPath (Join-Path $base 'LAST-INSTALL.txt') -Encoding UTF8
+        }
+
+    } finally {
+        if (Test-Path -LiteralPath $stage) { Assert-DirectChild $stage ([IO.Path]::GetTempPath()); Remove-Item -LiteralPath $stage -Recurse -Force }
+    }
+}
+try {
+    if ($SelfTestOnly) { Test-CegaPolicy; Test-ConfigCollision; exit 0 }
+    $script:targetGame = Find-LethalCompany $GamePath
+    Write-Host "GAME FOUND: $script:targetGame" -ForegroundColor Cyan
+    if ($FindGameOnly) { exit 0 }
+    if (!$BuildOnly) { Assert-GameClosed $script:targetGame }
+    Test-ConfigCollision
+    Test-CegaPolicy
+    Build
+    if ($BuildOnly) {
+        Write-Host 'ГОТОВО: скачивание и сборка завершены. Режим без установки.' -ForegroundColor Green
+    } else {
+        Write-Host 'ГОТОВО: скачивание, сборка и установка завершены.' -ForegroundColor Green
+    }
+} catch { Write-Host "НЕ ГОТОВО: $($_.Exception.Message)" -ForegroundColor Red; Write-Host 'Downloaded packages are retained for retry.'; exit 1 }

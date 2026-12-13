@@ -1,0 +1,40 @@
+﻿param([string]$ReleaseRoot=(Split-Path -Parent $PSScriptRoot), [string]$OutputDirectory, [string]$UpdatedDate=(Get-Date -Format 'yyyy-MM-dd'))
+$ErrorActionPreference='Stop'
+$ReleaseRoot=(Resolve-Path -LiteralPath $ReleaseRoot).ProviderPath
+if (!$OutputDirectory) { $OutputDirectory=Join-Path $ReleaseRoot 'dist' }
+$OutputDirectory=[IO.Path]::GetFullPath($OutputDirectory)
+. (Join-Path $ReleaseRoot 'Common.ps1')
+. (Join-Path $ReleaseRoot 'Update.ps1')
+$config=Get-CegaVersion $ReleaseRoot
+& (Join-Path $ReleaseRoot 'source/Update-ModList.ps1') -ReleaseRoot $ReleaseRoot -UpdatedDate $UpdatedDate
+$names=@('CegaCompany.ps1','START.cmd','README.md','version.json','Common.ps1','Update.ps1','Remove.ps1','AutoInstall.ps1','Build.ps1','Validation.ps1','Presets.ps1','Compatibility.ps1','COMPATIBILITY.md','mods.txt','MODS-LOCK.txt','Lethal_Company_Mods.md','extras','source')
+$files=@()
+foreach ($name in $names) {
+    $path=Join-Path $ReleaseRoot $name
+    if (!(Test-Path -LiteralPath $path)) { throw "Release file missing: $name" }
+    if (Test-Path -LiteralPath $path -PathType Container) { $files+=@(Get-ChildItem -LiteralPath $path -Recurse -File) }
+    else { $files+=Get-Item -LiteralPath $path }
+}
+$entries=@($files | Sort-Object FullName | ForEach-Object {
+    [ordered]@{path=$_.FullName.Substring($ReleaseRoot.Length+1).Replace('\','/');sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}
+})
+Write-CegaJson (Join-Path $ReleaseRoot 'release-manifest.json') ([ordered]@{product='Cega Company';schemaVersion=1;version=$config.version;files=$entries})
+New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
+$zip=Join-Path $OutputDirectory $config.assetName
+$paths=@($names+'release-manifest.json' | ForEach-Object {Join-Path $ReleaseRoot $_})
+Compress-Archive -LiteralPath $paths -DestinationPath $zip -CompressionLevel Optimal -Force
+[IO.File]::WriteAllText(($zip+'.sha256'),((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()+'  '+$config.assetName+"`n"),[Text.UTF8Encoding]::new($false))
+$check=Join-Path $OutputDirectory ('verify-'+[guid]::NewGuid().ToString('N'))
+try {
+    Test-CegaArchiveHash $zip ($zip+'.sha256') ''
+    Expand-CegaRelease $zip $check
+    Test-CegaReleaseFiles $check $config.version $config.repository | Out-Null
+    $original=Get-FileHash -LiteralPath (Join-Path $ReleaseRoot 'Lethal_Company_Mods.md')
+    if ($original.Hash -ne (Get-FileHash -LiteralPath (Join-Path $check 'Lethal_Company_Mods.md')).Hash) { throw 'ZIP contains a stale mod list.' }
+} finally {
+    if (Test-Path -LiteralPath $check) {
+        $checked=Get-CegaChildPath ([IO.Path]::GetFullPath($OutputDirectory)) (Split-Path -Leaf $check)
+        Remove-Item -LiteralPath $checked -Recurse -Force
+    }
+}
+Write-Host "READY: Cega Company $($config.version), $zip" -ForegroundColor Green
