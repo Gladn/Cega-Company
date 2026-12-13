@@ -11,6 +11,8 @@
         'plugins\CEGAGhostCompatibility\CEGAGhostCompatibility.dll',
         'config\com.y4ngz.company.cfg',
         'config\thej01.lc.FearOverhauled.cfg',
+        'config\nine78.companyrnd.cfg',
+        'plugins\CEGAFearCompatibility\CEGAFearCompatibility.dll',
         'config\com.fumiko.CullFactory.cfg',
         'config\butterystancakes.lethalcompany.maskfixes.cfg',
         'config\mattymatty.AdditionalNetworking.cfg',

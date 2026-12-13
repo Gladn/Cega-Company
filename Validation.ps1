@@ -202,6 +202,21 @@ function Assert-CegaBuild([string]$BepRoot, [string[]]$PackageIds) {
         if (!(Get-ChildItem -LiteralPath (Join-Path $BepRoot ('plugins\'+$pair[0])) -Recurse -File -Filter $pair[1])) { throw "Research/contracts DLL missing: $($pair[1])" }
     }
     $rnd=Join-Path $BepRoot 'plugins\9_7_8-CompanyRnD'
+    $rndConfig=Get-Content -LiteralPath (Join-Path $BepRoot 'config\nine78.companyrnd.cfg') -Raw
+    foreach ($setting in @('PriceMultiplier = 1.25','CostCurveBase = 2','GlobalPriceMultiplier = n')) {
+        if (!$rndConfig.Contains($setting)) { throw "CompanyRnD economy setting missing: $setting" }
+    }
+    foreach ($gear in @('Featherfall','Plating','Hushed Steps','Low Profile','Headlamp','Wayfinder','Fog Vision')) {
+        if ($rndConfig -notmatch ('(?m)^\[Gear - '+[regex]::Escape($gear)+'\]\s*\r?\nScope = Individual\s*$')) { throw "CompanyRnD individual scope missing: $gear" }
+    }
+    $fearCompatibility=Join-Path $BepRoot 'plugins\CEGAFearCompatibility\CEGAFearCompatibility.dll'
+    if (!(Test-Path -LiteralPath $fearCompatibility -PathType Leaf)) { throw 'Fear player guard is missing.' }
+    $fearAssemblyPath=Get-ChildItem -LiteralPath (Join-Path $BepRoot 'plugins\HQ_Team-FearOverhauledFORK') -Recurse -Filter FearOverhauled.dll
+    $fearAssembly=[Mono.Cecil.AssemblyDefinition]::ReadAssembly($fearAssemblyPath.FullName)
+    try {
+        $target=@($fearAssembly.MainModule.GetType('FearOverhauled.Patches.PlayerControllerBPatch').Methods | Where-Object Name -eq PostUpdate)
+        if ($target.Count -ne 1 -or !$target[0].IsStatic -or $target[0].Parameters.Count -ne 1 -or $target[0].Parameters[0].ParameterType.FullName -ne 'GameNetcodeStuff.PlayerControllerB') { throw 'Unsupported Fear player guard target.' }
+    } finally { $fearAssembly.Dispose() }
     if (!(Get-ChildItem -LiteralPath $rnd -Recurse -File -Filter 'companyrnd')) { throw 'CompanyRnD asset bundle missing.' }
     $contracts=Join-Path $BepRoot 'plugins\Y4NGZ313-Contracted'
     foreach ($asset in @('lgucontracts.bundle','bundy.bundle','bundy_paired_actions.json')) {
