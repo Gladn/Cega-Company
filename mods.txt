@@ -77,3 +77,6 @@ ButteryStancakes-EnemySoundFixes-1.9.23
 fumiko-CullFactory-2.1.0
 mattymatty-AdditionalNetworking-2.4.1
 Zaggy1024-SmartEnemyPathfinding-0.0.4
+HQ_Team-abandonedcompanyassetsfork-0.17.2
+HQ_Team-LethalThingsReloaded-0.11.9
+HQ_Team-FearOverhauledFORK-1.1.3

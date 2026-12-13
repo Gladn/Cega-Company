@@ -40,6 +40,9 @@ Hamunii-AutoHookGenPatcher-1.1.1
 Hamunii-DetourContext_Dispose_Fix-1.0.5
 Hamunii-TypeLoadExceptionFixer-1.0.4
 Hardy-LCMaxSoundsFix-1.2.0
+HQ_Team-abandonedcompanyassetsfork-0.17.2
+HQ_Team-FearOverhauledFORK-1.1.3
+HQ_Team-LethalThingsReloaded-0.11.9
 IAmBatby-LethalLevelLoader-1.7.13
 JacobG5-DestroyItemInSlotFix-1.0.0
 JacobG5-JLL-1.10.1
@@ -61,6 +64,7 @@ MaxWasUnavailable-LethalModDataLib-1.2.2
 MintyMods-HDLCPatch-1.4.1
 MonoDetour-MonoDetour_BepInEx_5-0.7.0
 MonoDetour-MonoDetour-0.7.0
+mr_hat-HatLib-0.0.7
 mrgrm7-LethalCasino-1.1.3
 mrov-MrovLib-0.4.2
 mrov-WeatherRegistry-0.8.8

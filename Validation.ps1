@@ -180,6 +180,21 @@ function Assert-CegaBuild([string]$BepRoot, [string[]]$PackageIds) {
             if ($member.FullName -match 'MenuManager::DisplayMenuNotification|HUDManager::loadingDarkenScreen') { throw "Unrepaired Casino v81 API: $member" }
         }
     } finally { $casino.Dispose() }
+    foreach ($id in @('HQ_Team-abandonedcompanyassetsfork-0.17.2','HQ_Team-LethalThingsReloaded-0.11.9','HQ_Team-FearOverhauledFORK-1.1.3','mr_hat-HatLib-0.0.7')) {
+        if ($PackageIds -notcontains $id) { throw "Cega 1.02 content missing: $id" }
+    }
+    foreach ($pair in @(@('HQ_Team-abandonedcompanyassetsfork','AbandonedCompanyAssets.dll'),@('HQ_Team-LethalThingsReloaded','LethalThings.dll'),@('HQ_Team-FearOverhauledFORK','FearOverhauled.dll'),@('mr_hat-HatLib','HatLib.dll'))) {
+        if (!(Get-ChildItem -LiteralPath (Join-Path $BepRoot ('plugins\'+$pair[0])) -Recurse -File -Filter $pair[1])) { throw "Cega 1.02 DLL missing: $($pair[1])" }
+    }
+    foreach ($pair in @(@('HQ_Team-abandonedcompanyassetsfork','acaregistry.duskmod'),@('HQ_Team-LethalThingsReloaded','lethalthingsregistry.duskmod'))) {
+        $folder=Join-Path $BepRoot ('plugins\'+$pair[0])
+        if (!(Get-ChildItem -LiteralPath $folder -Recurse -File -Filter $pair[1])) { throw "Dawn registry content missing: $($pair[1])" }
+        if (!(Get-ChildItem -LiteralPath $folder -Recurse -File | Where-Object Name -like '*assets')) { throw "Content asset bundles missing: $($pair[0])" }
+    }
+    $fear=Get-Content -LiteralPath (Join-Path $BepRoot 'config\thej01.lc.FearOverhauled.cfg') -Raw
+    foreach ($setting in @('Speed changes = false','Stamina changes = false','Climb speed changes = false','Adrenaline = true','No stamina loss from jumping = false')) {
+        if (!$fear.Contains($setting)) { throw "Fear compatibility setting missing: $setting" }
+    }
     $revival = Get-Content -LiteralPath (Join-Path $BepRoot 'config\NightOfTheLivingMimic.cfg') -Raw
     foreach ($setting in @('Percent Chance = 20','Continuous = false','Masked Turn Back = false','Masked Respawn Once On Death = true','Chaos = false')) {
         if (!$revival.Contains($setting)) { throw "Balanced revival setting missing: $setting" }
