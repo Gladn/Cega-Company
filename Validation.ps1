@@ -211,6 +211,34 @@ function Assert-CegaBuild([string]$BepRoot, [string[]]$PackageIds) {
     foreach ($setting in @('Reward Effects By Risk = D=credits:60;C=credits:60;B=credits:80;A=credits:100;S=credits:120','Penalty Effects By Risk = D=credits:20;C=credits:20;B=credits:30;A=credits:40;S=credits:50','Suppress LGU Contract Shop = true','[Quota]','Enabled = false')) {
         if (!$contractConfig.Contains($setting)) { throw "Contracted preset missing: $setting" }
     }
+    foreach ($id in @('FlipMods-TooManyEmotes-2.3.17','baggers-Ship_Comms-1.1.8','coderCleric-Poltergeist-1.2.12','SCREAMFORME-Poltergeist_Possession-1.0.0')) {
+        if ($PackageIds -notcontains $id) { throw "Emotes/ghost/comms package missing: $id" }
+    }
+    foreach ($pair in @(@('FlipMods-TooManyEmotes','TooManyEmotes.dll'),@('baggers-Ship_Comms','ShipComms.dll'),@('coderCleric-Poltergeist','Poltergeist.dll'),@('SCREAMFORME-Poltergeist_Possession','PoltergeistPossession.dll'),@('CEGAGhostCompatibility','CEGAGhostCompatibility.dll'))) {
+        if (!(Get-ChildItem -LiteralPath (Join-Path $BepRoot ('plugins\'+$pair[0])) -Recurse -File -Filter $pair[1])) { throw "Emotes/ghost/comms DLL missing: $($pair[1])" }
+    }
+    $ghost=Get-Content -LiteralPath (Join-Path $BepRoot 'config\coderCleric.Poltergeist.cfg') -Raw
+    if (!$ghost.Contains('DefaultToVanilla = true')) { throw 'Default first-person spectator mode must be preserved.' }
+    $possession=Get-Content -LiteralPath (Join-Path $BepRoot 'config\poltergeist.addon.possession.cfg') -Raw
+    if (!$possession.Contains(',MaskedPlayerEnemy') -or !$possession.Contains('DrainPerSecond = 1')) { throw 'Possession/Masked AI compatibility setting missing.' }
+    $emotes=Get-Content -LiteralPath (Join-Path $BepRoot 'config\FlipMods.TooManyEmotes.cfg') -Raw
+    if (!$emotes.Contains('DisableBoomboxRequirement = true') -or !$emotes.Contains('OverrideStopAndStareDuration = false')) { throw 'Emote audio/Masked compatibility preset missing.' }
+    foreach ($pair in @(@('FlipMods-TooManyEmotes','emotes_0'),@('FlipMods-TooManyEmotes','radial_menu'),@('FlipMods-TooManyEmotes','compressed_audio'),@('coderCleric-Poltergeist','poltergeist'))) {
+        if (!(Get-ChildItem -LiteralPath (Join-Path $BepRoot ('plugins\'+$pair[0])) -Recurse -File -Filter $pair[1])) { throw "Emote/ghost assets missing: $($pair[1])" }
+    }
+    $poltergeistPath=(Get-ChildItem -LiteralPath (Join-Path $BepRoot 'plugins\coderCleric-Poltergeist') -Recurse -File -Filter 'Poltergeist.dll').FullName
+    $poltergeist=[Mono.Cecil.AssemblyDefinition]::ReadAssembly($poltergeistPath)
+    try {
+        foreach ($field in @('vanillaMode','camControllerActive')) {
+            if (!@($poltergeist.MainModule.GetType('Poltergeist.Patches').Fields | Where-Object { $_.Name -eq $field -and $_.IsStatic -and $_.FieldType.FullName -eq 'System.Boolean' }).Count) { throw "Ghost compatibility field missing: $field" }
+        }
+    } finally { $poltergeist.Dispose() }
+    foreach ($target in @(@('AllToasters-SpectateEnemies','SpectateEnemy.dll','SpectateEnemy.SpectateEnemies',@('LateUpdate','ToggleSpectatingMode','SpectateNextEnemy','OnMenuKeyPressed','OnFlashlightKeyPressed','OnZoomOutPressed','OnZoomInPressed')),@('DeathWrench-FPSSpectate','FPSSpectate.dll','FPSSpectate.Patches.FPSSpectatePatch',@('LateUpdate')))) {
+        $targetPath=(Get-ChildItem -LiteralPath (Join-Path $BepRoot ('plugins\'+$target[0])) -Recurse -File -Filter $target[1]).FullName
+        $assembly=[Mono.Cecil.AssemblyDefinition]::ReadAssembly($targetPath)
+        try { foreach ($method in $target[3]) { if (@($assembly.MainModule.GetType($target[2]).Methods | Where-Object Name -eq $method).Count -ne 1) { throw "Ghost compatibility target missing or ambiguous: $method" } } }
+        finally { $assembly.Dispose() }
+    }
     $revival = Get-Content -LiteralPath (Join-Path $BepRoot 'config\NightOfTheLivingMimic.cfg') -Raw
     foreach ($setting in @('Percent Chance = 20','Continuous = false','Masked Turn Back = false','Masked Respawn Once On Death = true','Chaos = false')) {
         if (!$revival.Contains($setting)) { throw "Balanced revival setting missing: $setting" }
