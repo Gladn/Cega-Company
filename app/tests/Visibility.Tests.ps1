@@ -1,6 +1,11 @@
-﻿param([string]$Artifacts=(Join-Path (Split-Path -Parent $PSScriptRoot) 'dist'),[string]$FixtureParent=$env:TEMP,[string]$LegacyRoot)
+﻿param([string]$Artifacts,[string]$FixtureParent=$env:TEMP,[string]$LegacyRoot)
 $ErrorActionPreference='Stop'
 $repo=Split-Path -Parent $PSScriptRoot
+if (!$Artifacts) {
+    $artifactRoot=$repo
+    if (Test-Path -LiteralPath (Join-Path $repo '.source-layout')) { $artifactRoot=Split-Path -Parent $repo }
+    $Artifacts=Join-Path $artifactRoot 'dist'
+}
 . (Join-Path $repo 'Update.ps1')
 function Assert-True($Value,[string]$Message) { if(!$Value){throw $Message} }
 $fixture=Join-Path $FixtureParent ('cega-visibility-'+[guid]::NewGuid().ToString('N'))

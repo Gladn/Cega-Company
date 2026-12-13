@@ -10,3 +10,4 @@
 - Write commit messages as descriptions of the changes, without release/version numbers. Keep version numbers in version.json, Git tags and GitHub release titles.
 - End completion replies with ГОТОВО. only when the requested deliverable is actually ready.
 - Keep only START.cmd, README.md and Lethal_Company_Mods.md visible in Windows release folders. Maintain the Hidden allowlist and explicit ZIP packing so hidden service files remain included. Preserve flat paths for legacy updaters; run tests/Visibility.Tests.ps1 for packaging/startup changes.
+- Repository layout: keep only START.cmd, README.md, Lethal_Company_Mods.md, .gitignore and app/ at the Git root. Runtime files, source, extras, tests and these instructions live under app/. The .source-layout marker is source-only. Package via app/source/New-Release.ps1, staging a flat backwards-compatible ZIP in root dist/. Never publish the source layout as a runtime ZIP.

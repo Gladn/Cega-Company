@@ -1,6 +1,33 @@
 ﻿param([string]$ReleaseRoot=(Split-Path -Parent $PSScriptRoot), [string]$OutputDirectory, [string]$UpdatedDate=(Get-Date -Format 'yyyy-MM-dd'))
 $ErrorActionPreference='Stop'
 $ReleaseRoot=(Resolve-Path -LiteralPath $ReleaseRoot).ProviderPath
+if (Test-Path -LiteralPath (Join-Path $ReleaseRoot 'app/.source-layout')) { $ReleaseRoot=Join-Path $ReleaseRoot 'app' }
+if (Test-Path -LiteralPath (Join-Path $ReleaseRoot '.source-layout')) {
+    # Repository layout is compact; retain the flat release format for older updaters.
+    $repositoryRoot=Split-Path -Parent $ReleaseRoot
+    if (!$OutputDirectory) { $OutputDirectory=Join-Path $repositoryRoot 'dist' }
+    $OutputDirectory=[IO.Path]::GetFullPath($OutputDirectory)
+    . (Join-Path $ReleaseRoot 'Common.ps1')
+    New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
+    $stage=Get-CegaChildPath $OutputDirectory ('stage-'+[guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $stage | Out-Null
+    try {
+        & (Join-Path $PSScriptRoot 'Update-ModList.ps1') -ReleaseRoot $ReleaseRoot -UpdatedDate $UpdatedDate
+        foreach ($name in @('CegaCompany.ps1','version.json','Common.ps1','Update.ps1','Remove.ps1','AutoInstall.ps1','Build.ps1','Validation.ps1','Presets.ps1','Compatibility.ps1','COMPATIBILITY.md','mods.txt','MODS-LOCK.txt','extras','source')) {
+            Copy-Item -LiteralPath (Join-Path $ReleaseRoot $name) -Destination (Join-Path $stage $name) -Recurse -Force -ErrorAction Stop
+        }
+        foreach ($name in @('START.cmd','README.md','Lethal_Company_Mods.md')) {
+            Copy-Item -LiteralPath (Join-Path $repositoryRoot $name) -Destination (Join-Path $stage $name) -Force -ErrorAction Stop
+        }
+        $readme=Join-Path $stage 'README.md'
+        [IO.File]::WriteAllText($readme,[IO.File]::ReadAllText($readme).Replace('](app/',']('),[Text.UTF8Encoding]::new($false))
+        & (Join-Path $PSScriptRoot 'New-Release.ps1') -ReleaseRoot $stage -OutputDirectory $OutputDirectory -UpdatedDate $UpdatedDate
+    } finally {
+        $safeStage=Get-CegaChildPath $OutputDirectory (Split-Path -Leaf $stage)
+        Remove-Item -LiteralPath $safeStage -Recurse -Force -ErrorAction Stop
+    }
+    return
+}
 if (!$OutputDirectory) { $OutputDirectory=Join-Path $ReleaseRoot 'dist' }
 $OutputDirectory=[IO.Path]::GetFullPath($OutputDirectory)
 . (Join-Path $ReleaseRoot 'Common.ps1')

@@ -63,7 +63,12 @@ Write-Host 'PASS: uninstall, rollback on partial failure, preserved saves and re
 
 Assert-True ([version]'1.10' -gt [version]'1.09') 'Version comparison failed.'
 Assert-Fails { Get-CegaChildPath $fixture '../escape' } 'Traversal path allowed.'
-if (!$Artifacts) { $Artifacts=Join-Path $repo 'dist'; & (Join-Path $repo 'source/New-Release.ps1') -OutputDirectory $Artifacts }
+if (!$Artifacts) {
+    $artifactRoot=$repo
+    if (Test-Path -LiteralPath (Join-Path $repo '.source-layout')) { $artifactRoot=Split-Path -Parent $repo }
+    $Artifacts=Join-Path $artifactRoot 'dist'
+    & (Join-Path $repo 'source/New-Release.ps1') -OutputDirectory $Artifacts
+}
 $sourceZip=Join-Path $Artifacts 'CegaCompany-Lite.zip'
 $nextSource=Join-Path $fixture 'next-source'
 Expand-CegaRelease $sourceZip $nextSource

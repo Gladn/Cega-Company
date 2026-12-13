@@ -11,7 +11,7 @@ function Test-CegaServiceName([string]$Name) {
 
 function Set-CegaReleaseVisibility([string]$Root) {
     # Windows visibility only. Do not recurse, follow links, or alter personal files.
-    if (!(Test-Path -LiteralPath $Root -PathType Container) -or (Test-Path -LiteralPath (Join-Path $Root '.git'))) { return }
+    if (!(Test-Path -LiteralPath $Root -PathType Container) -or (Test-Path -LiteralPath (Join-Path $Root '.git')) -or (Test-Path -LiteralPath (Join-Path $Root '.source-layout'))) { return }
     try { $items=@(Get-ChildItem -LiteralPath $Root -Force -ErrorAction Stop) }
     catch { Write-Warning 'Could not update release file visibility.'; return }
     foreach ($item in $items) {

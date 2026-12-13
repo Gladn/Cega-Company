@@ -7,6 +7,12 @@ if ($releaseVersion -notmatch '^\d+\.\d{2,}(\.\d+)?$' -or !(Test-Path -LiteralPa
 $catalog = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'mod-descriptions.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $rootIds = @(Get-Content -LiteralPath (Join-Path $ReleaseRoot 'mods.txt') -Encoding UTF8 | Where-Object { $_.Trim() } | ForEach-Object { $_.Trim() })
 $lockName = 'MODS-LOCK.txt'
+$documentRoot=$ReleaseRoot
+$lockLink=$lockName
+if (Test-Path -LiteralPath (Join-Path $ReleaseRoot '.source-layout')) {
+    $documentRoot=Split-Path -Parent $ReleaseRoot
+    $lockLink='app/'+$lockName
+}
 $ids = @(Get-Content -LiteralPath (Join-Path $ReleaseRoot $lockName) -Encoding UTF8 | Where-Object { $_.Trim() } | ForEach-Object { $_.Trim() })
 if (@($ids | Select-Object -Unique).Count -ne $ids.Count) { throw 'Duplicate packages in release lock file.' }
 $lines = New-Object 'System.Collections.Generic.List[string]'
@@ -68,8 +74,8 @@ Add-Line '## Установка и проверка'
 Add-Line
 Add-Line "Распакуйте весь ZIP в новую папку, закройте игру и запустите **START.cmd**. Архив Lite не содержит кеша или музыкальных файлов: недостающие пакеты скачиваются при сборке. Предыдущие файлы модов сохраняются вне папки игры в LethalCompany-ModBackups. Сохранения игры сборщик не изменяет."
 Add-Line
-Add-Line "Точные идентификаторы пакетов и версии: [$lockName]($lockName). Инструкция: [README.md](README.md)."
+Add-Line "Точные идентификаторы пакетов и версии: [$lockName]($lockLink). Инструкция: [README.md](README.md)."
 Add-Line
 Add-Line 'Список обновляется и включается в архив при каждом следующем выпуске сборки. Версии, состав и описания сверяются с файлами этого выпуска.'
-Set-Content -LiteralPath (Join-Path $ReleaseRoot 'Lethal_Company_Mods.md') -Value $lines.ToArray() -Encoding UTF8
+Set-Content -LiteralPath (Join-Path $documentRoot 'Lethal_Company_Mods.md') -Value $lines.ToArray() -Encoding UTF8
 Write-Host "Updated Lethal_Company_Mods.md: $releaseVersion, $($rootIds.Count) primary, $($dependencies.Count) additional, $($localPlugins.Count) local."

@@ -7,7 +7,10 @@
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $root=$PSScriptRoot
-if (!$AppHome) { $AppHome=$root }
+if (!$AppHome) {
+    $AppHome=$root
+    if (Test-Path -LiteralPath (Join-Path $root '.source-layout')) { $AppHome=Split-Path -Parent $root }
+}
 $AppHome=[IO.Path]::GetFullPath($AppHome).TrimEnd('\')
 . (Join-Path $root 'Common.ps1')
 . (Join-Path $root 'AutoInstall.ps1')
@@ -23,6 +26,8 @@ function Start-CegaConsole([string]$ReleaseRoot, [string]$ApplicationHome, [stri
 }
 
 function Show-CegaInformation {
+    $documentRoot=$root
+    if (Test-Path -LiteralPath (Join-Path $root '.source-layout')) { $documentRoot=Split-Path -Parent $root }
     $packages=@(Get-Content -LiteralPath (Join-Path $root 'MODS-LOCK.txt') | Where-Object { $_.Trim() })
     $catalog=Get-Content -LiteralPath (Join-Path $root 'source/mod-descriptions.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     Write-Host ''
@@ -33,8 +38,8 @@ function Show-CegaInformation {
     if ($game) { Write-Host "Папка игры: $game" }
     else { Write-Host 'Папка игры: не найдена; её можно указать при установке.' }
     Write-Host "Состав: $($packages.Count) пакетов Thunderstore, $(@($catalog.localPlugins).Count) локальных плагина CEGA."
-    Write-Host ('Список модов: '+(Join-Path $root 'Lethal_Company_Mods.md'))
-    Write-Host ('Инструкция: '+(Join-Path $root 'README.md'))
+    Write-Host ('Список модов: '+(Join-Path $documentRoot 'Lethal_Company_Mods.md'))
+    Write-Host ('Инструкция: '+(Join-Path $documentRoot 'README.md'))
     Write-Host ('Релизы: https://github.com/'+$config.repository+'/releases')
 }
 

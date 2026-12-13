@@ -10,3 +10,13 @@
 /dist/
 *.previous
 *.tmp
+
+# Runtime outputs when running from repository sources
+/app/package-cache/
+/app/BepInEx/
+/app/BepInEx-backup-*/
+/app/BuildInfo-*/
+/app/.cega/
+/app/LAST-INSTALL.txt
+/app/release-manifest.json
+/app/dist/
