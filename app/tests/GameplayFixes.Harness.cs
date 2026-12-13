@@ -1,0 +1,110 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Reflection.Emit;
+using BepInEx.Configuration;
+using CEGACompany;
+using GameNetcodeStuff;
+using HarmonyLib;
+using Unity.Netcode;
+using UnityEngine;
+using Object=UnityEngine.Object;
+
+namespace UnityEngine {
+ public class Behaviour:Component {public bool enabled {get;set;} public Behaviour(){enabled=true;}}
+ public class MonoBehaviour:Behaviour {public IEnumerator LastCoroutine;public object StartCoroutine(IEnumerator x){LastCoroutine=x;return null;} public void StopAllCoroutines(){} }
+ public class Camera:Behaviour {}
+ public class Renderer:Component {} public class Material:Object {}
+ public static class Random {public static float Range(float a,float b){return a;}}
+ public class ParticleSystem:Component {public bool isPlaying;public float speed;public void Stop(){isPlaying=false;}public void Play(){isPlaying=true;} public MainModule main {get{return new MainModule(this);}}public struct MainModule {ParticleSystem p;public MainModule(ParticleSystem p){this.p=p;}public float simulationSpeed {get{return p.speed;}set{p.speed=value;}}} }
+ public enum LogType {Error,Warning,Log}
+ public static class Application {public static event Action<string,string,LogType> logMessageReceived;}
+}
+namespace Unity.Netcode {
+ public enum Stage {Send,Execute}
+ public class NetworkBehaviour:MonoBehaviour {public bool IsServer,IsSpawned=true;public Stage __rpc_exec_stage;}
+ public class NetworkManager {public static NetworkManager Singleton;public bool IsServer;}
+ public class NetworkObject:Component {public bool IsSpawned=true,AutoObjectParentSync=true;}
+ public class NetworkVariable<T> {T value;public bool AllowWrite=true;public int Writes;public NetworkVariable(T x){value=x;}public T Value {get{return value;}set{if(!AllowWrite)throw new Exception("Client wrote server variable");this.value=value;Writes++;}}public void Receive(T x){value=x;}}
+}
+namespace GameNetcodeStuff {
+ public class PlayerControllerB:NetworkBehaviour {
+  public Renderer thisPlayerModel,thisPlayerModelLOD1,thisPlayerModelLOD2,thisPlayerModelArms;
+  public AudioSource movementAudio;public Transform headCostumeContainer,lowerTorsoCostumeContainer,headCostumeContainerLocal;
+  public GrabbableObject[] ItemSlots;
+ }
+}
+public class GrabbableObject:NetworkBehaviour {public bool isHeld,isInShipRoom;}
+public class EnemyAI:NetworkBehaviour {} public class MaskedPlayerEnemy:EnemyAI {}
+public class EnemyType:Object {public string enemyName;public int MaxCount;}
+public class SpawnableEnemyWithRarity {public EnemyType enemyType;public int rarity;public SpawnableEnemyWithRarity(){}public SpawnableEnemyWithRarity(EnemyType e,int r){enemyType=e;rarity=r;} }
+public class SelectableLevel:Object {public bool spawnEnemiesAndScrap=true;public List<SpawnableEnemyWithRarity> Enemies=new List<SpawnableEnemyWithRarity>();}
+public class RoundManager:NetworkBehaviour {public static RoundManager Instance;public SelectableLevel currentLevel;public GameObject mapPropsContainer;public void GenerateNewFloor(){} }
+public class StartOfRound:NetworkBehaviour {public static StartOfRound Instance;public PlayerControllerB[] allPlayerScripts;public UnlockableList unlockablesList;public GameObject audioListener;}
+public class UnlockableList {public List<object> unlockables=new List<object>();}
+public class GameNetworkManager:Object {public static GameNetworkManager Instance;public PlayerControllerB localPlayerController;}
+public class TimeOfDay:Object {public static TimeOfDay Instance;}
+public class EnemyVent:NetworkBehaviour {public RoundManager roundManager;}
+public class Meteor {public int phase;public GameObject meteorObject,distantSprite;public ParticleSystem fireParticle,fireParticle2;}
+public class MeteorShowers:NetworkBehaviour {public List<Meteor> meteors=new List<Meteor>();}
+public class HUDManager:MonoBehaviour {}
+public class UnlockableSuit:NetworkBehaviour {public int suitID;public static int Applied;public static void SwitchSuitForPlayer(PlayerControllerB p,int id,bool audio){Applied++;}}
+public class StormyWeather:MonoBehaviour {public int Calls;public void SwitchCamera(Camera c){Calls++;}}
+class FuelFixture:NetworkBehaviour {
+ public NetworkVariable<float> currentTime=new NetworkVariable<float>(120),currentEffectTime=new NetworkVariable<float>(140),startingEffectTime=new NetworkVariable<float>(140);
+ public NetworkVariable<bool> activated=new NetworkVariable<bool>(true),defusalActive=new NetworkVariable<bool>(true);
+ public AudioSource FireSound=new AudioSource();public ParticleSystem FireEffect=new ParticleSystem(),WildFireEffect=new ParticleSystem();
+}
+class ExtractionFixture {public GrabbableObject prop;public AudioSource audio;public static Dictionary<string,AudioClip[]> clipDict=new Dictionary<string,AudioClip[]>();public void PlayAudioClientRpc(int index,string category){} }
+class EmoteFixture {public static bool isPerformingEmote;public static Camera gameplayCamera,emoteCamera;public static Transform container,emoteCameraPivot;public static Transform localPlayerCameraContainer {get{return container;}} }
+
+static class GameplayHarness {
+ static Type t=typeof(GameplayFixes);
+ static MethodInfo M(string n){return t.GetMethod(n,BindingFlags.Static|BindingFlags.NonPublic);}
+ static object Call(string n,params object[] a){return M(n).Invoke(null,a);}
+ static void Set(string n,object x){t.GetField(n,BindingFlags.Static|BindingFlags.NonPublic).SetValue(null,x);}
+ static void Assert(bool b,string s){if(!b)throw new Exception(s);}
+ static void Ready(){
+  var player=new PlayerControllerB {thisPlayerModel=new Renderer(),thisPlayerModelLOD1=new Renderer(),thisPlayerModelLOD2=new Renderer(),thisPlayerModelArms=new Renderer(),movementAudio=new AudioSource(),headCostumeContainer=new Transform(),lowerTorsoCostumeContainer=new Transform(),headCostumeContainerLocal=new Transform(),ItemSlots=new GrabbableObject[0]};
+  RoundManager.Instance=new RoundManager {currentLevel=new SelectableLevel(),mapPropsContainer=new GameObject("props")};
+  StartOfRound.Instance=new StartOfRound {audioListener=new GameObject("listener"),allPlayerScripts=new[]{player},unlockablesList=new UnlockableList()};StartOfRound.Instance.unlockablesList.unlockables.Add(new object());
+  GameNetworkManager.Instance=new GameNetworkManager {localPlayerController=new PlayerControllerB()};TimeOfDay.Instance=new TimeOfDay();
+ }
+ public static void Run(){
+  Set("log",new BepInEx.Logging.ManualLogSource());Set("rpcStage",typeof(NetworkBehaviour).GetField("__rpc_exec_stage"));
+  string[] bindings={"fuelTime","fuelCurrentEffect","fuelStartingEffect","fuelDefusal","fuelSound","fuelFire","fuelWild","fuelActive"};string[] fields={"currentTime","currentEffectTime","startingEffectTime","defusalActive","FireSound","FireEffect","WildFireEffect","activated"};
+  for(int i=0;i<bindings.Length;i++)Set(bindings[i],typeof(FuelFixture).GetField(fields[i]));
+  var client=new FuelFixture();client.currentEffectTime.AllowWrite=client.startingEffectTime.AllowWrite=client.currentTime.AllowWrite=false;
+  var pitch=(IEnumerator)Call("FuelPitch",client);Assert(pitch.MoveNext()&&pitch.MoveNext(),"Fuel pitch failed");Assert(client.currentEffectTime.Writes==0&&client.startingEffectTime.Writes==0&&client.FireSound.pitch>1,"Client effect wrote server timer");
+  client.currentTime.Receive(2);Assert(pitch.MoveNext()&&client.WildFireEffect.isPlaying,"Final local fuel effect missing");client.activated.Receive(false);Assert(!pitch.MoveNext(),"Deactivated fuel effect continued");
+  var delayed=new FuelFixture();delayed.activated.Receive(false);delayed.currentTime.Receive(0);delayed.currentEffectTime.AllowWrite=false;var delayedPitch=(IEnumerator)Call("FuelPitch",delayed);delayedPitch.MoveNext();Assert(delayedPitch.MoveNext(),"Delayed replicated state was not awaited");delayed.activated.Receive(true);delayed.currentTime.Receive(100);Assert(delayedPitch.MoveNext()&&delayed.FireSound.pitch>1&&delayed.currentEffectTime.Writes==0,"Replicated fuel state did not resume local effects");
+  var server=new FuelFixture {IsServer=true};pitch=(IEnumerator)Call("FuelPitch",server);pitch.MoveNext();pitch.MoveNext();pitch.MoveNext();Assert(server.currentEffectTime.Writes==1&&server.currentEffectTime.Value==120,"Server fuel timer wrong or rewritten every frame");
+  NetworkManager.Singleton=new NetworkManager {IsServer=false};var defusal=new NetworkVariable<bool>(true){AllowWrite=false};Call("WriteServerDefusal",defusal,false);Assert(defusal.Value&&defusal.Writes==0,"Client defusal write allowed");
+  NetworkManager.Singleton.IsServer=true;defusal.AllowWrite=true;Call("WriteServerDefusal",defusal,false);Assert(!defusal.Value,"Server defusal not applied");
+  var mt=typeof(MimicBalance);foreach(var p in new[]{"addNaturalMasked","maskedWeight","naturalLimit"}){var f=mt.GetField(p,BindingFlags.NonPublic|BindingFlags.Static);f.SetValue(null,p=="addNaturalMasked"?(object)new ConfigEntry<bool>(true):(object)new ConfigEntry<int>(p=="maskedWeight"?12:2));}
+  Resources.enemies.Clear();Resources.enemies.Add(new EnemyType {enemyName="Masked"});var host=new RoundManager {IsServer=true,currentLevel=new SelectableLevel()};var peer=new RoundManager {IsServer=false,currentLevel=new SelectableLevel()};var prepare=mt.GetMethod("PrepareMaskedSpawns",BindingFlags.NonPublic|BindingFlags.Static);prepare.Invoke(null,new object[]{host});prepare.Invoke(null,new object[]{peer});prepare.Invoke(null,new object[]{peer});Assert(host.currentLevel.Enemies.Count==1&&peer.currentLevel.Enemies.Count==1&&peer.currentLevel.Enemies[0].enemyType==host.currentLevel.Enemies[0].enemyType,"Host/client enemy tables diverged or duplicated entries");
+  Ready();RoundManager.Instance.currentLevel=host.currentLevel;var vent=new EnemyVent {__rpc_exec_stage=Stage.Send};Assert((bool)Call("ValidVentMessage",vent,999),"Host broadcast blocked");vent.__rpc_exec_stage=Stage.Execute;Assert(!(bool)Call("ValidVentMessage",vent,999)&&(bool)Call("ValidVentMessage",vent,0),"Vent bounds guard incorrect");
+  var meteor=new Meteor {phase=1,meteorObject=new GameObject("meteor"),fireParticle=new ParticleSystem(),fireParticle2=new ParticleSystem()};Assert((bool)Call("ValidMeteor",meteor),"Healthy meteor disabled");Object.Destroy(meteor.meteorObject);Assert(!(bool)Call("ValidMeteor",meteor)&&meteor.phase==4,"Destroyed meteor not retired");var showers=new MeteorShowers();showers.meteors.Add(meteor);Call("PrepareMeteorFrame",showers);Assert(showers.meteors.Count==0,"Stale meteor not removed safely before iteration");
+  object[] scan={new HUDManager(),true};GameNetworkManager.Instance=null;Assert(!(bool)M("CanScanSafely").Invoke(null,scan)&&!(bool)scan[1],"Scanner accessed missing local player");Ready();
+  Set("extractionProp",typeof(ExtractionFixture).GetField("prop"));Set("extractionClips",typeof(ExtractionFixture).GetField("clipDict"));Set("extractionAudio",typeof(ExtractionFixture).GetField("audio"));
+  var extraction=new ExtractionFixture {prop=new GrabbableObject {isHeld=true},audio=new AudioSource()};ExtractionFixture.clipDict["held"]=new[]{new AudioClip(),new AudioClip(),new AudioClip()};ExtractionFixture.clipDict["lost"]=new[]{new AudioClip()};Assert((string)Call("ExtractionSoundType",extraction)=="held"&&(bool)Call("ValidExtractionAudio",extraction,2,"held")&&!(bool)Call("ValidExtractionAudio",extraction,2,"lost"),"Extraction sound category/index mismatch");extraction.prop.isHeld=false;extraction.prop.isInShipRoom=true;Assert((string)Call("ExtractionSoundType",extraction)=="safe","Safe extraction category lost");
+  var item=new GameObject("item");var net=item.AddComponent<NetworkObject>();var grab=item.AddComponent<GrabbableObject>();Call("SetLocalItemParent",item.transform,new Transform(),true);Assert(!item.transform.syncDuringParent&&net.AutoObjectParentSync,"Local parenting did not isolate/restore sync");item.transform.throwOnParent=true;try{Call("SetLocalItemParent",item.transform,new Transform(),true);}catch(TargetInvocationException){}Assert(net.AutoObjectParentSync,"Sync flag not restored after failure");item.transform.throwOnParent=false;grab.IsServer=true;Call("SetLocalItemParent",item.transform,new Transform(),true);Assert(item.transform.syncDuringParent,"Server parenting bypassed authority");
+  var suit=new UnlockableSuit {__rpc_exec_stage=Stage.Execute};GameNetworkManager.Instance.localPlayerController=null;Assert(!(bool)Call("SuitReadyOrDefer",suit,0)&&suit.LastCoroutine!=null,"Early suit message was not queued");Ready();Assert(!suit.LastCoroutine.MoveNext()&&UnlockableSuit.Applied==1,"Deferred suit was not applied when player became ready");
+  var camera=new Camera();Call("SetCameraEnabled",null,false);var weather=new StormyWeather();Call("SwitchWeatherCamera",null,camera);Call("SwitchWeatherCamera",weather,camera);Assert(weather.Calls==1,"Weather camera cleanup guard incorrect");
+  Set("emoteType",typeof(EmoteFixture));EmoteFixture.isPerformingEmote=true;EmoteFixture.emoteCamera=new Camera();StartOfRound.Instance=null;Assert(!(bool)Call("CanStopEmote")&&!EmoteFixture.isPerformingEmote&&!EmoteFixture.emoteCamera.enabled,"Emote teardown left state/camera active");
+  Ready();GameNetworkManager.Instance.localPlayerController=StartOfRound.Instance.allPlayerScripts[0];EmoteFixture.gameplayCamera=new Camera();EmoteFixture.container=new Transform();EmoteFixture.emoteCameraPivot=new Transform();Assert((bool)Call("CanStopEmote"),"Healthy emote stop or property-backed camera was blocked");
+  var setter=AccessTools.PropertySetter(typeof(NetworkVariable<bool>),"Value");var code=new CodeInstruction(OpCodes.Callvirt,setter);foreach(var i in (IEnumerable<CodeInstruction>)Call("GuardDefusalWrite",(object)new[]{code})){}Assert(((MethodInfo)code.operand).Name=="WriteServerDefusal","Defusal setter was not scoped to authority helper");
+  bool changed=false;try{foreach(var i in (IEnumerable<CodeInstruction>)Call("GuardDefusalWrite",(object)new CodeInstruction[0])){}}catch(InvalidProgramException){changed=true;}Assert(changed,"Unknown defusal code must fail instead of silently applying a partial fix");
+  var method=typeof(Transform).GetMethod("SetParent");var a=new CodeInstruction(OpCodes.Callvirt,method);var b=new CodeInstruction(OpCodes.Callvirt,method);foreach(var i in (IEnumerable<CodeInstruction>)Call("LocalPickupParenting",(object)new[]{a,b})){}Assert(((MethodInfo)a.operand).Name=="SetLocalItemParent"&&((MethodInfo)b.operand).Name=="SetLocalItemParent","Pickup transpiler missed an expected site");
+  var e1=new CodeInstruction(OpCodes.Callvirt,AccessTools.PropertySetter(typeof(Behaviour),"enabled"));var e2=new CodeInstruction(OpCodes.Callvirt,AccessTools.PropertySetter(typeof(Behaviour),"enabled"));var w=new CodeInstruction(OpCodes.Callvirt,typeof(StormyWeather).GetMethod("SwitchCamera"));foreach(var i in (IEnumerable<CodeInstruction>)Call("SafeCameraCleanup",(object)new[]{e1,e2,w})){}Assert(((MethodInfo)w.operand).Name=="SwitchWeatherCamera"&&((MethodInfo)e1.operand).Name=="SetCameraEnabled","Camera transpiler changed wrong calls");
+  var assembly=AppDomain.CurrentDomain.DefineDynamicAssembly(new AssemblyName("IteratorFixture"),AssemblyBuilderAccess.Run);var tb=assembly.DefineDynamicModule("Fixture").DefineType("Iterator",TypeAttributes.Public);tb.DefineField("<>4__this",typeof(ExtractionFixture),FieldAttributes.Public);var mb=tb.DefineMethod("MoveNext",MethodAttributes.Public,typeof(bool),Type.EmptyTypes);mb.GetILGenerator().Emit(OpCodes.Ldc_I4_0);mb.GetILGenerator().Emit(OpCodes.Ret);var iterator=tb.CreateType();
+  var category=new CodeInstruction(OpCodes.Ldstr,"lost");var rpc=new CodeInstruction(OpCodes.Call,typeof(ExtractionFixture).GetMethod("PlayAudioClientRpc"));var corrected=new List<CodeInstruction>((IEnumerable<CodeInstruction>)Call("CorrectExtractionSoundType",new[]{category,rpc},iterator.GetMethod("MoveNext")));Assert(corrected.Count==4&&((MethodInfo)corrected[2].operand).Name=="ExtractionSoundType"&&ReferenceEquals(corrected[3],rpc),"LGU sound-type fix altered RPC delivery or did not replace the hardcoded category");
+  var waiting=new UnlockableSuit {__rpc_exec_stage=Stage.Execute};GameNetworkManager.Instance.localPlayerController=null;Call("SuitReadyOrDefer",waiting,0);Assert(waiting.LastCoroutine.MoveNext(),"Missing player was not awaited");Time.realtimeSinceStartup=12;Assert(!waiting.LastCoroutine.MoveNext()&&UnlockableSuit.Applied==1,"Expired suit message was replayed");
+  var diagnostics=new BepInEx.Logging.ManualLogSource();Set("log",diagnostics);MysteryServerRpc();MysteryServerRpc();Assert(diagnostics.Warnings.Count==1&&diagnostics.Warnings[0].Contains("MysteryServerRpc"),"Ownership diagnostic did not identify and deduplicate the caller");
+  Console.WriteLine("PASS: client/server fuel authority, matching host/client enemy tables, vent RPC stages, stale meteors, scanner startup, extraction audio pools, local pickup sync restoration, deferred suits and camera teardown.");
+  Console.WriteLine("PASS: targeted gameplay transpilers, fail-fast unknown-code guard, property-backed emote camera and bounded suit wait.");
+ }
+ [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+ static void MysteryServerRpc(){Call("OnUnityLog","Only the owner can invoke a ServerRpc that requires ownership!","",LogType.Error);}
+}

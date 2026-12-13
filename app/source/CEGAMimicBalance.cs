@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using BepInEx;
@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.mimicbalance", "CEGA Mimic Balance", "1.0.0")]
+    [BepInPlugin("cega.company.mimicbalance", "CEGA Mimic Balance", "1.0.1")]
     [BepInDependency("ALAN_TEAM.SkinwalkersCompat", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("Slayer6409.NightOfTheLivingMimic", BepInDependency.DependencyFlags.HardDependency)]
     public sealed class MimicBalance : BaseUnityPlugin
@@ -26,9 +26,9 @@ namespace CEGACompany
 
         private void Awake()
         {
-            maskedFrequency = Config.Bind("Voices", "MaskedFrequencyMultiplier", 1.25f, new ConfigDescription("Masked voice frequency relative to Skinwalkers global frequency.", new AcceptableValueRange<float>(0.1f, 4f)));
-            otherFrequency = Config.Bind("Voices", "OtherFrequencyMultiplier", 0.25f, new ConfigDescription("Other enabled enemies speak less often.", new AcceptableValueRange<float>(0.1f, 4f)));
-            addNaturalMasked = Config.Bind("Spawns", "AllowMaskedOnAllHostileMoons", true, "Add a small Masked spawn weight to moons that spawn indoor enemies. Host only.");
+            maskedFrequency = Config.Bind("Voices", "MaskedFrequencyMultiplier", 1.5f, new ConfigDescription("Masked voice frequency relative to Skinwalkers global frequency.", new AcceptableValueRange<float>(0.1f, 4f)));
+            otherFrequency = Config.Bind("Voices", "OtherFrequencyMultiplier", 0.5f, new ConfigDescription("Other enabled enemies speak less often.", new AcceptableValueRange<float>(0.1f, 4f)));
+            addNaturalMasked = Config.Bind("Spawns", "AllowMaskedOnAllHostileMoons", true, "Add a small Masked spawn weight to moons that spawn indoor enemies. Applied on every peer to keep enemy indices aligned.");
             maskedWeight = Config.Bind("Spawns", "MinimumMaskedWeight", 12, new ConfigDescription("Minimum relative spawn weight, NOT a percentage. Other enemies keep their weights.", new AcceptableValueRange<int>(1, 100)));
             naturalLimit = Config.Bind("Spawns", "NaturalMaskedLimit", 2, new ConfigDescription("Vanilla natural-spawn cap. Does not cap death-conversion spawns.", new AcceptableValueRange<int>(1, 6)));
             Type behaviour = AccessTools.TypeByName("SkinwalkersCompat.SkinwalkerBehaviour");
@@ -53,7 +53,7 @@ namespace CEGACompany
                 harmony.UnpatchSelf();
                 throw;
             }
-            Logger.LogInfo("Balanced mimics ready: Masked voices x1.25, other enabled voices x0.25; natural cap 2, minimum relative weight 12.");
+            Logger.LogInfo("Balanced mimics ready; matching enemy tables are prepared on host and clients.");
         }
 
         private static bool OneRevivalAttempt(object __instance, ref bool __0)
@@ -79,7 +79,7 @@ namespace CEGACompany
 
         private static void PrepareMaskedSpawns(RoundManager __instance)
         {
-            if (!addNaturalMasked.Value || !__instance.IsServer) return;
+            if (!addNaturalMasked.Value || __instance == null) return;
             SelectableLevel level = __instance.currentLevel;
             if (level == null || !level.spawnEnemiesAndScrap || level.Enemies == null) return;
             foreach (SpawnableEnemyWithRarity entry in level.Enemies)

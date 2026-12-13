@@ -11,10 +11,13 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.runtimefixes", "CEGA Runtime Fixes", "1.0.0")]
+    [BepInPlugin("cega.company.runtimefixes", "CEGA Runtime Fixes", "1.1.0")]
     [BepInDependency("LCBetterSaves", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("rectorado.JKConfig", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("imabatby.lethallevelloader", BepInDependency.DependencyFlags.HardDependency)]
+    [BepInDependency("Emil.UsualScrap", BepInDependency.DependencyFlags.HardDependency)]
+    [BepInDependency("com.malco.lethalcompany.moreshipupgrades", BepInDependency.DependencyFlags.HardDependency)]
+    [BepInDependency("FlipMods.TooManyEmotes", BepInDependency.DependencyFlags.HardDependency)]
     public sealed class RuntimeFixes : BaseUnityPlugin
     {
         private Harmony harmony;
@@ -41,6 +44,7 @@ namespace CEGACompany
                 harmony.Patch(init, prefix: new HarmonyMethod(typeof(RuntimeFixes), "SaveMenuReady"));
                 harmony.Patch(load, prefix: new HarmonyMethod(typeof(RuntimeFixes), "EnsureMatchingProperties"));
                 harmony.Patch(registration, prefix: new HarmonyMethod(typeof(RuntimeFixes), "SkipIdenticalPrefab"));
+                GameplayFixes.Install(harmony, log, this);
             }
             catch { harmony.UnpatchSelf(); throw; }
             log.LogInfo("Save menu inactive-object lookup, missing item matching data and identical prefab registration guards ready.");
@@ -126,6 +130,6 @@ namespace CEGACompany
             return true;
         }
 
-        private void OnDestroy() { if (harmony != null) harmony.UnpatchSelf(); }
+        private void OnDestroy() { GameplayFixes.Shutdown(); if (harmony != null) harmony.UnpatchSelf(); }
     }
 }

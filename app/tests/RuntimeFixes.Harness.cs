@@ -12,7 +12,7 @@ using Object = UnityEngine.Object;
 using Unity.Netcode;
 using LethalLevelLoader;
 
-namespace BepInEx.Logging { public class ManualLogSource { public void LogInfo(object x){} public void LogWarning(object x){} public void LogError(object x){} } }
+namespace BepInEx.Logging { public class ManualLogSource { public List<string> Warnings=new List<string>();public void LogInfo(object x){} public void LogWarning(object x){Warnings.Add(x.ToString());} public void LogError(object x){} } }
 namespace BepInEx.Configuration {
  public class ConfigEntry<T> { public T Value; public ConfigEntry(T x){Value=x;} }
  public class ConfigDescription { public ConfigDescription(string x, object y){} }
@@ -22,10 +22,9 @@ namespace BepInEx.Configuration {
 namespace BepInEx {
  public class BepInPlugin:Attribute { public BepInPlugin(string a,string b,string c){} }
  [AttributeUsage(AttributeTargets.Class,AllowMultiple=true)] public class BepInDependency:Attribute { public enum DependencyFlags {HardDependency} public BepInDependency(string a,DependencyFlags b){} }
- public class BaseUnityPlugin:UnityEngine.Object {
+ public class BaseUnityPlugin:UnityEngine.MonoBehaviour {
   public BepInEx.Configuration.ConfigFile Config=new BepInEx.Configuration.ConfigFile();
   public BepInEx.Logging.ManualLogSource Logger=new BepInEx.Logging.ManualLogSource();
-  protected void StartCoroutine(IEnumerator x){} protected void StopAllCoroutines(){}
  }
 }
 namespace HarmonyLib {
@@ -37,6 +36,8 @@ namespace HarmonyLib {
   public static FieldInfo Field(Type t,string n){while(t!=null){var f=t.GetField(n,BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance|BindingFlags.Static);if(f!=null)return f;t=t.BaseType;}return null;}
   public static MethodInfo Method(Type t,string n,Type[] p=null){return p==null?t.GetMethod(n,BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Static|BindingFlags.Instance):t.GetMethod(n,p);}
   public static MethodInfo[] GetDeclaredMethods(Type t){return t.GetMethods();}
+  public static MethodInfo PropertySetter(Type t,string n){return t.GetProperty(n).GetSetMethod(true);}
+  public static PropertyInfo Property(Type t,string n){return t.GetProperty(n,BindingFlags.Static|BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public);}
  }
 }
 namespace UnityEngine {
@@ -49,27 +50,29 @@ namespace UnityEngine {
   public override bool Equals(object o){return ReferenceEquals(this,o);} public override int GetHashCode(){return base.GetHashCode();}
   public static Object FindObjectOfType(Type t){return null;} public static Object[] FindObjectsOfType(Type t){return new Object[0];} public static T[] FindObjectsOfType<T>(){return new T[0];}
  }
- public class Component:Object {public GameObject gameObject; public Transform transform {get{return gameObject.transform;}}}
+ public class Component:Object {public GameObject gameObject; public Transform transform {get{return gameObject.transform;}} public T GetComponent<T>() where T:Component {return gameObject.GetComponent<T>();}}
  public class GameObject:Object {
   public static List<GameObject> all=new List<GameObject>(); public bool active=true; public Transform transform; public SceneManagement.Scene scene;
   public GameObject(string n){name=n;transform=new Transform {gameObject=this};all.Add(this);}
-  public T AddComponent<T>() where T:Component,new(){return new T {gameObject=this};}
+  public Dictionary<Type,Component> components=new Dictionary<Type,Component>();
+  public T AddComponent<T>() where T:Component,new(){var c=new T {gameObject=this};components[typeof(T)]=c;return c;}
+  public T GetComponent<T>() where T:Component {foreach(var c in components.Values)if(c is T)return (T)c;return null;}
   public static GameObject Find(string p){foreach(var g in all)if(g.name==p && g.active && !g.destroyed)return g;return null;}
  }
- public class Transform:Component {public Dictionary<string,Transform> children=new Dictionary<string,Transform>();public Vector3 position;public Transform Find(string p){Transform t;return children.TryGetValue(p,out t)?t:null;} }
+ public class Transform:Component {public Dictionary<string,Transform> children=new Dictionary<string,Transform>();public Vector3 position;public bool throwOnParent,syncDuringParent; public void SetParent(Transform p,bool keep){var n=GetComponent<NetworkObject>();syncDuringParent=n!=null&&n.AutoObjectParentSync;if(throwOnParent)throw new InvalidOperationException("fixture");} public Transform Find(string p){Transform t;return children.TryGetValue(p,out t)?t:null;} }
  public struct Vector3 {public float sqrMagnitude {get{return 0;}} public static Vector3 operator -(Vector3 a,Vector3 b){return new Vector3();}}
  public class AudioClip:Object {}
- public class AudioSource:Component {
-  public bool playOnAwake,loop,ignoreListenerPause; public float spatialBlend,volume; public AudioClip clip; bool playing;
+ public class AudioSource:Behaviour {
+  public bool playOnAwake,loop,ignoreListenerPause; public float spatialBlend,volume,pitch; public AudioClip clip; bool playing;
   public bool isPlaying {get{if(destroyed)throw new NullReferenceException("Destroyed AudioSource");return playing;}}
   public void Play(){playing=true;} public void Stop(){playing=false;} public void Pause(){playing=false;} public void UnPause(){playing=true;}
  }
  public class AudioListener:Component {public static bool pause;public bool isActiveAndEnabled=true;}
- public static class Time {public static float unscaledTime,unscaledDeltaTime;}
- public static class Mathf {public static float MoveTowards(float a,float b,float c){return b;}}
+ public static class Time {public static float unscaledTime,unscaledDeltaTime,time,realtimeSinceStartup;}
+ public static class Mathf {public static float MoveTowards(float a,float b,float c){return b;}public static float Lerp(float a,float b,float t){return a+(b-a)*Math.Max(0,Math.Min(1,t));}}
  public class WaitForSecondsRealtime {public WaitForSecondsRealtime(float x){} }
  public enum AudioType {MPEG}
- public static class Resources {public static List<MenuManager> menus=new List<MenuManager>();public static T[] FindObjectsOfTypeAll<T>(){return (T[])(object)menus.ToArray();}}
+ public static class Resources {public static List<MenuManager> menus=new List<MenuManager>();public static List<EnemyType> enemies=new List<EnemyType>();public static T[] FindObjectsOfTypeAll<T>(){return typeof(T)==typeof(EnemyType)?(T[])(object)enemies.ToArray():(T[])(object)menus.ToArray();}}
 }
 namespace UnityEngine.InputSystem {public enum Key {None,F6,F7} public class Button {public bool wasPressedThisFrame;} public class Keyboard {public static Keyboard current;public Button this[Key k]{get{return new Button();}}} }
 namespace UnityEngine.SceneManagement {public enum LoadSceneMode {Single} public struct Scene {public GameObject[] roots;public bool IsValid(){return roots!=null;}public bool isLoaded {get{return roots!=null;}} public GameObject[] GetRootGameObjects(){return roots;}} public static class SceneManager {public static event Action<Scene,LoadSceneMode> sceneLoaded;} }
@@ -116,5 +119,6 @@ class Harness {
   var instructions=(IEnumerable<HarmonyLib.CodeInstruction>)Method(typeof(RuntimeFixes),"FindInactiveMenuObjects").Invoke(null,new object[]{new[]{call,untouched}});foreach(var i in instructions){}
   Assert(((MethodInfo)call.operand).Name=="FindMenuObject"&&untouched.opcode==OpCodes.Nop,"Transpiler changed unrelated instruction");
   Console.WriteLine("PASS: actual plugin sources: audio destruction during loading/playback/update, inactive menu lookup, matching-rule preservation, duplicate versus conflicting prefab and targeted transpiler.");
+  GameplayHarness.Run();
  }
 }
