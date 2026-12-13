@@ -195,6 +195,22 @@ function Assert-CegaBuild([string]$BepRoot, [string[]]$PackageIds) {
     foreach ($setting in @('Speed changes = false','Stamina changes = false','Climb speed changes = false','Adrenaline = true','No stamina loss from jumping = false')) {
         if (!$fear.Contains($setting)) { throw "Fear compatibility setting missing: $setting" }
     }
+    foreach ($id in @('9_7_8-CompanyRnD-0.5.3','Y4NGZ313-Contracted-1.0.8','Y4NGZ313-Y4NGZCore-1.0.19','Y4NGZ313-Y4NGZInteractions-1.1.1')) {
+        if ($PackageIds -notcontains $id) { throw "Research/contracts package missing: $id" }
+    }
+    foreach ($pair in @(@('9_7_8-CompanyRnD','CompanyRnD.dll'),@('Y4NGZ313-Contracted','Y4NGZCompany.dll'),@('Y4NGZ313-Y4NGZCore','Y4NGZCore.dll'),@('Y4NGZ313-Y4NGZInteractions','Y4NGZInteractions.dll'))) {
+        if (!(Get-ChildItem -LiteralPath (Join-Path $BepRoot ('plugins\'+$pair[0])) -Recurse -File -Filter $pair[1])) { throw "Research/contracts DLL missing: $($pair[1])" }
+    }
+    $rnd=Join-Path $BepRoot 'plugins\9_7_8-CompanyRnD'
+    if (!(Get-ChildItem -LiteralPath $rnd -Recurse -File -Filter 'companyrnd')) { throw 'CompanyRnD asset bundle missing.' }
+    $contracts=Join-Path $BepRoot 'plugins\Y4NGZ313-Contracted'
+    foreach ($asset in @('lgucontracts.bundle','bundy.bundle','bundy_paired_actions.json')) {
+        if (!(Get-ChildItem -LiteralPath $contracts -Recurse -File -Filter $asset)) { throw "Contracted asset missing: $asset" }
+    }
+    $contractConfig=Get-Content -LiteralPath (Join-Path $BepRoot 'config\com.y4ngz.company.cfg') -Raw
+    foreach ($setting in @('Reward Effects By Risk = D=credits:60;C=credits:60;B=credits:80;A=credits:100;S=credits:120','Penalty Effects By Risk = D=credits:20;C=credits:20;B=credits:30;A=credits:40;S=credits:50','Suppress LGU Contract Shop = true','[Quota]','Enabled = false')) {
+        if (!$contractConfig.Contains($setting)) { throw "Contracted preset missing: $setting" }
+    }
     $revival = Get-Content -LiteralPath (Join-Path $BepRoot 'config\NightOfTheLivingMimic.cfg') -Raw
     foreach ($setting in @('Percent Chance = 20','Continuous = false','Masked Turn Back = false','Masked Respawn Once On Death = true','Chaos = false')) {
         if (!$revival.Contains($setting)) { throw "Balanced revival setting missing: $setting" }

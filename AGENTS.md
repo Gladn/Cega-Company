@@ -7,4 +7,5 @@
 - Do not install, remove mods from, or launch the real game as part of tests. Run tests/Console.Tests.ps1 on fixtures; use Build.ps1 -BuildOnly for authoring validation.
 - Keep update integrity checks, per-release staging, activation only after successful installation, save backups and rollback behavior. Never ship GitHub credentials.
 - Publish the reviewed commit and matching Lite assets to Gladn/Cega-Company. Do not claim in-game compatibility or measured FPS from static checks.
+- Write commit messages as descriptions of the changes, without release/version numbers. Keep version numbers in version.json, Git tags and GitHub release titles.
 - End completion replies with ГОТОВО. only when the requested deliverable is actually ready.

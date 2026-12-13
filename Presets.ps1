@@ -5,6 +5,7 @@
         'config\cega.company.backgroundmusic.cfg',
         'config\LightBat.cfg',
         'config\LethalSponge.cfg',
+        'config\com.y4ngz.company.cfg',
         'config\thej01.lc.FearOverhauled.cfg',
         'config\com.fumiko.CullFactory.cfg',
         'config\butterystancakes.lethalcompany.maskfixes.cfg',

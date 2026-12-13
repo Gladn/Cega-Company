@@ -80,3 +80,5 @@ Zaggy1024-SmartEnemyPathfinding-0.0.4
 HQ_Team-abandonedcompanyassetsfork-0.17.2
 HQ_Team-LethalThingsReloaded-0.11.9
 HQ_Team-FearOverhauledFORK-1.1.3
+9_7_8-CompanyRnD-0.5.3
+Y4NGZ313-Contracted-1.0.8
