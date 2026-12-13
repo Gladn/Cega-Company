@@ -13,7 +13,7 @@ using UnityEngine.SceneManagement;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.backgroundmusic", "CEGA Minecraft Background", "1.0.1")]
+    [BepInPlugin("cega.company.backgroundmusic", "CEGA Minecraft Background", "1.0.2")]
     public sealed class BackgroundMusic : BaseUnityPlugin
     {
         private ConfigEntry<bool> enabledMusic;
@@ -57,14 +57,7 @@ namespace CEGACompany
                 Logger.LogError("No Minecraft background tracks found at " + folder + ". Rebuild Cega Company to download the background tracks.");
                 return;
             }
-            player = new GameObject("CEGA Minecraft Background Player");
-            DontDestroyOnLoad(player);
-            source = player.AddComponent<AudioSource>();
-            source.playOnAwake = false;
-            source.loop = false;
-            source.spatialBlend = 0f;
-            source.volume = volume.Value;
-            source.ignoreListenerPause = false;
+            EnsurePlayer();
             menuType = AccessTools.TypeByName("MenuManager");
             if (menuType != null)
             {
@@ -80,7 +73,8 @@ namespace CEGACompany
 
         private void Update()
         {
-            if (source == null) return;
+            if (tracks == null || tracks.Length == 0) return;
+            EnsurePlayer();
             Keyboard keyboard = Keyboard.current;
             if (keyboard != null)
             {
@@ -123,6 +117,7 @@ namespace CEGACompany
                     continue;
                 }
                 ownedClip = clip;
+                EnsurePlayer();
                 if (!skip)
                 {
                     source.clip = clip;
@@ -130,6 +125,16 @@ namespace CEGACompany
                     bool paused = false;
                     while (!skip)
                     {
+                        // Scene cleanup can destroy even a persistent audio object.
+                        // Recreate it before touching native AudioSource properties.
+                        bool recreated = EnsurePlayer();
+                        if (clip == null) break;
+                        if (recreated || source.clip != clip)
+                        {
+                            source.clip = clip;
+                            paused = !enabledMusic.Value;
+                            if (!paused) source.Play();
+                        }
                         if (!enabledMusic.Value && !paused) { source.Pause(); paused = true; }
                         else if (enabledMusic.Value && paused) { source.UnPause(); paused = false; }
                         if (AudioListener.pause) { yield return null; continue; }
@@ -137,12 +142,28 @@ namespace CEGACompany
                         yield return null;
                     }
                 }
-                source.Stop();
-                source.clip = null;
+                if (source != null) { source.Stop(); source.clip = null; }
                 Destroy(clip);
                 ownedClip = null;
                 yield return null;
             }
+        }
+
+        private bool EnsurePlayer()
+        {
+            if (source != null) return false;
+            if (player == null)
+            {
+                player = new GameObject("CEGA Minecraft Background Player");
+                DontDestroyOnLoad(player);
+            }
+            source = player.AddComponent<AudioSource>();
+            source.playOnAwake = false;
+            source.loop = false;
+            source.spatialBlend = 0f;
+            source.volume = volume.Value;
+            source.ignoreListenerPause = false;
+            return true;
         }
 
         private void SuppressMenuLoop()

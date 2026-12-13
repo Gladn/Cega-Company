@@ -10,6 +10,7 @@ $base = $PSScriptRoot
 . (Join-Path $base 'Validation.ps1')
 . (Join-Path $base 'Presets.ps1')
 . (Join-Path $base 'Compatibility.ps1')
+. (Join-Path $base 'source/Repair-ManuLogger.ps1')
 if (Test-Path -LiteralPath (Join-Path $base 'Lethal Company.exe')) { Write-Host 'Run this builder outside the game directory.' -ForegroundColor Red; exit 1 }
 $cache = if ($DownloadCache) { [IO.Path]::GetFullPath($DownloadCache) } else { Join-Path $base 'package-cache' }
 $readCaches = @()
@@ -40,6 +41,14 @@ function Add-Package([string]$id) {
     }
 }
 function Get-Package([string]$id) {
+    if ($id -like 'Y4NGZ313-Y4NGZContent-*') {
+        # The original content archive is ~1 GB. Distribute its verified 1.3 MB
+        # voice-only subset so installing a fix does not download unused media.
+        if ($id -ne 'Y4NGZ313-Y4NGZContent-1.1.1') { throw 'Update the pinned voice subset before changing Y4NGZContent.' }
+        $subset=Join-Path $base 'extras/content/Y4NGZContent'
+        if ((Get-FileHash -LiteralPath (Join-Path $subset 'y4ngz-stranger-voice.bundle')).Hash -ne '89404C23978DB35FDC9B6A8E16CA8E1A957BC0EA1C7FB8BC9FE242A2F649434F') { throw 'Bundled Stranger voice content failed its checksum.' }
+        return $subset
+    }
     New-Item -ItemType Directory -Force -Path $cache | Out-Null
     $file = Join-Path $cache ($id + '.zip')
     if (!(Test-Path -LiteralPath $file)) {
@@ -69,6 +78,9 @@ function Get-Package([string]$id) {
     return $file
 }
 function Read-Manifest([string]$file) {
+    if (Test-Path -LiteralPath $file -PathType Container) {
+        return (Get-Content -LiteralPath (Join-Path $file 'manifest.json') -Raw | ConvertFrom-Json)
+    }
     $zip = [IO.Compression.ZipFile]::OpenRead($file)
     try {
         $entry = $zip.GetEntry('manifest.json')
@@ -161,7 +173,9 @@ function Build {
         $manifest = Read-Manifest $file
         # The Minecraft package is repurposed as background-only audio content.
         # Its old boombox loader dependencies are intentionally not installed.
-        if ($key -ne 'Lodgercat-Minecraft_Boombox') {
+        # Y4NGZContent is a voice-only resource source here. Its menu, music,
+        # cosmetics and associated loader dependencies are deliberately unused.
+        if ($key -notin @('Lodgercat-Minecraft_Boombox','Y4NGZ313-Y4NGZContent')) {
             foreach ($dep in @($manifest.dependencies)) {
                 # The author explicitly supports NightOfTheLivingMimic without
                 # its optional Twitch integration. No Twitch client is bundled.
@@ -185,7 +199,8 @@ function Build {
             $file = Get-Package $id
             $source = Join-Path $unpack $id
             Write-Host "Extracting $id"
-            [IO.Compression.ZipFile]::ExtractToDirectory($file,$source)
+            if (Test-Path -LiteralPath $file -PathType Container) { Copy-Tree $file $source }
+            else { [IO.Compression.ZipFile]::ExtractToDirectory($file,$source) }
         }
         foreach ($id in $ids) {
             $script:currentPackage = $id
@@ -199,6 +214,13 @@ function Build {
             }
             $bep = Join-Path $game 'BepInEx'
             $plugin = Join-Path (Join-Path $bep 'plugins') $key
+            if ($key -eq 'Y4NGZ313-Y4NGZContent') {
+                $voices=@(Get-ChildItem -LiteralPath $source -Recurse -File -Filter 'y4ngz-stranger-voice.bundle')
+                if ($voices.Count -ne 1) { throw 'Expected exactly one official Stranger voice bundle.' }
+                New-Item -ItemType Directory -Path $plugin -Force | Out-Null
+                Copy-Item -LiteralPath $voices[0].FullName -Destination (Join-Path $plugin 'y4ngz-stranger-voice.bundle')
+                continue
+            }
             $metadata = @('manifest.json','README.md','CHANGELOG.md','icon.png','LICENSE','LICENSE.md','LICENSE.txt')
             Get-ChildItem -LiteralPath $source -Force | ForEach-Object {
                 if ($metadata -contains $_.Name) { return }
@@ -227,6 +249,7 @@ function Build {
         Apply-CegaPresets (Join-Path $game 'BepInEx')
         Disable-CegaOnlineTranslators (Join-Path $game 'BepInEx')
         Repair-CegaCasinoApi (Join-Path $game 'BepInEx')
+        Repair-CegaManuLogger (Join-Path $game 'BepInEx')
         Assert-CegaBuild (Join-Path $game 'BepInEx') $ids
         $ids | Set-Content -LiteralPath (Join-Path $game 'MODS-LOCK.txt') -Encoding UTF8
         # Keep original package documentation and licenses separately.

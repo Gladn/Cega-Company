@@ -1,0 +1,13 @@
+param([string]$GamePath)
+$ErrorActionPreference='Stop'
+$root=Split-Path -Parent $PSScriptRoot
+. (Join-Path $root 'AutoInstall.ps1')
+$game=Find-LethalCompany $GamePath
+$managed=Join-Path $game 'Lethal Company_Data/Managed'
+$core=Join-Path $root 'BepInEx/core'
+$destination=Join-Path $root 'extras/BepInEx/plugins/CEGARuntimeFixes'
+New-Item -ItemType Directory -Path $destination -Force | Out-Null
+$references=@('mscorlib.dll','netstandard.dll','System.dll','System.Core.dll','UnityEngine.dll','UnityEngine.CoreModule.dll','Unity.Netcode.Runtime.dll','Assembly-CSharp.dll') | ForEach-Object { '/reference:'+(Join-Path $managed $_) }
+$compiler=Join-Path $env:WINDIR 'Microsoft.NET/Framework/v4.0.30319/csc.exe'
+& $compiler /nologo /noconfig /nostdlib+ /target:library /optimize+ ('/out:'+(Join-Path $destination 'CEGARuntimeFixes.dll')) ('/reference:'+(Join-Path $core 'BepInEx.dll')) ('/reference:'+(Join-Path $core '0Harmony.dll')) ('/reference:'+(Join-Path $root 'BepInEx/plugins/IAmBatby-LethalLevelLoader/LethalLevelLoader.dll')) @references (Join-Path $PSScriptRoot 'CEGARuntimeFixes.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Runtime fixes compilation failed.' }

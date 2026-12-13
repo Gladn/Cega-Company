@@ -5,6 +5,7 @@ function Resolve-CegaPackage([string]$Id) {
     if ($Id -notmatch '^([A-Za-z0-9_]+)-([A-Za-z0-9_]+)-(\d+\.\d+\.\d+)$') { throw "Invalid package: $Id" }
     $key = $Matches[1] + '-' + $Matches[2]
     $version = [version]$Matches[3]
+    if ($key -eq 'Beaniebe-Beanie_Lib' -and $version -lt [version]'1.1.0') { $version = [version]'1.1.0' }
     if ($key -eq 'Magic_Wesley-Wesleys_Shenanigans' -and $version -lt [version]'1.0.26') { $version = [version]'1.0.26' }
     if ($key -eq 'pacoito-itolib' -and $version -lt [version]'0.9.3') { $version = [version]'0.9.3' }
     if ($key -in @('qwbarch-Mirage','qwbarch-MirageCore','qwbarch-MirageRevive','CptDristyler-MirageReviveV81','RugbugRedfern-Skinwalkers','LynxDev-OptimizedSkinwalkers','Coppertiel-MaskedEnemyOverhaulFork','ZetaArcade-SimpleMimicRevive')) {
@@ -46,6 +47,8 @@ function Assert-CegaBuild([string]$BepRoot, [string[]]$PackageIds) {
         'plugins\x753-More_Suits\MoreSuits.dll',
         'plugins\JuninCsr-Boombox_Controller_Remastered\BoomboxController.dll',
         'plugins\CEGABackgroundMusic\CEGABackgroundMusic.dll',
+        'plugins\CEGARuntimeFixes\CEGARuntimeFixes.dll',
+        'plugins\Y4NGZ313-Y4NGZContent\y4ngz-stranger-voice.bundle',
         'config\cega.company.backgroundmusic.cfg',
         'config\ALAN_TEAM.SkinwalkersCompat.cfg',
         'config\VirusTLNR.LethalIntelligence.cfg',

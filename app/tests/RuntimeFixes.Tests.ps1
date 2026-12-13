@@ -1,0 +1,37 @@
+param([string]$ReleaseRoot=(Split-Path -Parent $PSScriptRoot),[string]$FixtureParent=$env:TEMP,[string]$PythonExecutable)
+$ErrorActionPreference='Stop'
+$ReleaseRoot=(Resolve-Path -LiteralPath $ReleaseRoot).ProviderPath
+$fixture=Join-Path (Resolve-Path -LiteralPath $FixtureParent).ProviderPath ('runtime-fix-tests-'+[guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $fixture | Out-Null
+$compiler=Join-Path $env:WINDIR 'Microsoft.NET/Framework/v4.0.30319/csc.exe'
+$exe=Join-Path $fixture 'Regression.exe'
+& $compiler /nologo /target:exe /nowarn:0067,0649 ('/out:'+$exe) (Join-Path $PSScriptRoot 'RuntimeFixes.Harness.cs') (Join-Path $ReleaseRoot 'source/CEGARuntimeFixes.cs') (Join-Path $ReleaseRoot 'source/CEGABackgroundMusic.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Fixture compilation failed.' }
+& $exe
+if ($LASTEXITCODE -ne 0) { throw 'Runtime regression fixture failed.' }
+Add-Type -Path (Join-Path $ReleaseRoot 'BepInEx/core/Mono.Cecil.dll')
+$assembly=[Mono.Cecil.AssemblyDefinition]::ReadAssembly((Join-Path $ReleaseRoot 'BepInEx/plugins/Generic_GMD-ManuLib/ManuLib.dll'))
+try {
+    foreach($name in @('Awake','Start','OnEnable','OnDisable')) {
+        $method=$assembly.MainModule.GetType('ManuLib.MLRunOnWakeup').Methods | Where-Object Name -eq $name
+        $calls=@($method.Body.Instructions | Where-Object {$_.Operand -is [Mono.Cecil.MethodReference]} | ForEach-Object {$_.Operand.FullName})
+        if (@($calls | Where-Object {$_ -like '*UnityEvent::Invoke()*'}).Count -ne 1 -or @($calls | Where-Object {$_ -like '*Logger::CreateLogSource*'}).Count -ne 1) { throw "Event/logger fix missing: $name" }
+    }
+} finally { $assembly.Dispose() }
+Write-Host 'PASS: all four real ManuLib callbacks retain their UnityEvent and create a missing logger.'
+if ($PythonExecutable) {
+    $assembly=[Mono.Cecil.AssemblyDefinition]::ReadAssembly((Join-Path $ReleaseRoot 'BepInEx/plugins/Y4NGZ313-Contracted/Y4NGZCompany.dll'))
+    try {
+        $type=$assembly.MainModule.GetType('Y4NGZCompany.Escalations.Bundy.BundyVoiceTable')
+        $names=@($type.Methods | Where-Object Name -eq '.cctor' | ForEach-Object {$_.Body.Instructions} | Where-Object {$_.OpCode.Code -eq 'Ldstr'} | ForEach-Object {$_.Operand} | Sort-Object -Unique)
+        $names | ConvertTo-Json | Set-Content (Join-Path $fixture 'voices.json') -Encoding UTF8
+    } finally { $assembly.Dispose() }
+    $assembly=[Mono.Cecil.AssemblyDefinition]::ReadAssembly((Join-Path $ReleaseRoot 'BepInEx/plugins/Beaniebe-Beanie_Lib/LethalGravityControl.dll'))
+    try {
+        $type=$assembly.MainModule.GetType('CustomShotgun')
+        if (!$type) { throw 'Original CustomShotgun class is missing.' }
+        @($type.Fields | Where-Object IsPublic | ForEach-Object Name) | ConvertTo-Json | Set-Content (Join-Path $fixture 'fields.json') -Encoding UTF8
+    } finally { $assembly.Dispose() }
+    & $PythonExecutable (Join-Path $PSScriptRoot 'ContentAssets.Tests.py') (Join-Path $ReleaseRoot 'BepInEx') (Join-Path $fixture 'voices.json') (Join-Path $fixture 'fields.json')
+    if ($LASTEXITCODE -ne 0) { throw 'Content resource verification failed.' }
+}

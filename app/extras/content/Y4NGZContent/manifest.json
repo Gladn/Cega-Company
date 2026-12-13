@@ -1,0 +1,16 @@
+﻿{
+    "name":  "Y4NGZContent",
+    "version_number":  "1.1.1",
+    "description":  "Y4NGZ menu theme and music, ship TV clips, emotes, the Fik and Bundy suits and the Y4NGZ casino sign for Lethal Company.",
+    "website_url":  "https://github.com/y4ngz313",
+    "dependencies":  [
+                         "BepInEx-BepInExPack-5.4.2305",
+                         "Clementinise-CustomSounds-2.3.2",
+                         "Darkbrewery-Emblem-1.6.4",
+                         "Rattenbonkers-TVLoader-1.1.2",
+                         "mrgrm7-LethalCasino-1.1.3",
+                         "FlipMods-TooManyEmotes-2.3.17",
+                         "BunyaPineTree-ModelReplacementAPI-2.4.20",
+                         "Evaisa-LethalLib-1.2.0"
+                     ]
+}

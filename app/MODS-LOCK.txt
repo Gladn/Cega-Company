@@ -11,7 +11,7 @@ AudioKnight-StarlancerMoons-4.0.1
 AudioKnight-StarlancerZero-4.0.1
 AudioKnight-Triskelion-4.0.1
 baggers-Ship_Comms-1.1.8
-Beaniebe-Beanie_Lib-1.0.2
+Beaniebe-Beanie_Lib-1.1.0
 Beaniebe-Beanies_Furniture-1.0.6
 Beaniebe-Deepcore_Mines-1.0.9
 ButteryStancakes-ButteryFixes-1.17.26
@@ -113,6 +113,7 @@ x753-Peepers-1.0.5
 xilophor-LethalNetworkAPI-3.3.3
 xilophor-StaticNetcodeLib-1.2.0
 Y4NGZ313-Contracted-1.0.8
+Y4NGZ313-Y4NGZContent-1.1.1
 Y4NGZ313-Y4NGZCore-1.0.19
 Y4NGZ313-Y4NGZInteractions-1.1.1
 Zaggy1024-DunGenReferenceFixer-0.0.2

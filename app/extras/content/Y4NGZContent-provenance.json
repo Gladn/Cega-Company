@@ -1,0 +1,7 @@
+{
+  "package": "Y4NGZ313-Y4NGZContent-1.1.1",
+  "source": "https://thunderstore.io/package/download/Y4NGZ313/Y4NGZContent/1.1.1/",
+  "originalArchiveSha256": "10E56839F3F9E8B58E41B9461095848D939C205BDFBF7FA45FCCD7655C6FF99B",
+  "voiceBundleSha256": "89404C23978DB35FDC9B6A8E16CA8E1A957BC0EA1C7FB8BC9FE242A2F649434F",
+  "purpose": "Voice-only subset; original manifest and README retained. No plugin, menu, music, skins or their loader dependencies are included."
+}

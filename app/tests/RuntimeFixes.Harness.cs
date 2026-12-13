@@ -1,0 +1,120 @@
+// Engine-free regression fixture. Compiles the actual plugin sources with small
+// test doubles: it does not load, start or change the installed game.
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Reflection.Emit;
+using System.IO;
+using CEGACompany;
+using UnityEngine;
+using Object = UnityEngine.Object;
+using Unity.Netcode;
+using LethalLevelLoader;
+
+namespace BepInEx.Logging { public class ManualLogSource { public void LogInfo(object x){} public void LogWarning(object x){} public void LogError(object x){} } }
+namespace BepInEx.Configuration {
+ public class ConfigEntry<T> { public T Value; public ConfigEntry(T x){Value=x;} }
+ public class ConfigDescription { public ConfigDescription(string x, object y){} }
+ public class AcceptableValueRange<T> { public AcceptableValueRange(T a,T b){} }
+ public class ConfigFile { public ConfigEntry<T> Bind<T>(string a,string b,T value,object c){return new ConfigEntry<T>(value);} }
+}
+namespace BepInEx {
+ public class BepInPlugin:Attribute { public BepInPlugin(string a,string b,string c){} }
+ [AttributeUsage(AttributeTargets.Class,AllowMultiple=true)] public class BepInDependency:Attribute { public enum DependencyFlags {HardDependency} public BepInDependency(string a,DependencyFlags b){} }
+ public class BaseUnityPlugin:UnityEngine.Object {
+  public BepInEx.Configuration.ConfigFile Config=new BepInEx.Configuration.ConfigFile();
+  public BepInEx.Logging.ManualLogSource Logger=new BepInEx.Logging.ManualLogSource();
+  protected void StartCoroutine(IEnumerator x){} protected void StopAllCoroutines(){}
+ }
+}
+namespace HarmonyLib {
+ public class Harmony { public Harmony(string x){} public void UnpatchSelf(){} public void Patch(MethodInfo m,HarmonyMethod prefix=null,HarmonyMethod postfix=null,HarmonyMethod transpiler=null){} }
+ public class HarmonyMethod { public HarmonyMethod(Type a,string b){} }
+ public class CodeInstruction {public OpCode opcode; public object operand; public CodeInstruction(OpCode c,object o){opcode=c;operand=o;} public bool Calls(MethodInfo m){return object.Equals(operand,m);} }
+ public static class AccessTools {
+  public static Type TypeByName(string n){return null;}
+  public static FieldInfo Field(Type t,string n){while(t!=null){var f=t.GetField(n,BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance|BindingFlags.Static);if(f!=null)return f;t=t.BaseType;}return null;}
+  public static MethodInfo Method(Type t,string n,Type[] p=null){return p==null?t.GetMethod(n,BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Static|BindingFlags.Instance):t.GetMethod(n,p);}
+  public static MethodInfo[] GetDeclaredMethods(Type t){return t.GetMethods();}
+ }
+}
+namespace UnityEngine {
+ public class Object {
+  public bool destroyed; public string name;
+  public static void Destroy(Object o){if(!ReferenceEquals(o,null))o.destroyed=true;}
+  public static void DontDestroyOnLoad(Object o){}
+  public static bool operator ==(Object a,Object b){return (ReferenceEquals(a,null)||a.destroyed)?(ReferenceEquals(b,null)||b.destroyed):ReferenceEquals(a,b);}
+  public static bool operator !=(Object a,Object b){return !(a==b);}
+  public override bool Equals(object o){return ReferenceEquals(this,o);} public override int GetHashCode(){return base.GetHashCode();}
+  public static Object FindObjectOfType(Type t){return null;} public static Object[] FindObjectsOfType(Type t){return new Object[0];} public static T[] FindObjectsOfType<T>(){return new T[0];}
+ }
+ public class Component:Object {public GameObject gameObject; public Transform transform {get{return gameObject.transform;}}}
+ public class GameObject:Object {
+  public static List<GameObject> all=new List<GameObject>(); public bool active=true; public Transform transform; public SceneManagement.Scene scene;
+  public GameObject(string n){name=n;transform=new Transform {gameObject=this};all.Add(this);}
+  public T AddComponent<T>() where T:Component,new(){return new T {gameObject=this};}
+  public static GameObject Find(string p){foreach(var g in all)if(g.name==p && g.active && !g.destroyed)return g;return null;}
+ }
+ public class Transform:Component {public Dictionary<string,Transform> children=new Dictionary<string,Transform>();public Vector3 position;public Transform Find(string p){Transform t;return children.TryGetValue(p,out t)?t:null;} }
+ public struct Vector3 {public float sqrMagnitude {get{return 0;}} public static Vector3 operator -(Vector3 a,Vector3 b){return new Vector3();}}
+ public class AudioClip:Object {}
+ public class AudioSource:Component {
+  public bool playOnAwake,loop,ignoreListenerPause; public float spatialBlend,volume; public AudioClip clip; bool playing;
+  public bool isPlaying {get{if(destroyed)throw new NullReferenceException("Destroyed AudioSource");return playing;}}
+  public void Play(){playing=true;} public void Stop(){playing=false;} public void Pause(){playing=false;} public void UnPause(){playing=true;}
+ }
+ public class AudioListener:Component {public static bool pause;public bool isActiveAndEnabled=true;}
+ public static class Time {public static float unscaledTime,unscaledDeltaTime;}
+ public static class Mathf {public static float MoveTowards(float a,float b,float c){return b;}}
+ public class WaitForSecondsRealtime {public WaitForSecondsRealtime(float x){} }
+ public enum AudioType {MPEG}
+ public static class Resources {public static List<MenuManager> menus=new List<MenuManager>();public static T[] FindObjectsOfTypeAll<T>(){return (T[])(object)menus.ToArray();}}
+}
+namespace UnityEngine.InputSystem {public enum Key {None,F6,F7} public class Button {public bool wasPressedThisFrame;} public class Keyboard {public static Keyboard current;public Button this[Key k]{get{return new Button();}}} }
+namespace UnityEngine.SceneManagement {public enum LoadSceneMode {Single} public struct Scene {public GameObject[] roots;public bool IsValid(){return roots!=null;}public bool isLoaded {get{return roots!=null;}} public GameObject[] GetRootGameObjects(){return roots;}} public static class SceneManager {public static event Action<Scene,LoadSceneMode> sceneLoaded;} }
+namespace UnityEngine.Networking {
+ public class DownloadHandlerAudioClip {public bool streamAudio;public static AudioClip GetContent(UnityWebRequest x){return new AudioClip();}}
+ public class UnityWebRequest:IDisposable {public enum Result {Success} public Result result;public string error;public object downloadHandler=new DownloadHandlerAudioClip();public object SendWebRequest(){return null;}public void Dispose(){} }
+ public static class UnityWebRequestMultimedia {public static UnityWebRequest GetAudioClip(string x,AudioType y){return new UnityWebRequest();}}
+}
+public class MenuManager:Component {}
+namespace LethalLevelLoader {
+ public class LevelMatchingProperties {public static LevelMatchingProperties Create(ExtendedItem x){return new LevelMatchingProperties();}}
+ public class ExtendedItem:Object {public LevelMatchingProperties LevelMatchingProperties;}
+}
+namespace Unity.Netcode {
+ public enum NetworkPrefabOverride {None,Prefab}
+ public class NetworkPrefab {public GameObject Prefab;public NetworkPrefabOverride Override;public bool InvalidHash;uint hash;public uint SourcePrefabGlobalObjectIdHash {get {if(InvalidHash)throw new InvalidOperationException();return hash;}set{hash=value;}}}
+ public class NetworkPrefabs {public Dictionary<uint,NetworkPrefab> NetworkPrefabOverrideLinks=new Dictionary<uint,NetworkPrefab>();}
+}
+class ContentBase {public ExtendedItem Content;} class ItemConfig:ContentBase {}
+class Harness {
+ static MethodInfo Method(Type t,string n){return t.GetMethod(n,BindingFlags.Instance|BindingFlags.Static|BindingFlags.Public|BindingFlags.NonPublic);}
+ static void Assert(bool ok,string why){if(!ok)throw new Exception(why);}
+ static AudioSource Source(BackgroundMusic p){return (AudioSource)typeof(BackgroundMusic).GetField("source",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(p);}
+ static void Main(){
+  var plugin=new BackgroundMusic();var folder=Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location),"Tracks");Directory.CreateDirectory(folder);File.WriteAllText(Path.Combine(folder,"fixture.mp3"),"fixture");
+  Method(typeof(BackgroundMusic),"Awake").Invoke(plugin,null);
+  var playlist=(IEnumerator)Method(typeof(BackgroundMusic),"Playlist").Invoke(plugin,null);
+  Assert(playlist.MoveNext(),"Track load did not yield");Object.Destroy(Source(plugin));
+  Assert(playlist.MoveNext()&&Source(plugin).isPlaying,"Destroyed source during load was not recovered");
+  var old=Source(plugin);Object.Destroy(old);Assert(playlist.MoveNext()&&Source(plugin)!=old&&Source(plugin).isPlaying,"Destroyed playing source was not recovered");
+  Object.Destroy(Source(plugin));Method(typeof(BackgroundMusic),"Update").Invoke(plugin,null);Assert(playlist.MoveNext()&&Source(plugin).isPlaying,"Update recovery failed to restore current clip");
+  typeof(RuntimeFixes).GetField("log",BindingFlags.Static|BindingFlags.NonPublic).SetValue(null,new BepInEx.Logging.ManualLogSource());
+  var canvas=new GameObject("Canvas");var hidden=new GameObject("hidden"){active=false};canvas.transform.children["MenuContainer/LobbyHostSettings/FilesPanel/File1"]=hidden.transform;
+  var menu=new MenuManager {gameObject=canvas};canvas.scene=new UnityEngine.SceneManagement.Scene {roots=new[]{canvas}};Resources.menus.Add(menu);
+  Assert(RuntimeFixes.FindMenuObject("Canvas/MenuContainer/LobbyHostSettings/FilesPanel/File1")==hidden,"Inactive save-panel lookup failed");
+  Assert(RuntimeFixes.FindMenuObject("Canvas/Absent")==null,"Unknown menu path must remain missing");
+  var cfg=new ItemConfig {Content=new ExtendedItem()};var fix=Method(typeof(RuntimeFixes),"EnsureMatchingProperties");fix.Invoke(null,new object[]{cfg});Assert(cfg.Content.LevelMatchingProperties!=null,"Missing matching data not created");var existing=cfg.Content.LevelMatchingProperties;fix.Invoke(null,new object[]{cfg});Assert(ReferenceEquals(existing,cfg.Content.LevelMatchingProperties),"Existing matching rules overwritten");
+  var prefabs=new NetworkPrefabs();var prefab=new NetworkPrefab {Prefab=new GameObject("door"),SourcePrefabGlobalObjectIdHash=12};prefabs.NetworkPrefabOverrideLinks[12]=prefab;var skip=Method(typeof(RuntimeFixes),"SkipIdenticalPrefab");
+  var same=new NetworkPrefab {Prefab=prefab.Prefab,SourcePrefabGlobalObjectIdHash=12};object[] args={prefabs,same,true};Assert(!(bool)skip.Invoke(null,args)&&!(bool)args[2],"Identical prefab should be rejected before duplicate logging");
+  var conflict=new NetworkPrefab {Prefab=new GameObject("other"),SourcePrefabGlobalObjectIdHash=12};Assert((bool)skip.Invoke(null,new object[]{prefabs,conflict,true}),"Different prefab conflict must reach original validation");
+  var invalid=new NetworkPrefab {Prefab=new GameObject("invalid"),InvalidHash=true};Assert((bool)skip.Invoke(null,new object[]{prefabs,invalid,true}),"Malformed prefab must reach original validation");
+  var zero=new NetworkPrefab {Prefab=prefab.Prefab,SourcePrefabGlobalObjectIdHash=0};prefabs.NetworkPrefabOverrideLinks[0]=zero;Assert((bool)skip.Invoke(null,new object[]{prefabs,zero,true}),"Zero hashes must remain visible to original registration");
+  var call=new HarmonyLib.CodeInstruction(OpCodes.Call,typeof(GameObject).GetMethod("Find"));var untouched=new HarmonyLib.CodeInstruction(OpCodes.Nop,null);
+  var instructions=(IEnumerable<HarmonyLib.CodeInstruction>)Method(typeof(RuntimeFixes),"FindInactiveMenuObjects").Invoke(null,new object[]{new[]{call,untouched}});foreach(var i in instructions){}
+  Assert(((MethodInfo)call.operand).Name=="FindMenuObject"&&untouched.opcode==OpCodes.Nop,"Transpiler changed unrelated instruction");
+  Console.WriteLine("PASS: actual plugin sources: audio destruction during loading/playback/update, inactive menu lookup, matching-rule preservation, duplicate versus conflicting prefab and targeted transpiler.");
+ }
+}

@@ -1,5 +1,6 @@
 ﻿function Apply-CegaPresets([string]$BepRoot) {
     $files = @(
+        'plugins\CEGARuntimeFixes\CEGARuntimeFixes.dll',
         'config\TestAccount666.GoodItemScan.cfg',
         'config\AutoTranslatorConfig.ini',
         'config\Translation\ru\Text\CegaCompany.txt',
