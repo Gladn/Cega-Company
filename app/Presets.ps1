@@ -1,6 +1,11 @@
 ﻿function Apply-CegaPresets([string]$BepRoot) {
     $files = @(
         'config\TestAccount666.GoodItemScan.cfg',
+        'config\AutoTranslatorConfig.ini',
+        'config\Translation\ru\Text\CegaCompany.txt',
+        'config\cega-russian-text.json',
+        'config\com.github.biodiversitylc.Biodiversity.cfg',
+        'plugins\CEGARussianFont\CEGARussianFont.dll',
         'config\FlipMods.BetterStamina.cfg',
         'config\Zaggy1024.OpenBodyCams.cfg',
         'config\cega.company.backgroundmusic.cfg',

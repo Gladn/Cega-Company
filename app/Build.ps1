@@ -225,6 +225,7 @@ function Build {
             }
         }
         Apply-CegaPresets (Join-Path $game 'BepInEx')
+        Disable-CegaOnlineTranslators (Join-Path $game 'BepInEx')
         Repair-CegaCasinoApi (Join-Path $game 'BepInEx')
         Assert-CegaBuild (Join-Path $game 'BepInEx') $ids
         $ids | Set-Content -LiteralPath (Join-Path $game 'MODS-LOCK.txt') -Encoding UTF8

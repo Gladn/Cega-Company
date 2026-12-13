@@ -37,3 +37,16 @@
     Move-Item -LiteralPath $temporary -Destination $path -Force -ErrorAction Stop
     Write-Host 'REPAIRED: Casino 1.1.3 v81 roulette HUD and obsolete menu warning.'
 }
+function Disable-CegaOnlineTranslators([string]$BepRoot) {
+    $prefix=[IO.Path]::GetFullPath($BepRoot).TrimEnd('\')+'\'
+    $target=[IO.Path]::GetFullPath((Join-Path $BepRoot 'plugins\RTLC-XUnity_AutoTranslator\XUnity.AutoTranslator\Translators'))
+    if (!$target.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)) { throw 'Unsafe translator directory.' }
+    $probe=$target
+    while ($probe.Length -ge $prefix.Length) {
+        if ((Test-Path -LiteralPath $probe) -and ((Get-Item -LiteralPath $probe -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Translator directory contains a link.' }
+        $probe=Split-Path -Parent $probe
+    }
+    if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction Stop }
+    New-Item -ItemType Directory -Path $target -Force | Out-Null
+    Write-Host 'Offline localization: online translator modules and external executables excluded.'
+}

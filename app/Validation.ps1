@@ -125,6 +125,16 @@ function Assert-CegaBuild([string]$BepRoot, [string[]]$PackageIds) {
         'chuxiaaaa-LoadingInfo-1.1.4' = 'LoadingInfo.dll'
         'DaanSmoki-ReviveDesyncPatch-1.0.0' = 'ReviveDesyncPatch.dll'
     }
+    if ($PackageIds -notcontains 'RTLC-XUnity_AutoTranslator-5.6.11') { throw 'Offline translation engine is missing.' }
+    $translationConfig=Get-Content -LiteralPath (Join-Path $BepRoot 'config\AutoTranslatorConfig.ini') -Raw
+    foreach ($setting in @('Endpoint=','FallbackEndpoint=','Language=ru','FromLanguage=en','TextGetterCompatibilityMode=True','UseStaticTranslations=False','EnableTextureTranslation=False')) {
+        if ($translationConfig -notmatch ('(?m)^'+[regex]::Escape($setting)+'\s*$')) { throw "Translation preset missing: $setting" }
+    }
+    foreach ($relative in @('config\Translation\ru\Text\CegaCompany.txt','plugins\CEGARussianFont\CEGARussianFont.dll','core\XUnity.Common.dll')) {
+        if (!(Test-Path -LiteralPath (Join-Path $BepRoot $relative) -PathType Leaf)) { throw "Localization file missing: $relative" }
+    }
+    $online=Join-Path $BepRoot 'plugins\RTLC-XUnity_AutoTranslator\XUnity.AutoTranslator\Translators'
+    if (@(Get-ChildItem -LiteralPath $online -Recurse -File -ErrorAction Stop).Count) { throw 'Online translation modules must be excluded.' }
     $profile = @{
         'Zaggy1024.OpenBodyCams.cfg' = @('HorizontalResolution = 320','Framerate = 20','RenderDistance = 25','DisableCameraWhileTargetIsOnShip = true','DisplayOriginalScreenWhenDisabled = true')
         'TestAccount666.GoodItemScan.cfg' = @('Scan Node Delay = 0','Use Cache = true','Always Rescan = false','Scan Nodes Hard Limit = 40','Scan Node Update Timer = 0.15')

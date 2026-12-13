@@ -1,0 +1,45 @@
+﻿param([string]$ReleaseRoot=(Split-Path -Parent $PSScriptRoot))
+$ErrorActionPreference='Stop'
+function Assert-True($Value,[string]$Message) { if (!$Value) { throw $Message } }
+$bep=Join-Path $ReleaseRoot 'BepInEx'
+$report=Get-Content -LiteralPath (Join-Path $bep 'config/cega-russian-text.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$dictionary=Get-Content -LiteralPath (Join-Path $bep 'config/Translation/ru/Text/CegaCompany.txt') -Encoding UTF8
+$source=Get-Content -LiteralPath (Join-Path $ReleaseRoot 'source/translations/ru.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+Assert-True ($report.sourcePairs -eq @($source.translations.PSObject.Properties).Count) 'Stale translation count.'
+$keys=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+$literalCount=0; $regexCount=0
+foreach($line in $dictionary) {
+    if (!$line -or $line.StartsWith('//')) { continue }
+    $split=$line.IndexOf('=')
+    Assert-True ($split -gt 0) 'Invalid dictionary entry.'
+    $key=$line.Substring(0,$split);$value=$line.Substring($split+1)
+    Assert-True ($keys.Add($key)) "Duplicate dictionary key: $key"
+    if($key.StartsWith('r:"')) { [regex]::new($key.Substring(3,$key.Length-4))|Out-Null; $regexCount++ }
+    elseif(!$key.StartsWith('sr:"')) { Assert-True ($value -match '[А-Яа-яЁё]') "Untranslated value: $key"; $literalCount++ }
+}
+Assert-True ($literalCount -eq $report.literalEntries -and $regexCount -eq $report.regexRules) 'Compiled dictionary count mismatch.'
+foreach($sample in @(@('Grab : [E]','Взять : [E]'),@('3 days left','Дней осталось: 3'),@('Risk level: S','Уровень опасности: S'),@('Spectating: Alice','Наблюдение: Alice'))) {
+    $matched=$false
+    foreach($line in $dictionary | Where-Object { $_.StartsWith('r:"') }) {
+        $split=$line.IndexOf('=');$pattern=$line.Substring(3,$split-4)
+        if([regex]::IsMatch($sample[0],$pattern)) {
+            Assert-True ([regex]::Replace($sample[0],$pattern,$line.Substring($split+1)) -ceq $sample[1]) 'Dynamic translation lost a parameter.'
+            $matched=$true;break
+        }
+    }
+    Assert-True $matched 'Dynamic translation sample did not match.'
+}
+$iniAssembly=Get-ChildItem (Join-Path $bep 'plugins/RTLC-XUnity_AutoTranslator') -Recurse -Filter ExIni.dll | Select-Object -First 1
+[Reflection.Assembly]::LoadFile($iniAssembly.FullName)|Out-Null
+$ini=[ExIni.IniFile]::FromFile((Join-Path $bep 'config/AutoTranslatorConfig.ini'))
+Assert-True ($ini['Service']['Endpoint'].Value -ceq '' -and $ini['Service']['FallbackEndpoint'].Value -ceq '') 'Online translation endpoint enabled.'
+Assert-True ($ini['Behaviour']['TextGetterCompatibilityMode'].Value -eq 'True') 'Original-text getter compatibility is disabled.'
+Assert-True ($ini['Behaviour']['UseStaticTranslations'].Value -eq 'False') 'Foreign built-in static dictionary enabled.'
+Assert-True (@(Get-ChildItem (Join-Path $bep 'plugins/RTLC-XUnity_AutoTranslator/XUnity.AutoTranslator/Translators') -Recurse -File).Count -eq 0) 'Online translation modules shipped.'
+$catalog=Get-Content -LiteralPath (Join-Path $ReleaseRoot 'source/mod-descriptions.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+Assert-True ($catalog.localContent[0].description.Contains([string]$report.sourcePairs) -and $catalog.localContent[0].description.Contains([string]$report.literalEntries)) 'Mod list has stale translation counts.'
+Assert-True (($dictionary -join "`n").Contains("'bruteforce <ip>'") -and ($dictionary -join "`n").Contains("'demon <name>'")) 'Literal terminal commands were changed.'
+$core=Get-ChildItem (Join-Path $bep 'plugins/RTLC-XUnity_AutoTranslator') -Recurse -Filter XUnity.AutoTranslator.Plugin.Core.dll | Select-Object -First 1
+$probe=[Reflection.Assembly]::LoadFile($core.FullName).GetType('XUnity.AutoTranslator.Plugin.Core.HarmonyLoader').GetMethod('Load')
+$probe.Invoke($null,@()) | Out-Null
+Write-Host "PASS: $literalCount unique literal translations, $regexCount validated rules, dynamic parameters, actual ExIni configuration, offline modules and terminal command literals."

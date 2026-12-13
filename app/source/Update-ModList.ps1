@@ -55,6 +55,15 @@ foreach ($entry in $localPlugins) {
     Add-Line "| **$($entry.name)** | $($entry.version) | $($entry.description) |"
 }
 Add-Line
+Add-Line '## Локальные пакеты текста'
+Add-Line
+Add-Line '| Пакет | Версия | Что делает |'
+Add-Line '|---|---|---|'
+foreach ($entry in @($catalog.localContent)) {
+    if (!(Test-Path -LiteralPath (Join-Path $ReleaseRoot $entry.file) -PathType Leaf)) { throw "Local content is missing: $($entry.file)" }
+    Add-Line "| **$($entry.name)** | $($entry.version) | $($entry.description) |"
+}
+Add-Line
 Add-Line '## Дополнительные пакеты и зависимости'
 Add-Line
 Add-Line 'Библиотеки, загрузчик, патчеры и составные части основных модов. Четыре пакета лун Starlancer входят в общий набор StarlancerMoons.'

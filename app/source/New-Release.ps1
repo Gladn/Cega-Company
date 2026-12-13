@@ -10,8 +10,9 @@ if ((Split-Path -Leaf $payload) -eq 'app' -and (Test-Path -LiteralPath (Join-Pat
 if (!$OutputDirectory) { $OutputDirectory=Join-Path $documents 'dist' }
 $OutputDirectory=[IO.Path]::GetFullPath($OutputDirectory)
 New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
+& (Join-Path $payload 'source/Build-Translations.ps1') -ReleaseRoot $payload
 & (Join-Path $payload 'source/Update-ModList.ps1') -ReleaseRoot $payload -UpdatedDate $UpdatedDate
-$runtime=@('CegaCompany.ps1','version.json','Common.ps1','Update.ps1','Remove.ps1','AutoInstall.ps1','Build.ps1','Validation.ps1','Presets.ps1','Compatibility.ps1','COMPATIBILITY.md','mods.txt','MODS-LOCK.txt','extras','source')
+$runtime=@('CegaCompany.ps1','version.json','Common.ps1','Update.ps1','Remove.ps1','AutoInstall.ps1','Build.ps1','Validation.ps1','Presets.ps1','Compatibility.ps1','COMPATIBILITY.md','LOCALIZATION.md','mods.txt','MODS-LOCK.txt','extras','source')
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 foreach ($legacy in @($false,$true)) {
     $stage=Get-CegaChildPath $OutputDirectory ('stage-'+[guid]::NewGuid().ToString('N'))

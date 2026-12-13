@@ -80,6 +80,7 @@ rectorado-JKConfig-1.0.0
 rectorado-KenjiLib-0.7.1
 rectorado-Kenjis_Weathers-1.1.2
 Reiko88-Observer-2.1.0
+RTLC-XUnity_AutoTranslator-5.6.11
 Rune580-LethalCompany_InputUtils-0.7.13
 ScienceBird-Universal_Radar-1.2.4
 Scoops-LethalSponge-1.4.3
