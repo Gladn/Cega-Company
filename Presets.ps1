@@ -1,6 +1,7 @@
 ﻿function Apply-CegaPresets([string]$BepRoot) {
     $files = @(
         'config\TestAccount666.GoodItemScan.cfg',
+        'config\FlipMods.BetterStamina.cfg',
         'config\Zaggy1024.OpenBodyCams.cfg',
         'config\cega.company.backgroundmusic.cfg',
         'config\LightBat.cfg',

@@ -125,6 +125,17 @@ function Assert-CegaBuild([string]$BepRoot, [string[]]$PackageIds) {
         'chuxiaaaa-LoadingInfo-1.1.4' = 'LoadingInfo.dll'
         'DaanSmoki-ReviveDesyncPatch-1.0.0' = 'ReviveDesyncPatch.dll'
     }
+    $profile = @{
+        'Zaggy1024.OpenBodyCams.cfg' = @('HorizontalResolution = 320','Framerate = 20','RenderDistance = 25','DisableCameraWhileTargetIsOnShip = true','DisplayOriginalScreenWhenDisabled = true')
+        'TestAccount666.GoodItemScan.cfg' = @('Scan Node Delay = 0','Use Cache = true','Always Rescan = false','Scan Nodes Hard Limit = 40','Scan Node Update Timer = 0.15')
+        'FlipMods.BetterStamina.cfg' = @('CarryWeightPenaltyMultiplier = 0.65','IdleStaminaRegenMultiplier = 1.25','WalkStaminaRegenMultiplier = 1.1','SprintStaminaConsumptionMultiplier = 0.85','JumpStaminaConsumptionMultiplier = 0.85')
+    }
+    foreach ($file in $profile.Keys) {
+        $config=Get-Content -LiteralPath (Join-Path $BepRoot ('config\'+$file)) -Raw
+        foreach ($setting in $profile[$file]) {
+            if ($config -notmatch ('(?m)^'+[regex]::Escape($setting)+'\s*$')) { throw "Performance/balance preset missing: $file / $setting" }
+        }
+    }
     foreach ($id in $optimizationPlugins.Keys) {
         if ($PackageIds -notcontains $id) { throw "Missing Cega optimization: $id" }
         $key = $id.Substring(0,$id.LastIndexOf('-'))

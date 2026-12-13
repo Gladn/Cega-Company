@@ -9,10 +9,11 @@ using HarmonyLib;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Networking;
+using UnityEngine.SceneManagement;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.backgroundmusic", "CEGA Minecraft Background", "1.0.0")]
+    [BepInPlugin("cega.company.backgroundmusic", "CEGA Minecraft Background", "1.0.1")]
     public sealed class BackgroundMusic : BaseUnityPlugin
     {
         private ConfigEntry<bool> enabledMusic;
@@ -34,6 +35,11 @@ namespace CEGACompany
         private FieldInfo menuClipField;
         private Type boomboxType;
         private FieldInfo boomboxSourceField;
+        private UnityEngine.Object cachedMenu;
+        private bool menuSearched;
+        private UnityEngine.Object[] cachedBoomboxes = new UnityEngine.Object[0];
+        private AudioListener[] cachedListeners = new AudioListener[0];
+        private float nextDiscovery;
         private readonly Dictionary<AudioSource, AudioClip> mutedMenu = new Dictionary<AudioSource, AudioClip>();
 
         private void Awake()
@@ -48,7 +54,7 @@ namespace CEGACompany
             Array.Sort(tracks, StringComparer.OrdinalIgnoreCase);
             if (tracks.Length == 0)
             {
-                Logger.LogError("No Minecraft background tracks found at " + folder + ". Rebuild the complete V10 pack.");
+                Logger.LogError("No Minecraft background tracks found at " + folder + ". Rebuild Cega Company to download the background tracks.");
                 return;
             }
             player = new GameObject("CEGA Minecraft Background Player");
@@ -67,6 +73,7 @@ namespace CEGACompany
             }
             boomboxType = AccessTools.TypeByName("BoomboxItem");
             if (boomboxType != null) boomboxSourceField = AccessTools.Field(boomboxType, "boomboxAudio");
+            SceneManager.sceneLoaded += OnSceneLoaded;
             Logger.LogInfo("Minecraft background ready: " + tracks.Length + " tracks. F6 toggle, F7 next. Independent from boombox playback.");
             StartCoroutine(Playlist());
         }
@@ -85,7 +92,7 @@ namespace CEGACompany
                 nextEnvironmentCheck = Time.unscaledTime + 0.75f;
                 if (enabledMusic.Value) SuppressMenuLoop();
                 else RestoreMenuLoop();
-                duck = duckNearBoombox.Value && NearbyBoomboxPlaying();
+                duck = enabledMusic.Value && duckNearBoombox.Value && NearbyBoomboxPlaying();
             }
             float targetVolume = enabledMusic.Value ? volume.Value * (duck ? 0.1f : 1f) : 0f;
             source.volume = Mathf.MoveTowards(source.volume, targetVolume, Time.unscaledDeltaTime * 0.3f);
@@ -141,7 +148,12 @@ namespace CEGACompany
         private void SuppressMenuLoop()
         {
             if (menuType == null || menuSourceField == null || menuClipField == null) return;
-            UnityEngine.Object menu = UnityEngine.Object.FindObjectOfType(menuType);
+            if (!menuSearched)
+            {
+                cachedMenu = UnityEngine.Object.FindObjectOfType(menuType);
+                menuSearched = true;
+            }
+            UnityEngine.Object menu = cachedMenu;
             if (menu == null) return;
             AudioSource menuSource = menuSourceField.GetValue(menu) as AudioSource;
             AudioClip menuClip = menuClipField.GetValue(menu) as AudioClip;
@@ -166,19 +178,44 @@ namespace CEGACompany
         private bool NearbyBoomboxPlaying()
         {
             if (boomboxType == null || boomboxSourceField == null) return false;
-            AudioListener listener = UnityEngine.Object.FindObjectOfType<AudioListener>();
-            if (listener == null) return false;
-            foreach (UnityEngine.Object box in UnityEngine.Object.FindObjectsOfType(boomboxType))
+            // Discover objects infrequently; observe their live playback state every 0.75s.
+            // Scene loads invalidate immediately. Newly spawned boxes join within five seconds.
+            if (Time.unscaledTime >= nextDiscovery)
             {
+                nextDiscovery = Time.unscaledTime + 5f;
+                cachedBoomboxes = UnityEngine.Object.FindObjectsOfType(boomboxType);
+                cachedListeners = UnityEngine.Object.FindObjectsOfType<AudioListener>();
+            }
+            AudioListener listener = null;
+            foreach (AudioListener candidate in cachedListeners)
+                if (candidate != null && candidate.isActiveAndEnabled) { listener = candidate; break; }
+            if (listener == null) return false;
+            foreach (UnityEngine.Object box in cachedBoomboxes)
+            {
+                if (box == null) continue;
                 AudioSource audio = boomboxSourceField.GetValue(box) as AudioSource;
                 if (audio != null && audio.isPlaying && audio.volume > 0.001f &&
-                    Vector3.Distance(audio.transform.position, listener.transform.position) < 35f) return true;
+                    (audio.transform.position - listener.transform.position).sqrMagnitude < 1225f) return true;
             }
             return false;
         }
 
+        private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+        {
+            menuSearched = false;
+            cachedMenu = null;
+            cachedBoomboxes = new UnityEngine.Object[0];
+            cachedListeners = new AudioListener[0];
+            nextDiscovery = 0f;
+            nextEnvironmentCheck = 0f;
+            var removed = new List<AudioSource>();
+            foreach (var entry in mutedMenu) if (entry.Key == null) removed.Add(entry.Key);
+            foreach (var key in removed) mutedMenu.Remove(key);
+        }
+
         private void OnDestroy()
         {
+            SceneManager.sceneLoaded -= OnSceneLoaded;
             StopAllCoroutines();
             RestoreMenuLoop();
             if (player != null) Destroy(player);
