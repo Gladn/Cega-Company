@@ -1,5 +1,10 @@
 ﻿function Apply-CegaPresets([string]$BepRoot) {
     $files = @(
+        'config\mborsh.WiderShipMod.cfg',
+        'config\MelanieMelicious.2StoryShip.cfg',
+        'config\TestAccount666.ShipWindows.cfg',
+        'config\CelestialTint.cfg',
+        'config\MelanieMelicious.furniturePack0.cfg',
         'config\com.insanitymod.lethalcompany.cfg',
         'config\MoreScreams.cfg',
         'config\org.lethalcompanymodding.shipinventoryupdated.cfg',

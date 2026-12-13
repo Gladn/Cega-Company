@@ -57,6 +57,7 @@ JuninCsr-Boombox_Controller_Remastered-2.1.0
 KayNetsua-E_Gypt_Moon-2.0.27
 lethal_coder-Casino_v81_Patch-1.0.0
 LethalCompanyModding-ShipInventoryUpdated-2.0.10
+LethalCompanyModding-VertexLibrary-1.0.0
 LethalResonance-LETHALRESONANCE-4.7.8
 loaforc-loaforcsSoundAPI_LethalCompany-1.0.2
 loaforc-loaforcsSoundAPI-2.0.4
@@ -69,8 +70,12 @@ malco-Lategame_Upgrades-3.14.3
 mattymatty-AdditionalNetworking-2.4.1
 mattymatty-AsyncLoggers-2.2.4
 mattymatty-LobbyControl-2.6.0
+mattymatty-Matty_Fixes-1.1.35
 mattymatty-MonkeyInjectionLibrary-1.0.3
 MaxWasUnavailable-LethalModDataLib-1.2.2
+mborsh-Wider_Ship_Mod-1.4.3
+MelanieMelicious-MelanieMelicious_2_sToRy_ShIp__works_w_Wider_Ship_Mod-2.2.17
+MelanieMelicious-MelanieMelicious_Utility_Furniture_Pack-2.0.6
 MintyMods-HDLCPatch-1.4.1
 MonoDetour-MonoDetour_BepInEx_5-0.7.0
 MonoDetour-MonoDetour-0.7.0
@@ -92,6 +97,7 @@ ScienceBird-Universal_Radar-1.2.4
 Scoops-LethalSponge-1.4.3
 SCREAMFORME-Poltergeist_Possession-1.0.0
 seechela-LethalElementsForky-1.4.2
+sfDesat-Celestial_Tint-1.5.3
 ShaosilGaming-GeneralImprovements-1.5.5
 Sigurd-CSync-5.0.1
 slayer6409-NightOfTheLivingMimic-1.2.1
