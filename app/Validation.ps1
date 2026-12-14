@@ -144,6 +144,10 @@ function Assert-CegaBuild([string]$BepRoot, [string[]]$PackageIds) {
     if ($insanity -notmatch '(?m)^ParanoiaSpawnWeight[ \t]*=[ \t]*5[ \t]*\r?$') { throw 'Paranoia weather weight must be 5.' }
     $inventory = Get-Content -LiteralPath (Join-Path $BepRoot 'config\org.lethalcompanymodding.shipinventoryupdated.cfg') -Raw
     if ($inventory -notmatch '(?m)^MaxItemCount[ \t]*=[ \t]*100[ \t]*\r?$') { throw 'Ship inventory capacity must be 100.' }
+    $abandoned = Get-Content -LiteralPath (Join-Path $BepRoot 'config\HQ_Team.abandonedcompanyassets.cfg') -Raw
+    if ($abandoned -notmatch '(?m)^Abandoned Walkie-talkie \| Preset Moon Weights = lethal_company:all=\+5,') { throw 'Abandoned walkie spawn weight was not raised.' }
+    if ($abandoned -notmatch '(?m)^Abandoned Flashlight \| Preset Moon Weights = lethal_company:all=\+8\s*$') { throw 'Abandoned flashlight spawn weight was not raised.' }
+    if ($abandoned -match 'Abandoned TPZ|TZP') { throw 'Abandoned TZP spawn weights must stay at the mod default.' }
     foreach ($preset in @(
         @('mattymatty.MattyFixes.cfg','enabled = true','spawn_in_furniture = false'),
         @('uk.1a3.lethalfixes.cfg','Terminal Scan Command = false'),
