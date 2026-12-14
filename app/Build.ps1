@@ -176,8 +176,26 @@ function Test-ConfigCollision {
     }
 }
 function Test-CegaCliHealth([string]$cli) {
-    & $cli doctor | Out-Null
-    return $LASTEXITCODE -eq 0
+    $probe = New-Object Diagnostics.Process
+    try {
+        $probe.StartInfo.FileName = $cli
+        $probe.StartInfo.Arguments = 'doctor'
+        $probe.StartInfo.UseShellExecute = $false
+        $probe.StartInfo.CreateNoWindow = $true
+        $probe.StartInfo.RedirectStandardOutput = $true
+        $probe.StartInfo.RedirectStandardError = $true
+        $probe.StartInfo.EnvironmentVariables['DOTNET_DISABLE_GUI_ERRORS'] = '1'
+        if (!$probe.Start()) { return $false }
+        if (!$probe.WaitForExit(10000)) {
+            $probe.Kill()
+            Write-Host 'Проверка .NET не ответила за 10 секунд.'
+            return $false
+        }
+        return $probe.ExitCode -eq 0
+    } catch {
+        Write-Host ('Не удалось запустить проверку .NET: ' + $_.Exception.Message)
+        return $false
+    } finally { $probe.Dispose() }
 }
 function Initialize-CegaRuntime {
     $specPath = Join-Path $base 'source\runtime.json'
@@ -193,15 +211,16 @@ function Initialize-CegaRuntime {
     $temp = Join-Path ([IO.Path]::GetTempPath()) ("cega-runtime-" + [guid]::NewGuid().ToString('N') + '.zip')
     $stage = Join-Path ([IO.Path]::GetTempPath()) ("cega-runtime-" + [guid]::NewGuid().ToString('N'))
     try {
-        for ($attempt = 1; $attempt -le 3; $attempt++) {
+        for ($attempt = 1; $attempt -le 2; $attempt++) {
             try {
-                Invoke-WebRequest -UseBasicParsing -Uri $spec.url -OutFile $temp -TimeoutSec 1800
+                Write-Host "Скачивание .NET $($spec.version) с Microsoft. Попытка $attempt из 2."
+                Invoke-WebRequest -UseBasicParsing -Uri $spec.url -OutFile $temp -TimeoutSec 120
                 $hash = (Get-FileHash -LiteralPath $temp -Algorithm SHA512).Hash.ToLowerInvariant()
                 if ($hash -ne $spec.sha512) { throw "Runtime hash does not match the pinned value." }
                 break
             } catch {
                 if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force }
-                if ($attempt -eq 3) { throw }
+                if ($attempt -eq 2) { throw }
                 Start-Sleep -Seconds (2 * $attempt)
             }
         }
@@ -233,10 +252,11 @@ function Invoke-CegaPackageDownload([string[]]$PackageIds) {
     $cli = Join-Path $base 'installer\CEGA.Cli.exe'
     $ready = $false
     if (Test-Path -LiteralPath $cli -PathType Leaf) {
+        Write-Host 'Проверка среды .NET для установщика…'
         $previousRoot = $env:DOTNET_ROOT
         if (Test-CegaCliHealth $cli) { $ready = $true }
         else {
-            if (Initialize-CegaRuntime -and (Test-CegaCliHealth $cli)) { $ready = $true }
+            if ((Initialize-CegaRuntime) -and (Test-CegaCliHealth $cli)) { $ready = $true }
             else { if ($null -eq $previousRoot) { Remove-Item Env:DOTNET_ROOT -ErrorAction SilentlyContinue } else { $env:DOTNET_ROOT = $previousRoot } }
         }
     }
@@ -254,6 +274,7 @@ function Invoke-CegaPackageDownload([string[]]$PackageIds) {
         $PackageIds | Set-Content -LiteralPath $list -Encoding UTF8
         $arguments = @('download', '--cache', $cache, '--list', $list, '--json', '--parent-lock')
         foreach ($readCache in $readCaches) { $arguments += @('--read-cache', $readCache) }
+        Write-Host "Проверка кеша и скачивание пакетов Thunderstore ($($PackageIds.Count))…"
         $output = & $cli @arguments
         if ($LASTEXITCODE -ne 0) {
             $reasons = @()
@@ -279,6 +300,7 @@ function Invoke-CegaPackageDownload([string[]]$PackageIds) {
         $extractList = Join-Path $cache ("cega-extract-" + $operation + '.txt')
         $lines = foreach ($item in @($batch.results)) { [string]$item.id + "`t" + [string]$item.path + "`t" + [string]$item.status + "`t" + [string]$item.sha256 }
         $lines | Set-Content -LiteralPath $extractList -Encoding UTF8
+        Write-Host "Распаковка и проверка пакетов ($($PackageIds.Count))…"
         $extracted = & $cli extract --cache $cache --list $extractList --json --parent-lock
         if ($LASTEXITCODE -ne 0) { throw "C# extract failed with exit $LASTEXITCODE. A second extractor will not continue." }
         $extractBatch = $extracted | ConvertFrom-Json

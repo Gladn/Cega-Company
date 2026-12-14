@@ -8,6 +8,42 @@ namespace CEGA.Core.Tests;
 public class DownloadTests
 {
     [Fact]
+    public async Task StopsRetryingAnIdleResponseAndKeepsVerifiedPackages()
+    {
+        var cache = Temp();
+        var cached = Path.Combine(cache, "Author-Mod-1.0.0.zip");
+        WriteZip(cached);
+        var calls = 0;
+        using var handler = new ScriptHandler(_ =>
+        {
+            calls++;
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new IdleBody()) };
+        });
+        var batch = await new PackageDownloader().FetchAsync(new DownloadRequest
+        {
+            CacheDirectory = cache,
+            Packages = ["Author-Mod-1.0.0", "Author-Idle-1.0.0"],
+            Delay = _ => TimeSpan.Zero,
+            NetworkIdleTimeout = TimeSpan.FromMilliseconds(50)
+        }, handler, CancellationToken.None);
+        Assert.Equal("cached", batch.Results[0].Status);
+        Assert.Equal("failed", batch.Results[1].Status);
+        Assert.Contains("Thunderstore", batch.Results[1].Error);
+        Assert.Equal(3, calls);
+        Assert.True(File.Exists(cached));
+        Assert.Empty(Directory.GetFiles(cache, "*.part"));
+    }
+
+    sealed class IdleBody : MemoryStream
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return 0;
+        }
+    }
+
+    [Fact]
     public async Task ReusesAValidCacheAndDoesNotDownloadItAgain()
     {
         var cache = Temp();
