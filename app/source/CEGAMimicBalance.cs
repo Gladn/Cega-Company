@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.mimicbalance", "CEGA Mimic Balance", "1.5.0")]
+    [BepInPlugin("cega.company.mimicbalance", "CEGA Mimic Balance", "1.6.0")]
     [BepInDependency("me.swipez.melonloader.morecompany", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("ALAN_TEAM.SkinwalkersCompat", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("Slayer6409.NightOfTheLivingMimic", BepInDependency.DependencyFlags.HardDependency)]
@@ -18,6 +18,7 @@ namespace CEGACompany
         private static ConfigEntry<int> maskedWeight;
         private static ConfigEntry<int> naturalLimit;
         internal static int CarryChancePercent = 60;
+        internal static int PretendChancePercent = 65;
         private static FieldInfo aiField;
         private static FieldInfo nextVoiceField;
         private Harmony harmony;
@@ -31,6 +32,8 @@ namespace CEGACompany
             naturalLimit = Config.Bind("Spawns", "NaturalMaskedLimit", 2, new ConfigDescription("Vanilla natural-spawn cap. Does not cap death-conversion spawns.", new AcceptableValueRange<int>(1, 6)));
             ConfigEntry<int> carryChance = Config.Bind("Loot", "CarryChancePercent", 60, new ConfigDescription("Chance that a mimic appears already holding vanilla scrap. Dropped scrap is worth at most 12.", new AcceptableValueRange<int>(0, 100)));
             CarryChancePercent = carryChance.Value;
+            ConfigEntry<int> pretendChance = Config.Bind("Act", "PretendChancePercent", 65, new ConfigDescription("Chance that a mimic, after noticing a player within 12 m, spends 20 to 45 seconds acting like a crewmate. Otherwise it still waits 6 to 10 seconds. A hit ends the act.", new AcceptableValueRange<int>(0, 100)));
+            PretendChancePercent = pretendChance.Value;
             Type behaviour = AccessTools.TypeByName("SkinwalkersCompat.SkinwalkerBehaviour");
             if (behaviour == null) throw new MissingMemberException("SkinwalkersCompat behaviour was not found.");
             aiField = AccessTools.Field(behaviour, "ai");
@@ -58,6 +61,9 @@ namespace CEGACompany
                 Type carried = typeof(MimicBalance).Assembly.GetType("CEGACompany.CarriedLootPatch");
                 if (carried == null) throw new MissingMemberException("Carried loot was not compiled into the mimic balance plugin.");
                 carried.GetMethod("Install", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, new object[] { harmony });
+                Type act = typeof(MimicBalance).Assembly.GetType("CEGACompany.PlayerActPatch");
+                if (act == null) throw new MissingMemberException("Player act was not compiled into the mimic balance plugin.");
+                act.GetMethod("Install", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, new object[] { harmony });
             }
             catch
             {
