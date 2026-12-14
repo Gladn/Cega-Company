@@ -37,6 +37,7 @@ SleepyMiles-ResolutionAdjust-1.0.1
 ALAN_TEAM-SkinwalkersCompat-2.1.5
 VirusTLNR-LethalIntelligenceExperimental-0.4.9
 slayer6409-NightOfTheLivingMimic-1.2.1
+AuroraBytes-FacelessStalker_Fork-1.2.5
 VirusTLNR-MaskedInvisFix-0.0.3
 
 Generic_GMD-Generic_Interiors-5.2.1

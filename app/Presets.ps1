@@ -48,6 +48,7 @@
         'config\mrov.WeatherRegistry.cfg',
         'config\cega.company.christmas.cfg',
         'config\HQ_Team.abandonedcompanyassets.cfg',
+        'config\sparble.slendermanmod.cfg',
         'config\daniel.lethalcompany.snowday.cfg',
         'config\butterystancakes.lethalcompany.snowyholidaydropship.cfg',
         'config\rkadery.ChristmasTreeDecor.cfg',
