@@ -155,7 +155,6 @@ function Assert-CegaBuild([string]$BepRoot, [string[]]$PackageIds) {
     if (@(Get-ChildItem -LiteralPath $online -Recurse -File -ErrorAction Stop).Count) { throw 'Online translation modules must be excluded.' }
     $profile = @{
         'mborsh.WiderShipMod.cfg' = @('Extended Side = Both','Enable New Navmesh = true')
-        'MelanieMelicious.2StoryShip.cfg' = @('Enable Third Floor = false','2nd Story Full Floor = true','INFINITE STORY SHIP (requires 3rd story enabled) = 0')
         'TestAccount666.ShipWindows.cfg' = @('VanillaMode = false','5. Move Posters = false')
         'CelestialTint.cfg' = @('VanillaMode = false','ShipDoorAccess = false')
         'MelanieMelicious.furniturePack0.cfg' = @('Enable Fire Exit = false','Tree Items Chance = 0','XMAS Tree Ornament Influence = 0')
@@ -171,7 +170,6 @@ function Assert-CegaBuild([string]$BepRoot, [string[]]$PackageIds) {
     }
     $shipPlugins = [ordered]@{
         'mborsh-Wider_Ship_Mod-1.4.3' = 'WiderShipMod.dll'
-        'MelanieMelicious-MelanieMelicious_2_sToRy_ShIp__works_w_Wider_Ship_Mod-2.2.17' = 'Melanie2StoryShip.dll'
         'sfDesat-Celestial_Tint-1.5.3' = 'CelestialTint.dll'
         'MelanieMelicious-MelanieMelicious_Utility_Furniture_Pack-2.0.6' = 'MelanieMeliciousUtilFurniture.dll'
     }
