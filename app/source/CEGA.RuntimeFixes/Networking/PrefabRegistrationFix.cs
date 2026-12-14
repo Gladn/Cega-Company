@@ -15,6 +15,7 @@ namespace CEGACompany
     {
         private static ManualLogSource log;
         private static readonly HashSet<string> reported = new HashSet<string>();
+        private static readonly HashSet<uint> poisonedHashes = new HashSet<uint>();
         private static int registrationSequence;
         private static int zeroHashEntries;
         private static int conflictEntries;
@@ -24,6 +25,7 @@ namespace CEGACompany
         {
             log = logger;
             reported.Clear();
+            poisonedHashes.Clear();
             registrationSequence = 0;
             zeroHashEntries = 0;
             conflictEntries = 0;
@@ -47,23 +49,20 @@ namespace CEGACompany
             try { hash = __0.SourcePrefabGlobalObjectIdHash; }
             catch (InvalidOperationException) { return true; } // let Validate report malformed entries
 
-            NetworkPrefab existing;
-            if (!__instance.NetworkPrefabOverrideLinks.TryGetValue(hash, out existing))
+            if (hash == 0 || poisonedHashes.Contains(hash))
             {
-                if (hash == 0)
-                {
-                    zeroHashEntries++;
-                    string name = __0.Prefab.name;
-                    if (reported.Add("zero:" + name) && log != null)
-                    {
-                        log.LogWarning("Zero GlobalObjectIdHash at seq #" + registrationSequence +
-                            ": " + name + " | scene=" + ResolveSceneName(__0.Prefab) +
-                            " | caller=" + ResolveCaller() + " | components=[" + DescribePrefab(__0.Prefab) +
-                            "]. Original registration retained.");
-                    }
-                }
-                return true;
+                if (hash == 0) zeroHashEntries++;
+                uint stable = StableHash(__0.Prefab);
+                if (stable != hash) AssignHash(__0, stable);
+                hash = stable;
+                if (reported.Add("stable:" + __0.Prefab.name + ":" + stable) && log != null)
+                    log.LogWarning("Assigned stable network hash " + stable + " to " + __0.Prefab.name +
+                        " | scene=" + ResolveSceneName(__0.Prefab) + " | caller=" + ResolveCaller() +
+                        " | components=[" + DescribePrefab(__0.Prefab) + "].");
             }
+
+            NetworkPrefab existing;
+            if (!__instance.NetworkPrefabOverrideLinks.TryGetValue(hash, out existing)) return true;
 
             if (hash != 0 && existing.Override == NetworkPrefabOverride.None && existing.Prefab == __0.Prefab)
             {
@@ -75,13 +74,21 @@ namespace CEGACompany
                 return false;
             }
 
-            conflictEntries++;
-            if (hash == 0) zeroHashEntries++;
             string existingName = existing.Prefab == null ? "<null>" : existing.Prefab.name;
             string incomingName = __0.Prefab.name;
             string existingSig = DescribePrefab(existing.Prefab);
             string incomingSig = DescribePrefab(__0.Prefab);
-            bool sameStructure = existing.Prefab != null && string.Equals(existingSig, incomingSig, StringComparison.Ordinal);
+            bool sameStructure = existing.Prefab != null && string.Equals(existingSig, incomingSig, StringComparison.Ordinal)
+                && string.Equals(existingName, incomingName, StringComparison.Ordinal);
+            if (!sameStructure)
+            {
+                poisonedHashes.Add(hash);
+                conflictEntries++;
+                uint existingStable = existing.Prefab == null ? hash : StableHash(existing.Prefab);
+                uint incomingStable = StableHash(__0.Prefab);
+                if (existingStable != hash) MovePrefab(__instance, existing, hash, existingStable);
+                if (incomingStable != hash) AssignHash(__0, incomingStable);
+            }
             if (reported.Add("collision:" + hash + ":" + existingName + ":" + incomingName) && log != null)
             {
                 int registeredCount = __instance.Prefabs != null ? __instance.Prefabs.Count : __instance.NetworkPrefabOverrideLinks.Count;
@@ -91,7 +98,7 @@ namespace CEGACompany
                     " | structure=" + (sameStructure ? "identical-copy" : "DIFFERENT") +
                     " | scene=" + ResolveSceneName(__0.Prefab) + " | caller=" + ResolveCaller() +
                     " | existing=[" + existingSig + "] | incoming=[" + incomingSig + "]" +
-                    ". Original rejection retained; hashes were not changed.");
+                    ". " + (sameStructure ? "Duplicate prefab left for the original check." : "Both prefabs received stable hashes."));
             }
             return true;
         }
@@ -135,6 +142,7 @@ namespace CEGACompany
             IReadOnlyList<NetworkPrefab> list = prefabs != null ? prefabs.Prefabs : null;
             int count = list != null ? list.Count : 0;
             mapHash = ComputeNetworkMapHash(list);
+            ulong canonical = ComputeCanonicalMapHash(list);
             string planetLabel = string.IsNullOrEmpty(planet) ? "unknown" : planet;
             string phaseLabel = string.IsNullOrEmpty(phase) ? "unknown" : phase;
             return "NetworkPrefab map snapshot: phase=" + phaseLabel +
@@ -142,6 +150,7 @@ namespace CEGACompany
                 " | seed=" + seed + " | level=" + levelId + " (" + planetLabel + ")" +
                 " | scene=" + (string.IsNullOrEmpty(scene) ? "<none>" : scene) +
                 " | prefabs=" + count + " | mapHash=" + mapHash.ToString("X16") +
+                " | canonicalHash=" + canonical.ToString("X16") +
                 " | zeroHashes=" + zeroHashEntries + " | collisions=" + conflictEntries;
         }
 
@@ -152,6 +161,64 @@ namespace CEGACompany
             for (int i = 0; i < list.Count; i++)
                 if (ReferenceEquals(list[i], existing)) return i;
             return -1;
+        }
+
+        static uint StableHash(GameObject prefab)
+        {
+            uint hash = 2166136261;
+            string text = (prefab == null ? "" : prefab.name) + "|" + DescribePrefab(prefab);
+            for (int i = 0; i < text.Length; i++)
+            {
+                hash ^= text[i];
+                hash *= 16777619;
+            }
+            return hash == 0 ? 1u : hash;
+        }
+
+        static void AssignHash(NetworkPrefab entry, uint hash)
+        {
+            PropertyInfo property = entry.GetType().GetProperty("SourcePrefabGlobalObjectIdHash");
+            if (property != null && property.CanWrite)
+            {
+                property.SetValue(entry, hash, null);
+                return;
+            }
+            FieldInfo field = entry.GetType().GetField("prefabGlobalObjectIdHash", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            if (field != null) field.SetValue(entry, hash);
+        }
+
+        static void MovePrefab(NetworkPrefabs list, NetworkPrefab entry, uint from, uint to)
+        {
+            NetworkPrefab current;
+            if (list.NetworkPrefabOverrideLinks.TryGetValue(from, out current) && ReferenceEquals(current, entry))
+                list.NetworkPrefabOverrideLinks.Remove(from);
+            AssignHash(entry, to);
+            if (!list.NetworkPrefabOverrideLinks.ContainsKey(to)) list.NetworkPrefabOverrideLinks[to] = entry;
+        }
+
+        internal static ulong ComputeCanonicalMapHash(IReadOnlyList<NetworkPrefab> prefabs)
+        {
+            if (prefabs == null) return ComputeNetworkMapHash(null);
+            var copy = new List<NetworkPrefab>(prefabs.Count);
+            for (int i = 0; i < prefabs.Count; i++) copy.Add(prefabs[i]);
+            copy.Sort(delegate(NetworkPrefab left, NetworkPrefab right)
+            {
+                uint leftHash = HashOrMax(left);
+                uint rightHash = HashOrMax(right);
+                int byHash = leftHash.CompareTo(rightHash);
+                if (byHash != 0) return byHash;
+                string leftName = left != null && left.Prefab != null ? left.Prefab.name : "";
+                string rightName = right != null && right.Prefab != null ? right.Prefab.name : "";
+                return string.CompareOrdinal(leftName, rightName);
+            });
+            return ComputeNetworkMapHash(copy);
+        }
+
+        static uint HashOrMax(NetworkPrefab entry)
+        {
+            if (entry == null) return uint.MaxValue;
+            try { return entry.SourcePrefabGlobalObjectIdHash; }
+            catch (InvalidOperationException) { return uint.MaxValue; }
         }
 
         internal static ulong ComputeNetworkMapHash(IReadOnlyList<NetworkPrefab> prefabs)

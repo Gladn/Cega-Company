@@ -9,5 +9,5 @@ $destination=Join-Path $root 'extras/BepInEx/plugins/CEGAMimicBalance'
 New-Item -ItemType Directory -Path $destination -Force | Out-Null
 $references=@('mscorlib.dll','netstandard.dll','System.dll','System.Core.dll','UnityEngine.dll','UnityEngine.CoreModule.dll','UnityEngine.AudioModule.dll','Unity.Netcode.Runtime.dll','Assembly-CSharp.dll') | ForEach-Object { '/reference:'+(Join-Path $managed $_) }
 $compiler=Join-Path $env:WINDIR 'Microsoft.NET/Framework/v4.0.30319/csc.exe'
-& $compiler /nologo /noconfig /nostdlib+ /target:library /optimize+ ('/out:'+(Join-Path $destination 'CEGAMimicBalance.dll')) ('/reference:'+(Join-Path $core 'BepInEx.dll')) ('/reference:'+(Join-Path $core '0Harmony.dll')) @references (Join-Path $PSScriptRoot 'CEGAMimicBalance.cs') (Join-Path $PSScriptRoot 'CEGAVoiceProfile.cs')
+& $compiler /nologo /noconfig /nostdlib+ /target:library /optimize+ ('/out:'+(Join-Path $destination 'CEGAMimicBalance.dll')) ('/reference:'+(Join-Path $core 'BepInEx.dll')) ('/reference:'+(Join-Path $core '0Harmony.dll')) @references (Join-Path $PSScriptRoot 'CEGAMimicBalance.cs') (Join-Path $PSScriptRoot 'CEGAVoiceProfile.cs') (Join-Path $PSScriptRoot 'CEGACrewLook.cs') (Join-Path $PSScriptRoot 'CEGACrewAppearance.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Mimic balance compilation failed.' }

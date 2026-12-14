@@ -60,6 +60,7 @@ if ! "${compose[@]}" up -d --no-build --pull never --force-recreate; then
 fi
 for _ in {1..30}; do
   if curl --fail --silent --max-time 3 http://127.0.0.1:8787/api/v1/health >/dev/null \
+    && curl --fail --silent --max-time 3 http://127.0.0.1:8787/api/v1/health/ready >/dev/null \
     && curl --fail --silent --max-time 3 http://127.0.0.1:8787/api/v1/openapi.json | grep -q '/api/v1/health' \
     && curl --fail --silent --max-time 3 http://127.0.0.1:8787/api/docs | grep -q 'swagger-ui'; then
     exit 0

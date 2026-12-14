@@ -8,7 +8,8 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.mimicbalance", "CEGA Mimic Balance", "1.1.0")]
+    [BepInPlugin("cega.company.mimicbalance", "CEGA Mimic Balance", "1.2.0")]
+    [BepInDependency("me.swipez.melonloader.morecompany", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("ALAN_TEAM.SkinwalkersCompat", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("Slayer6409.NightOfTheLivingMimic", BepInDependency.DependencyFlags.HardDependency)]
     public sealed class MimicBalance : BaseUnityPlugin
@@ -45,6 +46,9 @@ namespace CEGACompany
                 harmony.Patch(schedule, postfix: new HarmonyMethod(typeof(MimicBalance), "AdjustVoiceInterval"));
                 harmony.Patch(AccessTools.Method(typeof(RoundManager), "GenerateNewFloor"), prefix: new HarmonyMethod(typeof(MimicBalance), "PrepareMaskedSpawns"));
                 harmony.Patch(revivalCheck, prefix: new HarmonyMethod(typeof(MimicBalance), "OneRevivalAttempt"));
+                Type appearance = typeof(MimicBalance).Assembly.GetType("CEGACompany.CrewAppearance");
+                if (appearance == null) throw new MissingMemberException("Crew appearance was not compiled into the mimic balance plugin.");
+                appearance.GetMethod("Install", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, new object[] { harmony });
             }
             catch
             {

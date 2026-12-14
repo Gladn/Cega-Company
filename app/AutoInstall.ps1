@@ -75,10 +75,13 @@ function Protect-CegaDiagnosticsChoice([string]$Game, [string]$StagedBep) {
     $new = Join-Path $StagedBep 'config\cega.company.diagnostics.cfg'
     if (!(Test-Path -LiteralPath $old -PathType Leaf) -or !(Test-Path -LiteralPath $new -PathType Leaf)) { return }
     $text = [IO.File]::ReadAllText($old)
-    if ($text -notmatch '(?m)^Upload = false\s*$') { return }
+    $pref = Join-Path $env:LOCALAPPDATA 'CEGA Company\Preferences.json'
+    if (Test-Path -LiteralPath $pref -PathType Leaf) { return }
+    $off = $text -match '(?m)^Upload = false\s*$' -or $text -match '(?m)^Mode = Off\s*$'
+    if (-not $off) { return }
     $folder = Join-Path $env:LOCALAPPDATA 'CEGA Company'
     New-Item -ItemType Directory -Path $folder -Force | Out-Null
-    [IO.File]::WriteAllText((Join-Path $folder 'Preferences.json'), '{"upload":false}')
+    [IO.File]::WriteAllText($pref, '{"upload":false}')
     $updated = [IO.File]::ReadAllText($new) -replace '(?m)^Upload = true\s*$', 'Upload = false'
     [IO.File]::WriteAllText($new, $updated)
 }

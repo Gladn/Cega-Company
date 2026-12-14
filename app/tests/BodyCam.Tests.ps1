@@ -1,0 +1,24 @@
+param([string]$ReleaseRoot=(Split-Path -Parent $PSScriptRoot))
+$ErrorActionPreference='Stop'
+$ReleaseRoot=(Resolve-Path -LiteralPath $ReleaseRoot).ProviderPath
+$compiler=Join-Path $env:WINDIR 'Microsoft.NET/Framework/v4.0.30319/csc.exe'
+$fixture=Join-Path ([IO.Path]::GetTempPath()) ('bodycam-tests-'+[guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $fixture | Out-Null
+$exe=Join-Path $fixture 'BodyCam.exe'
+& $compiler /nologo /target:exe ('/out:'+$exe) (Join-Path $ReleaseRoot 'source/CEGABodyCamFeed.cs') (Join-Path $PSScriptRoot 'BodyCam.Harness.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Body cam fixture compilation failed.' }
+& $exe
+if ($LASTEXITCODE -ne 0) { throw 'Body cam fixture failed.' }
+$camera=Get-Content -LiteralPath (Join-Path $ReleaseRoot 'extras/BepInEx/config/Zaggy1024.OpenBodyCams.cfg') -Raw -Encoding UTF8
+foreach ($line in @('DisableCameraWhileTargetIsOnShip = false','Enabled = false','FixMaskedConversionForClients = true','GeneralImprovementsBetterMonitorIndex = 0')) {
+    if ($camera -notmatch ('(?m)^'+[regex]::Escape($line)+'\s*$')) { throw "Body cam preset missing: $line" }
+}
+$configuration=Get-Content -LiteralPath (Join-Path $ReleaseRoot 'CONFIGURATION.md') -Raw -Encoding UTF8
+if ($configuration -notmatch 'ShipUpgrade Enabled = false') { throw 'CONFIGURATION.md does not say the antenna is disabled.' }
+if ($configuration -notmatch 'DisableCameraWhileTargetIsOnShip = false') { throw 'CONFIGURATION.md still turns the body cam off on the ship.' }
+Write-Host 'PASS: body cam feed selection, player head offset, face filter and always-on preset.'
+$crew=Join-Path $fixture 'CrewLook.exe'
+& $compiler /nologo /target:exe ('/out:'+$crew) (Join-Path $ReleaseRoot 'source/CEGACrewLook.cs') (Join-Path $PSScriptRoot 'CrewLook.Harness.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Crew look fixture compilation failed.' }
+& $crew
+if ($LASTEXITCODE -ne 0) { throw 'Crew look fixture failed.' }

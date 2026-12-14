@@ -24,7 +24,11 @@ export function createServer(options) {
       if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '')) {
         return send(res, 200, { name: 'CEGA Company API', health: '/api/v1/health', docs: '/api/docs' })
       }
-      if (req.method === 'GET' && url.pathname === '/api/v1/health') return send(res, 200, { ok: true })
+      if (req.method === 'GET' && (url.pathname === '/api/v1/health' || url.pathname === '/health/live')) return send(res, 200, { ok: true })
+      if (req.method === 'GET' && (url.pathname === '/api/v1/health/ready' || url.pathname === '/health/ready')) {
+        try { store.status(); return send(res, 200, { ok: true, db: true }) }
+        catch { return send(res, 503, { ok: false, db: false }) }
+      }
       if (req.method === 'GET' && url.pathname === '/api/v1/openapi.json') return send(res, 200, openApi)
       if (req.method === 'GET' && (url.pathname === '/api/docs' || url.pathname === '/api/docs/')) return sendText(res, 200, docsPage, 'text/html; charset=utf-8')
       const address = clientAddress(req, options.trustForwarded === true)
@@ -34,13 +38,23 @@ export function createServer(options) {
         if (!authorized(req, writeToken)) return send(res, 401, { error: 'unauthorized' })
         const registered = await readJson(req)
         const installId = id(registered.installId, 'installId')
+        const peerId = id(registered.peerId, 'peerId')
         const uploadToken = randomBytes(32).toString('hex')
-        if (!store.saveInstall(installId, tokenHash(uploadToken), new Date().toISOString())) return send(res, 409, { error: 'install_exists' })
+        const saved = store.saveInstall(installId, tokenHash(uploadToken), peerId, new Date().toISOString())
+        if (saved === 'exists') return send(res, 409, { error: 'install_exists' })
+        if (saved === 'revoked') return send(res, 403, { error: 'revoked' })
         return send(res, 201, { uploadToken })
       }
       if (req.method === 'GET' && url.pathname === '/api/v1/admin/sessions') {
         if (!authorized(req, adminToken)) return send(res, 401, { error: 'unauthorized' })
         return send(res, 200, { sessions: store.listSessions(50) })
+      }
+      const eventsMatch = /^\/api\/v1\/admin\/sessions\/([A-Za-z0-9-]{8,80})\/events$/.exec(url.pathname)
+      if (req.method === 'GET' && eventsMatch) {
+        if (!authorized(req, adminToken)) return send(res, 401, { error: 'unauthorized' })
+        const limit = Math.max(1, Math.min(200, Number(url.searchParams.get('limit')) || 50))
+        const offset = Math.max(0, Number(url.searchParams.get('offset')) || 0)
+        return send(res, 200, { events: store.listEvents(eventsMatch[1], limit, offset) })
       }
       const sessionMatch = /^\/api\/v1\/admin\/sessions\/([A-Za-z0-9-]{8,80})$/.exec(url.pathname)
       if (req.method === 'GET' && sessionMatch) {
@@ -52,28 +66,31 @@ export function createServer(options) {
       if (!canWrite(req, store, writeToken)) return send(res, 401, { error: 'unauthorized' })
       const body = await readJson(req)
       const receivedAt = new Date().toISOString()
-      const clientIp = clientAddress(req, options.trustForwarded === true)
+      const install = store.findInstall(tokenHash(presentedToken(req)))
       if (req.method === 'POST' && url.pathname === '/api/v1/diagnostics/sessions') {
         const row = readSession(body, receivedAt)
-        row.clientIp = clientIp
+        if (row.peerId && install && install.peer_id && row.peerId !== install.peer_id) return send(res, 403, { error: 'peer_mismatch' })
         store.saveSession(row)
+        store.touchInstall(install.install_id, receivedAt)
         return send(res, 201, { sessionId: row.sessionId })
       }
       if (req.method === 'POST' && url.pathname === '/api/v1/diagnostics/batches') {
         const row = readBatch(body, receivedAt)
-        row.clientIp = clientIp
+        if (install && install.peer_id && row.peerId !== install.peer_id) return send(res, 403, { error: 'peer_mismatch' })
         const saved = store.saveBatch(row, readEvents(body))
+        store.touchInstall(install.install_id, receivedAt)
         return send(res, 200, saved)
       }
       if (req.method === 'POST' && url.pathname === '/api/v1/diagnostics/reports') {
         const saved = store.saveReport(readReport(body, receivedAt))
+        store.touchInstall(install.install_id, receivedAt)
         return send(res, 200, saved)
       }
       send(res, 404, { error: 'not_found' })
     } catch (error) {
-      const status = error.status || 400
+      const status = error.status || 500
       if (!error.status || status >= 500) writeState(store, 'process_error', { failed: true, code: error.code || error.name || 'unhandled' })
-      if (!res.headersSent) send(res, status, { error: error.code || 'bad_request' })
+      if (!res.headersSent) send(res, status, { error: error.code || 'internal' })
     }
   })
 }
@@ -114,6 +131,7 @@ function readEvents(body) {
     phase: optionalText(event.phase, 32),
     moon: optionalText(event.moon, 64),
     seed: Number.isInteger(event.seed) ? event.seed : null,
+    repeats: Math.max(1, Math.min(1000000, Number(event.repeats) || 1)),
     fingerprint: fingerprintOf(event)
   }))
 }
@@ -205,12 +223,21 @@ function canWrite(req, store, bootstrap) {
   const token = presentedToken(req)
   if (!token || token === bootstrap) return false
   const row = store.findInstall(tokenHash(token))
-  return !!(row && row.revoked !== 1)
+  if (!row) return false
+  if (row.revoked === 1) {
+    const error = new Error('revoked')
+    error.status = 403
+    error.code = 'revoked'
+    throw error
+  }
+  return true
 }
 
 function fingerprintOf(event) {
-  const message = String(event.message || '').replace(/\d+/g, '#').slice(0, 300)
-  return createHash('sha256').update([event.level || '', event.source || '', message].join('\n')).digest('hex').slice(0, 16)
+  const message = String(event.message || '')
+  const type = (message.split('\n')[0] || '').replace(/\d+/g, '#').slice(0, 120)
+  const stack = message.split('\n').filter((line) => line.trim().startsWith('at ')).slice(0, 4).join('\n').replace(/\d+/g, '#')
+  return createHash('sha256').update([event.level || '', event.source || '', type, stack].join('\n')).digest('hex').slice(0, 16)
 }
 
 function requiredSecret(value, name) {

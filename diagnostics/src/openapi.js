@@ -24,6 +24,9 @@ export const openApi = {
         responses: { '200': { description: 'Имя сервиса и ссылки на health и документацию' } }
       }
     },
+    '/api/v1/health/ready': {
+      get: { summary: 'База готова принимать отчёты', security: [], responses: { '200': { description: 'SQLite отвечает' }, '503': { description: 'База недоступна' } } }
+    },
     '/api/v1/health': {
       get: {
         summary: 'Проверка живости',

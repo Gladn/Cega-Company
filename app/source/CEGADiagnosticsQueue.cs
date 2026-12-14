@@ -12,7 +12,9 @@ namespace CEGACompany
     internal sealed class DiagnosticEvent
     {
         internal string EventId;
+        internal string SessionId;
         internal int Sequence;
+        internal int Repeats;
         internal string Level;
         internal string Source;
         internal string Message;
@@ -130,15 +132,41 @@ namespace CEGACompany
                     dropped++;
                     return;
                 }
-                sequence++;
-                item.Sequence = sequence;
-                if (string.IsNullOrEmpty(item.EventId)) item.EventId = "event-" + Guid.NewGuid().ToString("N");
                 item.Message = DiagnosticsText.Clean(item.Message);
                 item.Source = DiagnosticsText.Clean(item.Source);
+                if (string.IsNullOrEmpty(item.SessionId)) item.SessionId = SessionId;
                 if (string.IsNullOrEmpty(item.Role)) item.Role = Role;
                 if (string.IsNullOrEmpty(item.Phase)) item.Phase = Phase;
                 if (string.IsNullOrEmpty(item.Moon)) item.Moon = Moon;
                 if (!item.Seed.HasValue) item.Seed = Seed;
+                if (item.Repeats < 1) item.Repeats = 1;
+                for (int i = 0; i < pending.Count; i++)
+                {
+                    DiagnosticEvent prior = pending[i];
+                    if (prior.SessionId == item.SessionId && prior.Level == item.Level && prior.Source == item.Source && prior.Message == item.Message)
+                    {
+                        prior.Repeats += item.Repeats;
+                        return;
+                    }
+                }
+                if (pending.Count >= 2000)
+                {
+                    int dropAt = -1;
+                    for (int i = 0; i < pending.Count; i++)
+                    {
+                        if (pending[i].Level == "State" || pending[i].Level == "Info") { dropAt = i; break; }
+                    }
+                    if (dropAt < 0 || (item.Level != "Error" && item.Level != "Fatal"))
+                    {
+                        dropped++;
+                        return;
+                    }
+                    pending.RemoveAt(dropAt);
+                    dropped++;
+                }
+                sequence++;
+                item.Sequence = sequence;
+                if (string.IsNullOrEmpty(item.EventId)) item.EventId = "event-" + Guid.NewGuid().ToString("N");
                 pending.Add(item);
             }
         }
@@ -150,9 +178,15 @@ namespace CEGACompany
             lock (gate)
             {
                 if (pending.Count == 0) return null;
-                int take = pending.Count < 150 ? pending.Count : 150;
+                string session = pending[0].SessionId;
+                int take = 0;
+                for (int i = 0; i < pending.Count && take < 150; i++) if (pending[i].SessionId == session) take++;
                 batch = new DiagnosticEvent[take];
-                pending.CopyTo(0, batch, 0, take);
+                int filled = 0;
+                for (int i = 0; i < pending.Count && filled < take; i++)
+                {
+                    if (pending[i].SessionId == session) batch[filled++] = pending[i];
+                }
                 lost = dropped;
             }
             string batchId = "batch-" + Guid.NewGuid().ToString("N");
@@ -194,8 +228,18 @@ namespace CEGACompany
 
         internal string[] QueuedFiles()
         {
+            return Files("batch-*.json");
+        }
+
+        internal string[] ReportFiles()
+        {
+            return Files("report-*.json");
+        }
+
+        string[] Files(string pattern)
+        {
             if (!Directory.Exists(directory)) return new string[0];
-            string[] files = Directory.GetFiles(directory, "batch-*.json");
+            string[] files = Directory.GetFiles(directory, pattern);
             Array.Sort(files, delegate(string left, string right) { return File.GetLastWriteTimeUtc(left).CompareTo(File.GetLastWriteTimeUtc(right)); });
             return files;
         }
@@ -207,9 +251,10 @@ namespace CEGACompany
 
         string Build(string batchId, DiagnosticEvent[] batch, int lost)
         {
+            string session = batch.Length > 0 && !string.IsNullOrEmpty(batch[0].SessionId) ? batch[0].SessionId : SessionId;
             StringBuilder json = new StringBuilder();
             json.Append("{\"batchId\":").Append(Quote(batchId))
-                .Append(",\"sessionId\":").Append(Quote(SessionId))
+                .Append(",\"sessionId\":").Append(Quote(session))
                 .Append(",\"peerId\":").Append(Quote(PeerId))
                 .Append(",\"role\":").Append(Quote(Role ?? ""))
                 .Append(",\"productVersion\":").Append(Quote(ProductVersion ?? ""))
@@ -221,6 +266,7 @@ namespace CEGACompany
                 DiagnosticEvent item = batch[i];
                 json.Append("{\"eventId\":").Append(Quote(item.EventId))
                     .Append(",\"sequence\":").Append(item.Sequence.ToString(CultureInfo.InvariantCulture))
+                    .Append(",\"repeats\":").Append(item.Repeats.ToString(CultureInfo.InvariantCulture))
                     .Append(",\"level\":").Append(Quote(item.Level ?? ""))
                     .Append(",\"source\":").Append(Quote(item.Source ?? ""))
                     .Append(",\"message\":").Append(Quote(item.Message ?? ""))
@@ -275,16 +321,14 @@ namespace CEGACompany
                 {
                     int status = (int)response.StatusCode;
                     using (StreamReader reader = new StreamReader(response.GetResponseStream())) responseText = reader.ReadToEnd();
-                    return status >= 200 && status < 300 ? 1 : 0;
+                    return status;
                 }
             }
             catch (WebException error)
             {
                 HttpWebResponse response = error.Response as HttpWebResponse;
                 if (response == null) return 0;
-                int status = (int)response.StatusCode;
-                if (status == 400 || status == 413) return -1;
-                return 0;
+                return (int)response.StatusCode;
             }
         }
 

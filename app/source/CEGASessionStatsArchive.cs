@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 
 namespace CEGACompany
@@ -105,6 +106,7 @@ namespace CEGACompany
                 string savedAt = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
                 System.IO.Directory.CreateDirectory(directory);
                 WriteAtomic(path, DayJson(dayId, hash, savedAt, copy));
+                WriteDiagnosticsCopy(dayId, hash, copy);
                 SessionDay day = new SessionDay { DayId = dayId, ContentHash = hash, Report = copy, FileName = fileName };
                 Remember(day);
                 WriteAtomic(Path.Combine(directory, "run.json"), RunJson());
@@ -234,6 +236,33 @@ namespace CEGACompany
                 + ",\"updatedAtUtc\":" + Quote(DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture))
                 + ",\"closedAtUtc\":" + closed
                 + ",\"days\":" + daysJson + "}";
+        }
+
+        void WriteDiagnosticsCopy(string dayId, string hash, string report)
+        {
+            try
+            {
+                string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                if (string.IsNullOrEmpty(local)) return;
+                string folder = Path.Combine(local, "CEGA Company", "Diagnostics");
+                System.IO.Directory.CreateDirectory(folder);
+                string reportId = "report-" + dayId;
+                if (reportId.Length > 80) reportId = "report-" + hash.Substring(0, 32);
+                string session = runId.Length <= 80 ? runId : runId.Substring(0, 80);
+                string body = "{\"reportId\":" + Quote(reportId)
+                    + ",\"sessionId\":" + Quote(session)
+                    + ",\"runId\":" + Quote(session)
+                    + ",\"dayId\":" + Quote(dayId)
+                    + ",\"report\":" + StripPersonal(report) + "}";
+                WriteAtomic(Path.Combine(folder, "report-" + reportId + ".json"), body);
+            }
+            catch (Exception) { }
+        }
+
+        static string StripPersonal(string json)
+        {
+            if (string.IsNullOrEmpty(json)) return "{}";
+            return Regex.Replace(json, "(?i)(\"[^\"]*(?:name|steam|ip|user)[^\"]*\")\\s*:\\s*\"(?:\\\\.|[^\"\\\\])*\"", "$1:\"\"");
         }
 
         static string DayIdFor(string report)

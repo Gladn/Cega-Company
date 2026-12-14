@@ -1,7 +1,6 @@
 using System;
 using System.IO;
-using System.Net;
-using System.Net.Sockets;
+using System.Reflection;
 using System.Text;
 using System.Threading;
 using BepInEx;
@@ -12,7 +11,7 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.diagnostics", "CEGA Diagnostics", "1.2.0")]
+    [BepInPlugin("cega.company.diagnostics", "CEGA Diagnostics", "1.3.0")]
     public sealed class DiagnosticsPlugin : BaseUnityPlugin
     {
         DiagnosticsListener listener;
@@ -21,10 +20,17 @@ namespace CEGACompany
         AutoResetEvent wake;
         volatile bool running;
         float nextSample;
+        float nextContext;
         int waitMs = 30000;
         string endpoint;
         string bootstrap;
         string uploadToken;
+        bool stopped;
+        int frameCount;
+        int frameIndex;
+        readonly float[] frameTimes = new float[300];
+        static PropertyInfo lobbyProperty;
+        static bool lobbyLooked;
 
         private void Awake()
         {
@@ -34,13 +40,8 @@ namespace CEGACompany
             ConfigEntry<string> tokenEntry = Config.Bind("Diagnostics", "UploadToken", "", "Registration key. The computer token is stored locally.");
             string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             if (string.IsNullOrEmpty(local)) return;
-            if (!upload.Value || PreferenceDisables(local, upload))
-            {
-                WritePreference(local, false);
-                return;
-            }
-            if (string.Equals(mode.Value, "Off", StringComparison.OrdinalIgnoreCase)) return;
-            WritePreference(local, true);
+            bool allowed = PreferenceAllows(local, upload, mode);
+            if (!allowed) return;
             endpoint = endpointEntry.Value;
             bootstrap = tokenEntry.Value;
             outbox = new DiagnosticsOutbox(
@@ -48,7 +49,7 @@ namespace CEGACompany
                 "menu-startup",
                 LoadPeer(Path.Combine(local, "CEGA Company", "Diagnostics")));
             outbox.Role = "unknown";
-            outbox.ProductVersion = "1.39";
+            outbox.ProductVersion = "1.41";
             listener = new DiagnosticsListener(outbox, mode.Value);
             BepInEx.Logging.Logger.Listeners.Add(listener);
             wake = new AutoResetEvent(false);
@@ -59,19 +60,24 @@ namespace CEGACompany
             worker.Start();
         }
 
-        bool PreferenceDisables(string local, ConfigEntry<bool> upload)
+        bool PreferenceAllows(string local, ConfigEntry<bool> upload, ConfigEntry<string> mode)
         {
             string pref = Path.Combine(local, "CEGA Company", "Preferences.json");
-            if (!File.Exists(pref)) return false;
+            bool uploadOff = !upload.Value || string.Equals(mode.Value, "Off", StringComparison.OrdinalIgnoreCase);
+            if (!File.Exists(pref))
+            {
+                WritePreference(local, !uploadOff);
+                if (uploadOff) return false;
+                return true;
+            }
             string text = File.ReadAllText(pref);
-            if (text.IndexOf("\"upload\":false", StringComparison.Ordinal) < 0) return false;
-            if (!upload.Value) return true;
-            DateTime prefTime = File.GetLastWriteTimeUtc(pref);
-            DateTime cfgTime = File.Exists(Config.ConfigFilePath) ? File.GetLastWriteTimeUtc(Config.ConfigFilePath) : DateTime.MinValue;
-            if (cfgTime > prefTime) return false;
-            try { upload.Value = false; Config.Save(); }
-            catch (Exception) { }
-            return true;
+            bool allowed = text.IndexOf("\"upload\":false", StringComparison.Ordinal) < 0;
+            if (!allowed)
+            {
+                try { upload.Value = false; mode.Value = "Off"; Config.Save(); }
+                catch (Exception) { }
+            }
+            return allowed;
         }
 
         static void WritePreference(string local, bool enabled)
@@ -81,6 +87,7 @@ namespace CEGACompany
                 string folder = Path.Combine(local, "CEGA Company");
                 Directory.CreateDirectory(folder);
                 string path = Path.Combine(folder, "Preferences.json");
+                if (File.Exists(path)) return;
                 string body = enabled ? "{\"upload\":true}" : "{\"upload\":false}";
                 File.WriteAllText(path, body, new UTF8Encoding(false));
             }
@@ -111,10 +118,15 @@ namespace CEGACompany
         private void Update()
         {
             if (!running) return;
+            frameCount++;
+            frameTimes[frameIndex] = Time.unscaledDeltaTime;
+            frameIndex = (frameIndex + 1) % frameTimes.Length;
+            if (Time.unscaledTime < nextContext) return;
+            nextContext = Time.unscaledTime + 1f;
             try { RememberContext(); }
             catch (Exception) { }
             if (Time.unscaledTime < nextSample) return;
-            nextSample = Time.unscaledTime + 20f;
+            nextSample = Time.unscaledTime + 30f;
             try { Sample(); }
             catch (Exception) { }
         }
@@ -144,7 +156,7 @@ namespace CEGACompany
             {
                 Level = "State",
                 Source = "World",
-                Message = Describe(round),
+                Message = Describe(round, PerformanceText()),
                 Utc = DateTime.UtcNow.ToString("o"),
                 Phase = outbox.Phase,
                 Moon = outbox.Moon,
@@ -167,35 +179,59 @@ namespace CEGACompany
         {
             try
             {
-                string token = EnsureToken();
                 while (outbox.Pending > 0)
                 {
                     if (outbox.Flush() == null) break;
                 }
-                if (string.IsNullOrEmpty(token) || !DiagnosticsText.CanUpload(endpoint)) return false;
-                string[] files = outbox.QueuedFiles();
-                bool sent = false;
-                for (int i = 0; i < files.Length; i++)
-                {
-                    string body = File.ReadAllText(files[i]);
-                    string ignored;
-                    int result = DiagnosticsOutbox.Upload(endpoint, token, "/api/v1/diagnostics/batches", body, out ignored);
-                    if (result == 1)
-                    {
-                        File.Delete(files[i]);
-                        sent = true;
-                        continue;
-                    }
-                    if (result < 0) File.Delete(files[i]);
-                    else return false;
-                }
-                return sent || files.Length == 0;
+                if (stopped || !DiagnosticsText.CanUpload(endpoint)) return false;
+                string token = EnsureToken();
+                if (string.IsNullOrEmpty(token)) return false;
+                if (!SendFiles(outbox.QueuedFiles(), token, "/api/v1/diagnostics/batches")) return false;
+                return SendFiles(outbox.ReportFiles(), token, "/api/v1/diagnostics/reports");
             }
             catch (Exception) { return false; }
         }
 
+        bool SendFiles(string[] files, string token, string pathSuffix)
+        {
+            for (int i = 0; i < files.Length; i++)
+            {
+                string body = File.ReadAllText(files[i]);
+                string ignored;
+                int status = DiagnosticsOutbox.Upload(endpoint, token, pathSuffix, body, out ignored);
+                if (status >= 200 && status < 300)
+                {
+                    File.Delete(files[i]);
+                    continue;
+                }
+                if (status == 401)
+                {
+                    uploadToken = null;
+                    string tokenPath = Path.Combine(outbox.Folder, "install-token");
+                    if (File.Exists(tokenPath)) File.Delete(tokenPath);
+                    return false;
+                }
+                if (status == 403)
+                {
+                    stopped = true;
+                    File.WriteAllText(Path.Combine(outbox.Folder, "install-revoked"), "revoked", new UTF8Encoding(false));
+                    return false;
+                }
+                if (status == 400 || status == 413)
+                {
+                    string rejected = files[i] + ".rejected";
+                    if (File.Exists(rejected)) File.Delete(rejected);
+                    File.Move(files[i], rejected);
+                    continue;
+                }
+                return false;
+            }
+            return true;
+        }
+
         string EnsureToken()
         {
+            if (stopped || File.Exists(Path.Combine(outbox.Folder, "install-revoked"))) { stopped = true; return null; }
             if (!string.IsNullOrEmpty(uploadToken)) return uploadToken;
             string path = Path.Combine(outbox.Folder, "install-token");
             if (File.Exists(path))
@@ -205,8 +241,10 @@ namespace CEGACompany
             }
             string installId = "install-" + Guid.NewGuid().ToString("N");
             string response;
-            int result = DiagnosticsOutbox.Upload(endpoint, bootstrap, "/api/v1/diagnostics/installs", "{\"installId\":\"" + installId + "\"}", out response);
-            if (result != 1) return null;
+            string body = "{\"installId\":\"" + installId + "\",\"peerId\":\"" + outbox.PeerId + "\"}";
+            int status = DiagnosticsOutbox.Upload(endpoint, bootstrap, "/api/v1/diagnostics/installs", body, out response);
+            if (status == 403) { stopped = true; return null; }
+            if (status < 200 || status >= 300) return null;
             string marker = "\"uploadToken\":\"";
             int at = response == null ? -1 : response.IndexOf(marker, StringComparison.Ordinal);
             if (at < 0) return null;
@@ -225,15 +263,21 @@ namespace CEGACompany
             {
                 GameNetworkManager game = GameNetworkManager.Instance;
                 if (game == null) return "";
-                System.Reflection.PropertyInfo property = game.GetType().GetProperty("currentLobby");
-                if (property == null) return "";
-                object value = property.GetValue(game, null);
+                if (!lobbyLooked)
+                {
+                    lobbyLooked = true;
+                    lobbyProperty = game.GetType().GetProperty("currentLobby");
+                }
+                if (lobbyProperty == null) return "";
+                object value = lobbyProperty.GetValue(game, null);
                 if (value == null) return "";
-                string text = value.ToString();
+                FieldInfo valueField = value.GetType().GetField("Value");
+                string text = valueField == null ? value.ToString() : Convert.ToString(valueField.GetValue(value));
+                if (string.IsNullOrEmpty(text)) return "";
                 StringBuilder digits = new StringBuilder();
                 for (int i = 0; i < text.Length; i++) if (text[i] >= '0' && text[i] <= '9') digits.Append(text[i]);
                 string id = digits.ToString();
-                if (id.Length < 4 || id == "0") return "";
+                if (id.Length < 4 || id.Trim('0').Length == 0) return "";
                 return id;
             }
             catch (Exception) { return ""; }
@@ -243,12 +287,11 @@ namespace CEGACompany
         {
             running = false;
             if (wake != null) wake.Set();
-            if (outbox != null) outbox.Flush();
             if (listener != null) BepInEx.Logging.Logger.Listeners.Remove(listener);
-            if (worker != null && worker.IsAlive) worker.Join(4000);
+            if (worker != null && worker.IsAlive) worker.Join(8000);
         }
 
-        static string Describe(StartOfRound round)
+        static string Describe(StartOfRound round, string performance)
         {
             if (round == null) return "phase=menu";
             StringBuilder text = new StringBuilder();
@@ -264,57 +307,38 @@ namespace CEGACompany
             }
             if (round.currentLevel != null) text.Append(" weather=").Append(round.currentLevel.currentWeather);
             text.Append(" living=").Append(round.livingPlayers);
-            text.Append(" crew=").Append(Crew(round));
+            text.Append(" players=").Append(CountPlayers(round));
+            text.Append(' ').Append(performance);
             return text.ToString();
         }
 
-        static string Crew(StartOfRound round)
+        static int CountPlayers(StartOfRound round)
         {
-            if (round.allPlayerScripts == null) return "";
-            StringBuilder crew = new StringBuilder();
-            string selfAddress = LocalAddress();
+            if (round.allPlayerScripts == null) return 0;
             int count = 0;
-            for (int i = 0; i < round.allPlayerScripts.Length && count < 32; i++)
+            for (int i = 0; i < round.allPlayerScripts.Length; i++)
             {
                 PlayerControllerB player = round.allPlayerScripts[i];
-                if (player == null || (!player.isPlayerControlled && player.playerSteamId == 0)) continue;
-                if (crew.Length > 0) crew.Append(';');
-                crew.Append(ShortName(player.playerUsername));
-                crew.Append('#').Append(player.playerSteamId);
-                if (player.isPlayerDead) crew.Append(":dead");
-                if (GameNetworkManager.Instance != null && player == GameNetworkManager.Instance.localPlayerController && selfAddress.Length > 0)
-                    crew.Append('@').Append(selfAddress);
-                count++;
+                if (player != null && (player.isPlayerControlled || player.isPlayerDead)) count++;
             }
-            return crew.ToString();
+            return count;
         }
 
-        static string ShortName(string value)
+        string PerformanceText()
         {
-            if (string.IsNullOrEmpty(value)) return "player";
-            StringBuilder name = new StringBuilder();
-            for (int i = 0; i < value.Length && name.Length < 24; i++)
-            {
-                char c = value[i];
-                if (c == ';' || c == '#' || c == '@' || c == ' ') name.Append('_');
-                else name.Append(c);
-            }
-            return name.ToString();
-        }
-
-        static string LocalAddress()
-        {
-            try
-            {
-                IPAddress[] addresses = Dns.GetHostAddresses(Dns.GetHostName());
-                for (int i = 0; i < addresses.Length; i++)
-                {
-                    if (addresses[i].AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(addresses[i]))
-                        return addresses[i].ToString();
-                }
-            }
+            int samples = frameCount < frameTimes.Length ? frameCount : frameTimes.Length;
+            float sum = 0;
+            float[] copy = new float[samples];
+            for (int i = 0; i < samples; i++) { copy[i] = frameTimes[i]; sum += copy[i]; }
+            Array.Sort(copy);
+            float average = samples == 0 ? 0 : sum / samples;
+            float p95 = samples == 0 ? 0 : copy[(samples * 95) / 100];
+            int fps = average <= 0.0001f ? 0 : (int)(1f / average);
+            long ram = 0;
+            try { ram = System.Diagnostics.Process.GetCurrentProcess().WorkingSet64; }
             catch (Exception) { }
-            return "";
+            frameCount = 0;
+            return "fps=" + fps.ToString() + " p95ms=" + ((int)(p95 * 1000f)).ToString() + " ram=" + (ram / (1024 * 1024)).ToString();
         }
 
         static string Role()

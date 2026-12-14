@@ -27,8 +27,8 @@ async function call(base, method, pathname, token, body, headers = {}) {
   return { status: response.status, json: text ? JSON.parse(text) : null }
 }
 
-async function register(base, id = 'install-000000000001') {
-  const created = await call(base, 'POST', '/api/v1/diagnostics/installs', writeToken, JSON.stringify({ installId: id }))
+async function register(base, id = 'install-000000000001', peerId = 'peer-00001') {
+  const created = await call(base, 'POST', '/api/v1/diagnostics/installs', writeToken, JSON.stringify({ installId: id, peerId }))
   assert.equal(created.status, 201)
   assert.match(created.json.uploadToken, /^[0-9a-f]{64}$/)
   return created.json.uploadToken
@@ -69,7 +69,7 @@ test('rejects anonymous writes and duplicate batches', async () => {
     const second = await call(base, 'POST', '/api/v1/diagnostics/batches', uploadToken, batch())
     assert.equal(second.json.duplicate, true)
     const created = await call(base, 'POST', '/api/v1/diagnostics/sessions', uploadToken, JSON.stringify({
-      sessionId: 'session-002', peerId: 'peer-00002', role: 'host', productVersion: '1.35', lockHash: 'abc'
+      sessionId: 'session-002', peerId: 'peer-00001', role: 'host', productVersion: '1.35', lockHash: 'abc'
     }))
     assert.equal(created.status, 201)
     const report = await call(base, 'POST', '/api/v1/diagnostics/reports', uploadToken, JSON.stringify({
@@ -121,13 +121,15 @@ test('stores the sender address and forgets old rounds', async () => {
     const uploadToken = await register(base)
     const sent = await call(base, 'POST', '/api/v1/diagnostics/batches', uploadToken, batch('batch-0099'), { 'cf-connecting-ip': '203.0.113.10' })
     assert.equal(sent.status, 200)
+    const mateToken = await register(base, 'install-000000000002', 'peer-00002')
     const mate = JSON.stringify({
       batchId: 'batch-0100', sessionId: 'session-001', peerId: 'peer-00002', role: 'client', productVersion: '1.39', dropped: 0,
       events: [{ eventId: 'event-0002', sequence: 1, level: 'Error', source: 'Game', message: 'C:\\Users\\Alex\\log failed', utc: '2026-12-14T00:00:01Z' }]
     })
-    assert.equal((await call(base, 'POST', '/api/v1/diagnostics/batches', uploadToken, mate)).status, 200)
+    assert.equal((await call(base, 'POST', '/api/v1/diagnostics/batches', mateToken, mate)).status, 200)
+    assert.equal((await call(base, 'POST', '/api/v1/diagnostics/batches', uploadToken, mate)).status, 403)
     const view = await call(base, 'GET', '/api/v1/admin/sessions/session-001', adminToken)
-    assert.equal(view.json.session.client_ip, '203.0.113.10')
+    assert.equal(view.json.session.client_ip, null)
     assert.equal(view.json.participants.length, 2)
     assert.equal(view.json.session.product_version, '1.39')
     assert.ok(view.json.groups[0].repeats >= 2)
