@@ -12,7 +12,7 @@ using UnityEngine.TextCore.LowLevel;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.russianfont", "CEGA Russian Font", "1.0.7")]
+    [BepInPlugin("cega.company.russianfont", "CEGA Russian Font", "1.0.8")]
     [BepInDependency("gravydevsupreme.xunity.autotranslator", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("com.y4ngz.company", BepInDependency.DependencyFlags.SoftDependency)]
     public sealed class RussianFont : BaseUnityPlugin
@@ -28,6 +28,7 @@ namespace CEGACompany
         private Harmony contracts;
         private Harmony scanGuard;
         private Harmony atlasDiagnostics;
+        private Harmony interfaceText;
 
         private void Awake()
         {
@@ -40,6 +41,8 @@ namespace CEGACompany
             }
             scanGuard = new Harmony("cega.company.scantextguard");
             ScanTextGuard.Install(scanGuard, Logger);
+            interfaceText = new Harmony("cega.company.interfacetext");
+            InterfaceText.Install(interfaceText, Logger);
             if (!BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey("com.y4ngz.company")) return;
             contracts = new Harmony("cega.company.contracttext");
             ContractText.Install(contracts, Logger);

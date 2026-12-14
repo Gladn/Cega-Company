@@ -442,9 +442,9 @@
     },
     {
       "name": "CEGA Russian Font",
-      "version": "1.0.7",
+      "version": "1.0.8",
       "file": "extras/BepInEx/plugins/CEGARussianFont/CEGARussianFont.dll",
-      "description": "Добавляет резервный атлас кириллицы и перевод динамических строк Contracted. Диагностика сырых предупреждений TextMeshPro указывает сцену, объект интерфейса, шрифт и неизвестный символ, сокращая повторы."
+      "description": "Добавляет резервный атлас кириллицы и переводит чат, подсказки и страницы терминала построчно, включая цветные строки. Диагностика сырых предупреждений TextMeshPro указывает сцену, объект интерфейса, шрифт и неизвестный символ, сокращая повторы."
     },
     {
       "name": "CEGA Runtime Fixes",
@@ -456,9 +456,9 @@
   "localContent": [
     {
       "name": "CEGA Russian Text",
-      "version": "1.0.4",
+      "version": "1.0.5",
       "file": "extras/BepInEx/config/Translation/ru/Text/CegaCompany.txt",
-      "description": "Собственный словарь: 663 исходные пары, 1675 точных записей с вариантами регистра и 34 правил. Включает меню паузы, подсказку двери, монитор квоты, сводку Experimentation, опыт и цели Contracted."
+      "description": "Собственный словарь: 812 исходных пар, 1967 точных записей с вариантами регистра и 60 правил. Включает чат, подсказки, терминал, команду INFO, меню созвездий и цели Contracted."
     },
     {
       "name": "CEGA Russian Ship Inventory",
