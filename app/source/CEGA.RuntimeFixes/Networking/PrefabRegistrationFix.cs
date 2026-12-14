@@ -90,11 +90,10 @@ namespace CEGACompany
             {
                 poisonedHashes.Add(hash);
                 conflictEntries++;
-                uint existingStable = existing.Prefab == null ? 0 : FreeHash(__instance, existing, StableHash(existing.Prefab));
-                uint incomingStable = FreeHash(__instance, __0, StableHash(__0.Prefab));
-                bool existingOk = existingStable != 0 && (existingStable == hash || MovePrefab(__instance, existing, hash, existingStable));
-                bool incomingOk = incomingStable != 0 && (incomingStable == hash || AssignHash(__0, incomingStable));
-                retargeted = existingOk && incomingOk;
+                uint existingStable;
+                uint incomingStable;
+                retargeted = TryPlanPair(__instance, existing, __0, out existingStable, out incomingStable)
+                    && ApplyPair(__instance, existing, __0, hash, existingStable, incomingStable);
                 if (!retargeted && log != null)
                     log.LogWarning("Could not retarget colliding hash " + hash + " for " + existingName + " / " + incomingName + "; left unchanged.");
             }
@@ -223,12 +222,79 @@ namespace CEGACompany
             catch (InvalidOperationException) { return 0; }
         }
 
+        static bool TryPlanPair(NetworkPrefabs list, NetworkPrefab existing, NetworkPrefab incoming, out uint existingHash, out uint incomingHash)
+        {
+            existingHash = 0;
+            incomingHash = 0;
+            if (list == null || existing == null || incoming == null || existing.Prefab == null || incoming.Prefab == null)
+                return false;
+            var blocked = new HashSet<uint>();
+            foreach (KeyValuePair<uint, NetworkPrefab> pair in list.NetworkPrefabOverrideLinks)
+            {
+                if (pair.Value == null || ReferenceEquals(pair.Value, existing) || ReferenceEquals(pair.Value, incoming)) continue;
+                blocked.Add(pair.Key);
+            }
+            bool existingFirst = string.CompareOrdinal(PlanKey(existing), PlanKey(incoming)) <= 0;
+            NetworkPrefab first = existingFirst ? existing : incoming;
+            NetworkPrefab second = existingFirst ? incoming : existing;
+            uint firstHash = Reserve(blocked, StableHash(first.Prefab));
+            if (firstHash == 0) return false;
+            blocked.Add(firstHash);
+            uint secondHash = Reserve(blocked, StableHash(second.Prefab));
+            if (secondHash == 0 || secondHash == firstHash) return false;
+            existingHash = existingFirst ? firstHash : secondHash;
+            incomingHash = existingFirst ? secondHash : firstHash;
+            return true;
+        }
+
+        static uint Reserve(HashSet<uint> blocked, uint hash)
+        {
+            for (int salt = 0; salt < 8; salt++)
+            {
+                uint candidate = salt == 0 ? hash : (hash ^ (uint)(salt * 16777619));
+                if (candidate == 0 || blocked.Contains(candidate)) continue;
+                return candidate;
+            }
+            return 0;
+        }
+
+        static string PlanKey(NetworkPrefab entry)
+        {
+            string name = entry.Prefab == null ? "" : entry.Prefab.name;
+            return name + "|" + Identity(entry.Prefab);
+        }
+
+        static bool ApplyPair(NetworkPrefabs list, NetworkPrefab existing, NetworkPrefab incoming, uint shared, uint existingHash, uint incomingHash)
+        {
+            uint previousExisting = ReadHash(existing);
+            if (!MovePrefab(list, existing, shared, existingHash)) return false;
+            if (!AssignHash(incoming, incomingHash))
+            {
+                RestorePrefab(list, existing, existingHash, previousExisting);
+                return false;
+            }
+            return ReadHash(existing) == existingHash && ReadHash(incoming) == incomingHash;
+        }
+
+        static void RestorePrefab(NetworkPrefabs list, NetworkPrefab entry, uint movedTo, uint original)
+        {
+            AssignHash(entry, original);
+            if (movedTo == original) return;
+            NetworkPrefab current;
+            if (list.NetworkPrefabOverrideLinks.TryGetValue(movedTo, out current) && ReferenceEquals(current, entry))
+                list.NetworkPrefabOverrideLinks.Remove(movedTo);
+            list.NetworkPrefabOverrideLinks[original] = entry;
+        }
+
         static bool MovePrefab(NetworkPrefabs list, NetworkPrefab entry, uint from, uint to)
         {
             if (!AssignHash(entry, to)) return false;
-            NetworkPrefab current;
-            if (list.NetworkPrefabOverrideLinks.TryGetValue(from, out current) && ReferenceEquals(current, entry))
-                list.NetworkPrefabOverrideLinks.Remove(from);
+            if (from != to)
+            {
+                NetworkPrefab current;
+                if (list.NetworkPrefabOverrideLinks.TryGetValue(from, out current) && ReferenceEquals(current, entry))
+                    list.NetworkPrefabOverrideLinks.Remove(from);
+            }
             if (!list.NetworkPrefabOverrideLinks.ContainsKey(to)) list.NetworkPrefabOverrideLinks[to] = entry;
             return ReadHash(entry) == to;
         }

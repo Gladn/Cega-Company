@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.diagnostics", "CEGA Diagnostics", "1.4.0")]
+    [BepInPlugin("cega.company.diagnostics", "CEGA Diagnostics", "1.4.1")]
     public sealed class DiagnosticsPlugin : BaseUnityPlugin
     {
         DiagnosticsListener listener;
@@ -64,29 +64,33 @@ namespace CEGACompany
         bool PreferenceAllows(string local, ConfigEntry<bool> upload, ConfigEntry<string> mode)
         {
             string pref = Path.Combine(local, "CEGA Company", "Preferences.json");
-            bool uploadOff = !upload.Value || string.Equals(mode.Value, "Off", StringComparison.OrdinalIgnoreCase);
-            if (uploadOff)
+            bool exists = File.Exists(pref);
+            string text = null;
+            if (exists)
             {
+                try { text = File.ReadAllText(pref); }
+                catch (Exception) { return false; }
+            }
+            DiagnosticPreference.Decision decision = DiagnosticPreference.Evaluate(upload.Value, mode.Value, exists, text);
+            if (decision == DiagnosticPreference.Decision.WriteDisabled)
                 WritePreference(local, false, true);
+            if (decision == DiagnosticPreference.Decision.MirrorOff)
+            {
+                try { upload.Value = false; mode.Value = "Off"; Config.Save(); }
+                catch (Exception) { }
                 return false;
             }
-            if (!File.Exists(pref))
+            if (decision == DiagnosticPreference.Decision.WriteEnabled)
             {
                 WritePreference(local, true, false);
                 return true;
             }
-            string text = File.ReadAllText(pref);
-            bool allowed = text.IndexOf("\"upload\":false", StringComparison.Ordinal) < 0;
-            if (!allowed)
-            {
-                try { upload.Value = false; mode.Value = "Off"; Config.Save(); }
-                catch (Exception) { }
-            }
-            return allowed;
+            return decision == DiagnosticPreference.Decision.Allow;
         }
 
         static void WritePreference(string local, bool enabled, bool replace)
         {
+            string temp = null;
             try
             {
                 string folder = Path.Combine(local, "CEGA Company");
@@ -94,9 +98,20 @@ namespace CEGACompany
                 string path = Path.Combine(folder, "Preferences.json");
                 if (File.Exists(path) && !replace) return;
                 string body = enabled ? "{\"upload\":true}" : "{\"upload\":false}";
-                File.WriteAllText(path, body, new UTF8Encoding(false));
+                temp = path + ".tmp";
+                File.WriteAllText(temp, body, new UTF8Encoding(false));
+                if (File.Exists(path)) File.Replace(temp, path, null);
+                else File.Move(temp, path);
+                temp = null;
             }
-            catch (Exception) { }
+            catch (Exception)
+            {
+                if (temp != null)
+                {
+                    try { if (File.Exists(temp)) File.Delete(temp); }
+                    catch (Exception) { }
+                }
+            }
         }
 
         static string LoadPeer(string folder)
