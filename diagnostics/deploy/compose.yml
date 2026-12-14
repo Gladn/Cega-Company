@@ -1,0 +1,27 @@
+name: cega-diagnostics
+
+services:
+  diagnostics:
+    image: ${CEGA_DIAGNOSTICS_IMAGE:-cega-diagnostics:local}
+    restart: unless-stopped
+    environment:
+      PORT: 8787
+      DIAGNOSTICS_DB: /data/diagnostics.sqlite
+      DIAGNOSTICS_WRITE_TOKEN_FILE: /run/secrets/write-token
+      DIAGNOSTICS_ADMIN_TOKEN_FILE: /run/secrets/admin-token
+      DIAGNOSTICS_RETENTION_DAYS: 14
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - diagnostics-data:/data
+      - ./private:/run/secrets:ro
+    mem_limit: 256m
+    cpus: 0.3
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "2"
+
+volumes:
+  diagnostics-data:

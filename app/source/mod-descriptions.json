@@ -381,6 +381,12 @@
       "description": "Сохраняет отчёт LCStatsTracker один раз на игровой день хоста. Повторная публикация того же дня не создаёт второй файл. Итог забега лежит в run.json схемы 1. Запись идёт во временный файл и затем заменяет JSON в локальной папке пользователя."
     },
     {
+      "name": "CEGA Diagnostics",
+      "version": "1.0.0",
+      "file": "extras/BepInEx/plugins/CEGADiagnostics/CEGADiagnostics.dll",
+      "description": "Сохраняет технические ошибки локально. Отправка включается только если задан адрес; в публичной поставке адрес и токен пустые. Согласие в игре не спрашивается, сбор выключается параметром Upload = false."
+    },
+    {
       "name": "CEGA COMPANY — логотип",
       "version": "1.0.1",
       "file": "extras/BepInEx/plugins/CEGACompany/CEGACompany.dll",

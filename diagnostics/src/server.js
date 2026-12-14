@@ -1,0 +1,212 @@
+import http from 'node:http'
+import { timingSafeEqual, randomBytes } from 'node:crypto'
+import { gunzipSync } from 'node:zlib'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { openStore } from './store.js'
+
+const MAX_BODY = 262144
+const MAX_INFLATED = 1048576
+const MAX_EVENTS = 200
+const MAX_MESSAGE = 2000
+const ID = /^[A-Za-z0-9-]{8,80}$/
+
+export function createServer(options) {
+  const writeToken = requiredSecret(options.writeToken, 'write')
+  const adminToken = requiredSecret(options.adminToken, 'admin')
+  const store = options.store
+  const hits = new Map()
+  return http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url, 'http://diagnostics.local')
+      if (req.method === 'GET' && url.pathname === '/api/v1/health') return send(res, 200, { ok: true })
+      if (!allow(hits, req.socket.remoteAddress || 'unknown')) return send(res, 429, { error: 'rate_limited' })
+      if (req.method === 'GET' && url.pathname === '/api/v1/admin/sessions') {
+        if (!authorized(req, adminToken)) return send(res, 401, { error: 'unauthorized' })
+        return send(res, 200, { sessions: store.listSessions(50) })
+      }
+      const sessionMatch = /^\/api\/v1\/admin\/sessions\/([A-Za-z0-9-]{8,80})$/.exec(url.pathname)
+      if (req.method === 'GET' && sessionMatch) {
+        if (!authorized(req, adminToken)) return send(res, 401, { error: 'unauthorized' })
+        const found = store.getSession(sessionMatch[1])
+        if (!found) return send(res, 404, { error: 'not_found' })
+        return send(res, 200, found)
+      }
+      if (!authorized(req, writeToken)) return send(res, 401, { error: 'unauthorized' })
+      const body = await readJson(req)
+      const receivedAt = new Date().toISOString()
+      if (req.method === 'POST' && url.pathname === '/api/v1/diagnostics/sessions') {
+        const row = readSession(body, receivedAt)
+        store.saveSession(row)
+        return send(res, 201, { sessionId: row.sessionId })
+      }
+      if (req.method === 'POST' && url.pathname === '/api/v1/diagnostics/batches') {
+        const saved = store.saveBatch(readBatch(body, receivedAt), readEvents(body))
+        return send(res, 200, saved)
+      }
+      if (req.method === 'POST' && url.pathname === '/api/v1/diagnostics/reports') {
+        const saved = store.saveReport(readReport(body, receivedAt))
+        return send(res, 200, saved)
+      }
+      send(res, 404, { error: 'not_found' })
+    } catch (error) {
+      const status = error.status || 400
+      if (!res.headersSent) send(res, status, { error: error.code || 'bad_request' })
+    }
+  })
+}
+
+function readSession(body, receivedAt) {
+  return {
+    sessionId: id(body.sessionId, 'sessionId'),
+    peerId: optionalId(body.peerId),
+    role: optionalText(body.role, 16),
+    productVersion: optionalText(body.productVersion, 32),
+    lockHash: optionalText(body.lockHash, 64),
+    receivedAt
+  }
+}
+
+function readBatch(body, receivedAt) {
+  return {
+    batchId: id(body.batchId, 'batchId'),
+    sessionId: id(body.sessionId, 'sessionId'),
+    peerId: id(body.peerId, 'peerId'),
+    dropped: Math.max(0, Math.min(1000000, Number(body.dropped) || 0)),
+    receivedAt
+  }
+}
+
+function readEvents(body) {
+  if (!Array.isArray(body.events) || body.events.length > MAX_EVENTS) fail(400, 'invalid_events')
+  return body.events.map((event) => ({
+    eventId: id(event.eventId, 'eventId'),
+    sequence: Number.isInteger(event.sequence) ? event.sequence : null,
+    level: optionalText(event.level, 16),
+    source: optionalText(clean(event.source), 80),
+    message: optionalText(clean(event.message), MAX_MESSAGE),
+    utc: optionalText(event.utc, 40),
+    role: optionalText(event.role, 16),
+    phase: optionalText(event.phase, 32),
+    moon: optionalText(event.moon, 64),
+    seed: Number.isInteger(event.seed) ? event.seed : null
+  }))
+}
+
+function readReport(body, receivedAt) {
+  const encoded = JSON.stringify(body.report ?? null)
+  if (encoded.length > 200000) fail(413, 'report_too_large')
+  return {
+    reportId: id(body.reportId, 'reportId'),
+    sessionId: optionalId(body.sessionId),
+    runId: id(body.runId, 'runId'),
+    dayId: id(body.dayId, 'dayId'),
+    receivedAt,
+    body: encoded
+  }
+}
+
+export function clean(value) {
+  return String(value ?? '')
+    .replace(/[A-Za-z]:\\Users\\[^\\]+/gi, 'C:\\Users\\player')
+    .replace(/\/home\/[^/\s]+/g, '/home/player')
+    .replace(/Bearer\s+[A-Za-z0-9._~+/-]+/gi, 'Bearer [redacted]')
+    .replace(/BEGIN [A-Z ]*PRIVATE KEY/g, '[redacted key]')
+}
+
+function id(value, name) {
+  if (typeof value !== 'string' || !ID.test(value)) fail(400, 'invalid_' + name)
+  return value
+}
+
+function optionalId(value) {
+  if (value == null || value === '') return null
+  return id(value, 'id')
+}
+
+function optionalText(value, max) {
+  if (value == null) return null
+  return String(value).slice(0, max)
+}
+
+function authorized(req, expected) {
+  const header = req.headers.authorization || ''
+  const match = /^Bearer\s+([A-Za-z0-9._~+/-]{16,200})$/.exec(header)
+  if (!match) return false
+  const given = Buffer.from(match[1])
+  const want = Buffer.from(expected)
+  return given.length === want.length && timingSafeEqual(given, want)
+}
+
+function allow(hits, ip) {
+  const now = Date.now()
+  const row = hits.get(ip)
+  if (!row || now - row.start > 60000) {
+    hits.set(ip, { start: now, count: 1 })
+    return true
+  }
+  row.count += 1
+  return row.count <= 60
+}
+
+function requiredSecret(value, name) {
+  if (typeof value !== 'string' || value.length < 16) fail(500, 'missing_' + name + '_token')
+  return value
+}
+
+async function readJson(req) {
+  const chunks = []
+  let size = 0
+  for await (const chunk of req) {
+    size += chunk.length
+    if (size > MAX_BODY) fail(413, 'body_too_large')
+    chunks.push(chunk)
+  }
+  let raw = Buffer.concat(chunks)
+  if (String(req.headers['content-encoding'] || '') === 'gzip') {
+    try { raw = gunzipSync(raw, { maxOutputLength: MAX_INFLATED }) }
+    catch { fail(413, 'invalid_gzip') }
+  }
+  if (raw.length > MAX_INFLATED) fail(413, 'body_too_large')
+  try { return JSON.parse(raw.toString('utf8')) }
+  catch { fail(400, 'invalid_json') }
+}
+
+function send(res, status, body) {
+  const payload = JSON.stringify(body)
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(payload) })
+  res.end(payload)
+}
+
+function fail(status, code) {
+  const error = new Error(code)
+  error.status = status
+  error.code = code
+  throw error
+}
+
+function readSecretFile(path) {
+  return readFileSync(path, 'utf8').trim()
+}
+
+const invoked = process.argv[1] ? pathToFileURL(path.resolve(process.argv[1])).href : ''
+if (invoked === import.meta.url) {
+  const writeToken = process.env.DIAGNOSTICS_WRITE_TOKEN || readSecretFile(process.env.DIAGNOSTICS_WRITE_TOKEN_FILE)
+  const adminToken = process.env.DIAGNOSTICS_ADMIN_TOKEN || readSecretFile(process.env.DIAGNOSTICS_ADMIN_TOKEN_FILE)
+  const store = openStore(process.env.DIAGNOSTICS_DB || '/data/diagnostics.sqlite')
+  const days = Number(process.env.DIAGNOSTICS_RETENTION_DAYS || 14)
+  const purge = () => {
+    const cutoff = new Date(Date.now() - days * 86400000).toISOString()
+    store.purgeOlderThan(cutoff)
+  }
+  purge()
+  const timer = setInterval(purge, 60 * 60 * 1000)
+  timer.unref()
+  const server = createServer({ writeToken, adminToken, store })
+  server.listen(Number(process.env.PORT || 8787), '0.0.0.0')
+}
+
+export function newToken() {
+  return randomBytes(32).toString('hex')
+}

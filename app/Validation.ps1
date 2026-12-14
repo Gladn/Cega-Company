@@ -244,7 +244,7 @@ function Assert-CegaBuild([string]$BepRoot, [string[]]$PackageIds) {
     }
     foreach ($pair in @(@('mr_hat-BasedItemSaving','BasedItemSaving.dll'),@('explodingMods-LethalMoonUnlocks','LethalMoonUnlocks.dll'),
             @('darmuh-LethalConstellations','LethalConstellations.dll'),@('darmuh-OpenLib','OpenLib.dll'),
-            @('MikuOreo-LCStatsTracker','OreoM.StatsTracker.dll'),@('CEGASessionStats','CEGASessionStats.dll'))) {
+            @('MikuOreo-LCStatsTracker','OreoM.StatsTracker.dll'),@('CEGASessionStats','CEGASessionStats.dll'),@('CEGADiagnostics','CEGADiagnostics.dll'))) {
         if (!(Get-ChildItem -LiteralPath (Join-Path $BepRoot ('plugins\'+$pair[0])) -Recurse -File -Filter $pair[1])) { throw "Missing progression or stats plugin: $($pair[1])" }
     }
     foreach ($pair in @(@('HQ_Team-abandonedcompanyassetsfork','acaregistry.duskmod'),@('HQ_Team-LethalThingsReloaded','lethalthingsregistry.duskmod'))) {

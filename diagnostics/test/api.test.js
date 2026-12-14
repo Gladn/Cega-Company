@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import { gzipSync } from 'node:zlib'
+import { createServer } from '../src/server.js'
+import { openStore } from '../src/store.js'
+
+const writeToken = 'write-token-0123456789'
+const adminToken = 'admin-token-0123456789'
+
+async function listen(store) {
+  const server = createServer({ writeToken, adminToken, store })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address()
+  return { server, base: `http://127.0.0.1:${port}` }
+}
+
+async function call(base, method, pathname, token, body, headers = {}) {
+  const response = await fetch(base + pathname, {
+    method,
+    headers: { ...(token ? { authorization: 'Bearer ' + token } : {}), 'content-type': 'application/json', ...headers },
+    body: body == null ? undefined : body
+  })
+  const text = await response.text()
+  return { status: response.status, json: text ? JSON.parse(text) : null }
+}
+
+function batch(id = 'batch-0001') {
+  return JSON.stringify({
+    batchId: id,
+    sessionId: 'session-001',
+    peerId: 'peer-00001',
+    dropped: 2,
+    events: [{ eventId: 'event-0001', sequence: 1, level: 'Error', source: 'Game', message: 'C:\\Users\\Alex\\log failed', utc: '2026-12-14T00:00:00Z' }]
+  })
+}
+
+test('rejects anonymous writes and duplicate batches', async () => {
+  const store = openStore(':memory:')
+  const { server, base } = await listen(store)
+  try {
+    assert.equal((await call(base, 'GET', '/api/v1/health')).status, 200)
+    assert.equal((await call(base, 'POST', '/api/v1/diagnostics/batches', null, batch())).status, 401)
+    const first = await call(base, 'POST', '/api/v1/diagnostics/batches', writeToken, batch())
+    assert.equal(first.status, 200)
+    assert.equal(first.json.stored, 1)
+    const second = await call(base, 'POST', '/api/v1/diagnostics/batches', writeToken, batch())
+    assert.equal(second.json.duplicate, true)
+    const created = await call(base, 'POST', '/api/v1/diagnostics/sessions', writeToken, JSON.stringify({
+      sessionId: 'session-002', peerId: 'peer-00002', role: 'host', productVersion: '1.35', lockHash: 'abc'
+    }))
+    assert.equal(created.status, 201)
+    const report = await call(base, 'POST', '/api/v1/diagnostics/reports', writeToken, JSON.stringify({
+      reportId: 'report-0001', sessionId: 'session-002', runId: 'run-000001', dayId: 'day-000001', report: { seed: 7 }
+    }))
+    assert.equal(report.json.duplicate, false)
+    assert.equal((await call(base, 'POST', '/api/v1/diagnostics/reports', writeToken, JSON.stringify({
+      reportId: 'report-0001', sessionId: 'session-002', runId: 'run-000001', dayId: 'day-000001', report: { seed: 7 }
+    }))).json.duplicate, true)
+    assert.equal((await call(base, 'GET', '/api/v1/admin/sessions/session-001', writeToken)).status, 401)
+    const view = await call(base, 'GET', '/api/v1/admin/sessions/session-001', adminToken)
+    assert.equal(view.status, 200)
+    assert.equal(view.json.events[0].message.includes('Alex'), false)
+    assert.match(view.json.events[0].message, /player/)
+  } finally {
+    server.close()
+    store.close()
+  }
+})
+
+test('rejects oversized and invalid payloads and expires old rows', async () => {
+  const store = openStore(':memory:')
+  const { server, base } = await listen(store)
+  try {
+    const huge = Buffer.alloc(300000, 1)
+    const tooBig = await fetch(base + '/api/v1/diagnostics/batches', {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + writeToken, 'content-type': 'application/json' },
+      body: huge
+    })
+    assert.equal(tooBig.status, 413)
+    const packed = gzipSync(Buffer.from(batch('batch-0002')))
+    const gzipped = await call(base, 'POST', '/api/v1/diagnostics/batches', writeToken, packed, { 'content-encoding': 'gzip' })
+    assert.equal(gzipped.status, 200)
+    store.purgeOlderThan(new Date(Date.now() + 60000).toISOString())
+    const gone = await call(base, 'GET', '/api/v1/admin/sessions/session-001', adminToken)
+    assert.equal(gone.status, 404)
+  } finally {
+    server.close()
+    store.close()
+  }
+})
+
+test('repository files do not carry a private key', () => {
+  const root = path.resolve(import.meta.dirname, '..')
+  const files = walk(root)
+  for (const file of files) {
+    const text = readFileSync(file, 'utf8')
+    const marker = '-----BEGIN ' + 'OPENSSH PRIVATE KEY-----'
+    assert.equal(text.includes(marker), false, file)
+  }
+})
+
+function walk(directory) {
+  const found = []
+  for (const name of readdirSync(directory)) {
+    if (name === 'private' || name === 'node_modules') continue
+    const full = path.join(directory, name)
+    if (statSync(full).isDirectory()) found.push(...walk(full))
+    else found.push(full)
+  }
+  return found
+}

@@ -1,0 +1,4 @@
+private/
+*.sqlite
+*.sqlite-journal
+node_modules/

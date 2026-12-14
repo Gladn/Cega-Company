@@ -8,6 +8,8 @@
         'config\com.github.darmuh.LethalConstellations.cfg',
         'config\LethalConstellations_Generated.cfg',
         'plugins\CEGASessionStats\CEGASessionStats.dll',
+        'plugins\CEGADiagnostics\CEGADiagnostics.dll',
+        'config\cega.company.diagnostics.cfg',
         'config\mborsh.WiderShipMod.cfg',
         'config\MelanieMelicious.2StoryShip.cfg',
         'config\TestAccount666.ShipWindows.cfg',
