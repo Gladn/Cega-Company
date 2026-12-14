@@ -6,6 +6,13 @@
 
 Настройки, совместимость и открытые проблемы — в [CONFIGURATION](CONFIGURATION.md), [COMPATIBILITY](COMPATIBILITY.md) и [KNOWN-ISSUES](KNOWN-ISSUES.md).
 
+## [1.78] — 2026-12-14
+
+### Исправлено
+
+- В терминале переведены справки команд EMOTES, CRD STORE, RND и LATEGAME, а также подсказка выхода.
+- При посадке на луну переведены погода и описание: Solace, Auralis, Triskelion, Starlancer Zero, луны Distinct и E-Gypt. Названия лун остаются английскими.
+
 ## [1.77] — 2026-12-14
 
 ### Исправлено

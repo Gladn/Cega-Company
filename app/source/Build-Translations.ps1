@@ -20,6 +20,15 @@ foreach ($label in $labels) {
 # Main-menu Credits means authors; the colon form is the currency header.
 $map['Credits:']='Кредиты:'
 $map['CREDITS:']='КРЕДИТЫ:'
+# Landing text keeps the weather name's own capitals, so it is not the uppercase of "Weather:".
+foreach ($weather in @{
+    'Clear'='ясно'; 'Rainy'='дождь'; 'Stormy'='гроза'; 'Foggy'='туман'; 'Flooded'='наводнение'; 'Eclipsed'='затмение'
+    'DustClouds'='пыльная буря'; 'None'='нет'; 'Snowfall'='снегопад'; 'Blizzard'='метель'; 'SolarFlare'='солнечная вспышка'
+    'ToxicSmog'='токсичный смог'; 'Heatwave'='жара'; 'BloodMoon'='кровавая луна'; 'Blood Moon'='кровавая луна'
+    'MajoraMoon'='луна Маджоры'; 'Majora Moon'='луна Маджоры'; 'Gusty'='сильный ветер'; 'Infested'='заражение'
+    'AcidRain'='кислотный дождь'; 'Acid Rain'='кислотный дождь'
+}.GetEnumerator()) { $map['WEATHER: '+$weather.Key]='ПОГОДА: '+$weather.Value }
+$map['POPULATION: Abandoned']='НАСЕЛЕНИЕ: никого'
 $lines=[Collections.Generic.List[string]]::new()
 $lines.Add('// CEGA COMPANY Russian Text '+$source.version+' — original offline translations')
 foreach ($pair in $map.GetEnumerator()) {
