@@ -176,4 +176,66 @@ $writer=[IO.StreamWriter]::new($entry.Open()); $writer.Write('escape'); $writer.
 Assert-Fails { Expand-CegaRelease $badZip (Join-Path $fixture 'unsafe-extract') } 'ZIP traversal accepted.'
 Assert-True (!(Test-Path (Join-Path $fixture 'escape.txt'))) 'ZIP escaped extraction root.'
 Write-Host 'PASS: tampered release file and ZIP traversal rejected.'
+$menu=Get-Content -LiteralPath (Join-Path $repo 'CegaCompany.ps1') -Raw
+foreach ($line in @('1. Информация','2. Установить моды','3. Обновить сборку','4. Проверить целостность','5. Диагностика','6. Откатить обновление','7. Очистить кеш','8. Удалить моды','0. Выход')) {
+    Assert-True ($menu.Contains($line)) "Menu is missing: $line"
+}
+function New-FixtureRelease([string]$Path,[string]$Version,[string]$Body) {
+    New-Item -ItemType Directory -Path $Path -Force | Out-Null
+    Write-CegaJson (Join-Path $Path 'version.json') ([ordered]@{product='Cega Company';version=$Version;repository='Gladn/Cega-Company';assetName='CegaCompany.zip';schemaVersion=1})
+    [IO.File]::WriteAllText((Join-Path $Path 'marker.txt'),$Body,[Text.UTF8Encoding]::new($false))
+    $files=@('version.json','marker.txt') | ForEach-Object { [ordered]@{path=$_;sha256=(Get-FileHash -LiteralPath (Join-Path $Path $_) -Algorithm SHA256).Hash.ToLowerInvariant()} }
+    Write-CegaJson (Join-Path $Path 'release-manifest.json') ([ordered]@{product='Cega Company';schemaVersion=1;version=$Version;files=$files})
+}
+$releaseHome=Join-Path $fixture 'rollback-home'
+New-FixtureRelease $releaseHome '1.28' 'original'
+$previous=Join-Path $releaseHome '.cega/releases/1.29-aaaa1111'
+$current=Join-Path $releaseHome '.cega/releases/1.31-bbbb2222'
+New-FixtureRelease $previous '1.29' 'previous'
+New-FixtureRelease $current '1.31' 'current'
+$listed=Test-CegaListedFiles $current
+Assert-True $listed.Ok 'Clean release failed its manifest check.'
+[IO.File]::WriteAllText((Join-Path $current 'marker.txt'),'changed',[Text.UTF8Encoding]::new($false))
+$broken=Test-CegaListedFiles $current
+Assert-True ((!$broken.Ok) -and (($broken.Problems -join ' ') -like '*marker.txt*')) 'Changed release file was accepted.'
+New-FixtureRelease $current '1.31' 'current'
+$rollbackGame=Join-Path $fixture 'rollback-game'
+New-Item -ItemType Directory -Path $rollbackGame,(Join-Path $rollbackGame 'Cache'),(Join-Path $rollbackGame 'BepInEx\cache') -Force | Out-Null
+Set-Content (Join-Path $rollbackGame 'Lethal Company.exe') 'game'
+Set-Content (Join-Path $rollbackGame 'Cache\bundle.bin') 'bundle'
+Set-Content (Join-Path $rollbackGame 'BepInEx\cache\asset.bin') 'asset'
+$lockBody='package-a'
+Set-Content (Join-Path $rollbackGame 'MODS-LOCK.txt') $lockBody
+$lockHash=(Get-FileHash (Join-Path $rollbackGame 'MODS-LOCK.txt')).Hash
+Write-CegaJson (Join-Path $rollbackGame 'CegaCompany-install.json') ([ordered]@{product='Cega Company';version='1.31';modLockSha256=$lockHash})
+foreach ($name in @('winhttp.dll','doorstop_config.ini')) { Set-Content (Join-Path $rollbackGame $name) $name }
+New-Item -ItemType Directory (Join-Path $rollbackGame 'BepInEx\core') -Force | Out-Null
+Set-Content (Join-Path $rollbackGame 'BepInEx\core\BepInEx.Preloader.dll') 'loader'
+Assert-True (Test-CegaGameFiles $rollbackGame).Ok 'Complete game install failed integrity.'
+Set-Content (Join-Path $rollbackGame 'MODS-LOCK.txt') 'tampered'
+Assert-True (!(Test-CegaGameFiles $rollbackGame).Ok) 'Tampered mod list passed the game check.'
+$candidate=Get-CegaRollbackRelease $releaseHome $current
+Assert-True ($candidate.VersionText -eq '1.29' -and $candidate.Relative -eq '.cega/releases/1.29-aaaa1111') 'Rollback did not select the nearest older release.'
+$script:failInstall=$true
+Assert-Fails { Restore-CegaRelease $releaseHome $current $rollbackGame $candidate } 'Failed rollback was not reported.'
+Assert-True (!(Test-Path (Join-Path $releaseHome '.cega/active.json'))) 'Failed rollback switched the active release.'
+$script:failInstall=$false
+$restored=Restore-CegaRelease $releaseHome $current $rollbackGame $candidate
+Assert-True ($restored -eq $previous) 'Rollback did not return the previous release.'
+$active=Get-Content (Join-Path $releaseHome '.cega/active.json') -Raw | ConvertFrom-Json
+Assert-True ($active.version -eq '1.29' -and $active.relativePath -eq '.cega/releases/1.29-aaaa1111') 'Active pointer was not moved to the previous release.'
+Assert-True ((Get-CegaInstalledVersion $rollbackGame) -eq '1.29') 'Rollback did not reinstall the previous mods.'
+New-Item -ItemType Directory (Join-Path $releaseHome 'package-cache') -Force | Out-Null
+Set-Content (Join-Path $releaseHome 'package-cache\package.zip') 'downloaded'
+New-Item -ItemType Directory (Join-Path $releaseHome '.cega/download-abc123') -Force | Out-Null
+Set-Content (Join-Path $releaseHome '.cega/download-abc123\CegaCompany.zip') 'partial'
+$cleared=@(Clear-CegaCache $releaseHome $rollbackGame)
+Assert-True (!(Test-Path (Join-Path $releaseHome 'package-cache\package.zip'))) 'Package cache was not cleared.'
+Assert-True (!(Test-Path (Join-Path $releaseHome '.cega/download-abc123'))) 'Partial download was not cleared.'
+Assert-True (!(Test-Path (Join-Path $rollbackGame 'Cache\bundle.bin')) -and !(Test-Path (Join-Path $rollbackGame 'BepInEx\cache\asset.bin'))) 'Game bundle cache was not cleared.'
+Assert-True ((Test-Path (Join-Path $previous 'marker.txt')) -and (Test-Path (Join-Path $releaseHome '.cega/active.json'))) 'Cache cleanup removed a release or its pointer.'
+Assert-True ($cleared.Count -ge 3) 'Cache cleanup did not report the removed locations.'
+$report=Write-CegaDiagnostics $releaseHome $current $rollbackGame '1.31'
+Assert-True ((Test-Path $report) -and ((Get-Content $report -Raw) -match 'Installer: 1.31')) 'Diagnostics report was not written.'
+Write-Host 'PASS: integrity, nearest rollback, failed rollback, cache cleanup and diagnostics.'
 Write-Host "ALL TESTS PASSED. Fixtures: $fixture" -ForegroundColor Green

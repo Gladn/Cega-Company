@@ -179,3 +179,224 @@ function Install-CegaUpdate([string]$ApplicationHome, [string]$CurrentRoot, [str
     Write-Host "ГОТОВО: установлена Cega Company $($latest.Version)." -ForegroundColor Green
     return $next
 }
+
+function Get-CegaReleaseLayout([string]$Root) {
+    $payload = Get-CegaPayloadRoot $Root
+    if ($payload -ine $Root -and (Test-Path -LiteralPath (Join-Path $Root 'app/release-manifest.json') -PathType Leaf)) {
+        return [pscustomobject]@{ Root = $Root; Manifest = 'app/release-manifest.json' }
+    }
+    if (Test-Path -LiteralPath (Join-Path $payload 'release-manifest.json') -PathType Leaf) {
+        return [pscustomobject]@{ Root = $payload; Manifest = 'release-manifest.json' }
+    }
+    return $null
+}
+
+function Test-CegaListedFiles([string]$Root) {
+    $layout = Get-CegaReleaseLayout $Root
+    if (!$layout) { return [pscustomobject]@{ Ok = $false; Checked = 0; Problems = @('Манифест релиза не найден.') } }
+    $version = Get-CegaVersion $layout.Root
+    $manifest = Get-Content -LiteralPath (Join-Path $layout.Root $layout.Manifest) -Raw -Encoding UTF8 | ConvertFrom-Json
+    $problems = New-Object System.Collections.Generic.List[string]
+    if ($manifest.product -ne 'Cega Company' -or $manifest.schemaVersion -ne 1 -or $manifest.version -ne $version.version) {
+        $problems.Add('Манифест не совпадает с version.json.')
+    }
+    $checked = 0
+    foreach ($entry in @($manifest.files)) {
+        $checked++
+        if ($entry.path -notmatch '\S' -or $entry.sha256 -notmatch '^[A-Fa-f0-9]{64}$') { $problems.Add('Повреждена запись манифеста.'); continue }
+        try { $path = Get-CegaChildPath $layout.Root $entry.path }
+        catch { $problems.Add($_.Exception.Message); continue }
+        if (!(Test-Path -LiteralPath $path -PathType Leaf)) { $problems.Add('Нет файла: ' + $entry.path); continue }
+        if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ine $entry.sha256) { $problems.Add('Изменён файл: ' + $entry.path) }
+    }
+    return [pscustomobject]@{ Ok = ($problems.Count -eq 0); Checked = $checked; Problems = @($problems) }
+}
+
+function Test-CegaGameFiles([string]$Game) {
+    $problems = New-Object System.Collections.Generic.List[string]
+    if (!$Game) { $problems.Add('Папка игры не найдена.'); return [pscustomobject]@{ Ok = $false; Problems = @($problems) } }
+    foreach ($relative in @('Lethal Company.exe', 'BepInEx/core/BepInEx.Preloader.dll', 'winhttp.dll', 'doorstop_config.ini', 'CegaCompany-install.json')) {
+        if (!(Test-Path -LiteralPath (Join-Path $Game ($relative.Replace('/','\'))) -PathType Leaf)) { $problems.Add('Нет файла: ' + $relative) }
+    }
+    $receiptPath = Join-Path $Game 'CegaCompany-install.json'
+    $lockPath = Join-Path $Game 'MODS-LOCK.txt'
+    if ((Test-Path -LiteralPath $receiptPath -PathType Leaf) -and (Test-Path -LiteralPath $lockPath -PathType Leaf)) {
+        try {
+            $receipt = Get-Content -LiteralPath $receiptPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($receipt.modLockSha256 -and $receipt.modLockSha256 -notmatch '^[A-Fa-f0-9]{64}$') { $problems.Add('В квитанции повреждена контрольная сумма списка модов.') }
+            elseif ($receipt.modLockSha256 -and (Get-FileHash -LiteralPath $lockPath -Algorithm SHA256).Hash -ine $receipt.modLockSha256) {
+                $problems.Add('Список модов в игре не совпадает с квитанцией установки.')
+            }
+        } catch { $problems.Add('Квитанция установки не читается.') }
+    }
+    return [pscustomobject]@{ Ok = ($problems.Count -eq 0); Problems = @($problems) }
+}
+
+function Show-CegaIntegrity([string]$ApplicationHome, [string]$CurrentRoot, [string]$Game) {
+    $installer = Test-CegaListedFiles $CurrentRoot
+    $installedGame = Test-CegaGameFiles $Game
+    Write-Host ''
+    Write-Host '===== ЦЕЛОСТНОСТЬ =====' -ForegroundColor Cyan
+    if ($installer.Ok) { Write-Host "Установщик: совпадает с манифестом ($($installer.Checked) файлов)." -ForegroundColor Green }
+    else {
+        Write-Host 'Установщик: есть расхождения.' -ForegroundColor Yellow
+        foreach ($problem in @($installer.Problems | Select-Object -First 15)) { Write-Host (' - ' + $problem) }
+    }
+    if ($installedGame.Ok) { Write-Host 'Игра: загрузчик и квитанция на месте.' -ForegroundColor Green }
+    else {
+        Write-Host 'Игра: проверка не пройдена.' -ForegroundColor Yellow
+        foreach ($problem in @($installedGame.Problems | Select-Object -First 15)) { Write-Host (' - ' + $problem) }
+    }
+    return [bool]($installer.Ok -and $installedGame.Ok)
+}
+
+function Get-CegaRollbackRelease([string]$ApplicationHome, [string]$CurrentRoot) {
+    $current = Get-CegaVersion $CurrentRoot
+    $currentFull = [IO.Path]::GetFullPath((Get-CegaPayloadRoot $CurrentRoot)).TrimEnd('\')
+    $candidates = @()
+    $releaseRoot = Get-CegaChildPath $ApplicationHome '.cega/releases'
+    if (Test-Path -LiteralPath $releaseRoot -PathType Container) {
+        foreach ($dir in @(Get-ChildItem -LiteralPath $releaseRoot -Force -Directory)) {
+            if ($dir.Name -notmatch '^[A-Za-z0-9.-]+$' -or ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
+            $payload = [IO.Path]::GetFullPath((Get-CegaPayloadRoot $dir.FullName)).TrimEnd('\')
+            if ($payload -ieq $currentFull) { continue }
+            try { $info = Get-CegaVersion $dir.FullName } catch { continue }
+            $candidates += [pscustomobject]@{ ReleaseRoot = $dir.FullName; VersionText = [string]$info.version; Relative = ('.cega/releases/' + $dir.Name); When = $dir.LastWriteTimeUtc }
+        }
+    }
+    $original = [IO.Path]::GetFullPath((Get-CegaPayloadRoot $ApplicationHome)).TrimEnd('\')
+    if ($original -ine $currentFull -and (Test-Path -LiteralPath (Join-Path $original 'version.json') -PathType Leaf)) {
+        try {
+            $info = Get-CegaVersion $original
+            $home = Get-CegaPublicHome $ApplicationHome
+            $candidates += [pscustomobject]@{ ReleaseRoot = $home; VersionText = [string]$info.version; Relative = $null; When = (Get-Item -LiteralPath $original).LastWriteTimeUtc }
+        } catch { }
+    }
+    $currentVersion = [version]$current.version
+    $chosen = @($candidates | Where-Object { ([version]$_.VersionText) -lt $currentVersion } | Sort-Object @{ Expression = { [version]$_.VersionText }; Descending = $true }, @{ Expression = 'When'; Descending = $true })
+    if ($chosen.Count -lt 1) { return $null }
+    return $chosen[0]
+}
+
+function Restore-CegaRelease([string]$ApplicationHome, [string]$CurrentRoot, [string]$Game, $Candidate) {
+    Assert-GameClosed $Game
+    if (!$Candidate) { $Candidate = Get-CegaRollbackRelease $ApplicationHome $CurrentRoot }
+    if (!$Candidate) { throw 'Предыдущей сборки рядом с установщиком нет.' }
+    $cache = Get-CegaChildPath $ApplicationHome 'package-cache'
+    New-Item -ItemType Directory -Path $cache -Force | Out-Null
+    Invoke-CegaReleaseInstall $Candidate.ReleaseRoot $Game $cache
+    $stateRoot = Get-CegaChildPath $ApplicationHome '.cega'
+    $active = Join-Path $stateRoot 'active.json'
+    if ($Candidate.Relative) {
+        Write-CegaJson $active ([ordered]@{ version = [string]$Candidate.VersionText; relativePath = [string]$Candidate.Relative; activatedAtUtc = [DateTime]::UtcNow.ToString('o') })
+    } elseif (Test-Path -LiteralPath $active -PathType Leaf) {
+        Remove-Item -LiteralPath $active -Force
+    }
+    try { Sync-CegaPublicDocuments $ApplicationHome $Candidate.ReleaseRoot }
+    catch { Write-Warning ('Откат выполнен, но видимые документы не обновлены: ' + $_.Exception.Message) }
+    Set-CegaReleaseVisibility $ApplicationHome
+    Write-Host ('ГОТОВО: откат на Cega Company ' + $Candidate.VersionText + '.') -ForegroundColor Green
+    return [string]$Candidate.ReleaseRoot
+}
+
+function Clear-CegaDirectory([string]$Path) {
+    if (!(Test-Path -LiteralPath $Path)) { return $false }
+    $item = Get-Item -LiteralPath $Path -Force
+    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw ('Refusing to clear a link: ' + $item.FullName) }
+    if (!$item.PSIsContainer) { throw ('Cache path is a file: ' + $item.FullName) }
+    foreach ($child in @(Get-ChildItem -LiteralPath $item.FullName -Force)) {
+        if ($child.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw ('Refusing to delete a link: ' + $child.FullName) }
+        Remove-Item -LiteralPath $child.FullName -Recurse -Force -ErrorAction Stop
+    }
+    return $true
+}
+
+function Clear-CegaCache([string]$ApplicationHome, [string]$Game) {
+    $cleared = New-Object System.Collections.Generic.List[string]
+    $cache = Get-CegaChildPath $ApplicationHome 'package-cache'
+    if (Clear-CegaDirectory $cache) { $cleared.Add($cache) }
+    $state = Get-CegaChildPath $ApplicationHome '.cega'
+    if (Test-Path -LiteralPath $state -PathType Container) {
+        foreach ($download in @(Get-ChildItem -LiteralPath $state -Force -Directory | Where-Object { $_.Name -like 'download-*' })) {
+            if ($download.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw ('Refusing to delete a link: ' + $download.FullName) }
+            Assert-DirectChild $download.FullName $state
+            Remove-Item -LiteralPath $download.FullName -Recurse -Force -ErrorAction Stop
+            $cleared.Add($download.FullName)
+        }
+    }
+    if ($Game) {
+        Assert-GameClosed $Game
+        foreach ($relative in @('Cache', 'BepInEx\cache')) {
+            $target = Join-Path $Game $relative
+            if (Clear-CegaDirectory $target) { $cleared.Add($target) }
+        }
+    }
+    if ($cleared.Count -eq 0) { Write-Host 'Кеш уже пуст.' }
+    else {
+        Write-Host 'Очищено:' -ForegroundColor Green
+        foreach ($path in $cleared) { Write-Host (' - ' + $path) }
+        Write-Host 'Следующая установка заново скачает недостающие пакеты.'
+    }
+    return @($cleared)
+}
+
+function Write-CegaDiagnostics([string]$ApplicationHome, [string]$CurrentRoot, [string]$Game, [string]$GitHubStatus) {
+    $config = Get-CegaVersion $CurrentRoot
+    $installer = Test-CegaListedFiles $CurrentRoot
+    $installedGame = Test-CegaGameFiles $Game
+    $lines = New-Object System.Collections.Generic.List[string]
+    $lines.Add('CEGA COMPANY diagnostics')
+    $lines.Add('Installer: ' + $config.version)
+    $lines.Add('Active payload: ' + [IO.Path]::GetFullPath((Get-CegaPayloadRoot $CurrentRoot)))
+    $lines.Add('Installed: ' + (Get-CegaInstalledVersion $Game))
+    $lines.Add('GitHub: ' + $GitHubStatus)
+    $lines.Add('Game: ' + $(if ($Game) { $Game } else { 'not found' }))
+    $lines.Add('Game running: ' + [bool](Get-Process -Name 'Lethal Company' -ErrorAction SilentlyContinue))
+    $lines.Add('Installer manifest: ' + $(if ($installer.Ok) { 'ok (' + $installer.Checked + ' files)' } else { ($installer.Problems -join '; ') }))
+    $lines.Add('Game files: ' + $(if ($installedGame.Ok) { 'ok' } else { ($installedGame.Problems -join '; ') }))
+    $cache = Get-CegaChildPath $ApplicationHome 'package-cache'
+    $cacheBytes = 0L
+    $cacheFiles = 0
+    if (Test-Path -LiteralPath $cache -PathType Container) {
+        $files = @(Get-ChildItem -LiteralPath $cache -Recurse -Force -File -ErrorAction SilentlyContinue)
+        $cacheFiles = $files.Count
+        $cacheBytes = [long](($files | Measure-Object Length -Sum).Sum)
+    }
+    $lines.Add('Package cache: ' + $cacheFiles + ' files, ' + [math]::Round($cacheBytes / 1MB, 1) + ' MB')
+    if ($Game) {
+        $backupRoot = Join-Path (Split-Path -Parent $Game) 'LethalCompany-ModBackups'
+        $backupCount = if (Test-Path -LiteralPath $backupRoot -PathType Container) { @(Get-ChildItem -LiteralPath $backupRoot -Force -Directory).Count } else { 0 }
+        $lines.Add('Game backups: ' + $backupCount)
+        foreach ($log in @(
+            (Join-Path $Game 'BepInEx\LogOutput.log'),
+            (Join-Path $env:USERPROFILE 'AppData\LocalLow\ZeekerssRBLX\Lethal Company\Player.log')
+        )) {
+            if (!(Test-Path -LiteralPath $log -PathType Leaf)) { $lines.Add('Log missing: ' + $log); continue }
+            $info = Get-Item -LiteralPath $log
+            $errors = 0
+            $stream = [IO.File]::Open($log, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+            try {
+                $take = [Math]::Min(262144L, $stream.Length)
+                if ($take -gt 0) {
+                    $stream.Seek(-$take, [IO.SeekOrigin]::End) | Out-Null
+                    $buffer = New-Object byte[] $take
+                    $read = $stream.Read($buffer, 0, $buffer.Length)
+                    $text = [Text.Encoding]::UTF8.GetString($buffer, 0, $read)
+                    $errors = ([regex]::Matches($text, '(?i)\[Error|Exception')).Count
+                }
+            } finally { $stream.Dispose() }
+            $lines.Add('Log: ' + $log + ' | ' + [math]::Round($info.Length / 1KB, 1) + ' KB | tail errors ' + $errors)
+        }
+    }
+    $state = Get-CegaChildPath $ApplicationHome '.cega'
+    New-Item -ItemType Directory -Path $state -Force | Out-Null
+    $report = Join-Path $state ('diagnostics-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.txt')
+    [IO.File]::WriteAllLines($report, $lines, [Text.UTF8Encoding]::new($false))
+    $old = @(Get-ChildItem -LiteralPath $state -Force -File -Filter 'diagnostics-*.txt' | Sort-Object LastWriteTime -Descending | Select-Object -Skip 2)
+    foreach ($file in $old) { Remove-Item -LiteralPath $file.FullName -Force }
+    Write-Host ''
+    Write-Host '===== ДИАГНОСТИКА =====' -ForegroundColor Cyan
+    foreach ($line in $lines) { Write-Host $line }
+    Write-Host ('Отчёт: ' + $report)
+    return $report
+}

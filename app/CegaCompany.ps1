@@ -1,5 +1,5 @@
 ﻿param(
-    [ValidateSet('Menu','Install','Remove','Update','Check','SelfTest')][string]$Action='Menu',
+    [ValidateSet('Menu','Install','Remove','Update','Check','Integrity','Diagnose','Rollback','ClearCache','SelfTest')][string]$Action='Menu',
     [string]$GamePath,
     [string]$AppHome,
     [switch]$SkipStartupCheck
@@ -66,7 +66,7 @@ try {
         catch { $updateStatus='недоступна (нет сети, лимит GitHub или релиз ещё не опубликован)' }
     }
     $game=$null
-    try { $game=Find-LethalCompany $GamePath } catch { if ($Action -notin @('Menu','Check')) { throw }; Write-Warning $_.Exception.Message }
+    try { $game=Find-LethalCompany $GamePath } catch { if ($Action -notin @('Menu','Check','Integrity','Diagnose','ClearCache')) { throw }; Write-Warning $_.Exception.Message }
     if ($Action -eq 'Check') {
         Write-Host "Cega Company: $($config.version)"
         Write-Host ('Установлена: '+(Get-CegaInstalledVersion $game))
@@ -82,19 +82,46 @@ try {
             Write-Host "Последняя версия GitHub: $updateStatus"
             if ($game) { Write-Host "Игра: $game" }
             Write-Host ''
-            Write-Host '1) Информация'
-            Write-Host '2) Установить моды'
-            Write-Host '3) Обновить сборку'
-            Write-Host '4) Удалить моды'
-            Write-Host ''
-            Write-Host '0 Выход'
+            Write-Host '1. Информация'
+            Write-Host '2. Установить моды'
+            Write-Host '3. Обновить сборку'
+            Write-Host '4. Проверить целостность'
+            Write-Host '5. Диагностика'
+            Write-Host '6. Откатить обновление'
+            Write-Host '7. Очистить кеш'
+            Write-Host '8. Удалить моды'
+            Write-Host '0. Выход'
             $choice=Read-Host 'Выберите пункт'
             if ($choice -eq '0') { break }
-            $operation=switch($choice) { '1' {'Info'} '2' {'Install'} '3' {'Update'} '4' {'Remove'} default {''} }
-            if (!$operation) { Write-Host 'Введите 1, 2, 3, 4 или 0.'; continue }
+            $operation=switch($choice) {
+                '1' {'Info'} '2' {'Install'} '3' {'Update'} '4' {'Integrity'}
+                '5' {'Diagnose'} '6' {'Rollback'} '7' {'ClearCache'} '8' {'Remove'}
+                default {''}
+            }
+            if (!$operation) { Write-Host 'Введите номер пункта или 0.'; continue }
         } else { $operation=$Action }
         try {
-            if ($operation -eq 'Info') { Show-CegaInformation; continue }
+            if ($operation -eq 'Info') { Show-CegaInformation; if ($Action -ne 'Menu') { exit 0 }; continue }
+            if ($operation -eq 'Integrity') {
+                $ok=Show-CegaIntegrity $AppHome $root $game
+                if ($Action -ne 'Menu') { exit $(if ($ok) { 0 } else { 1 }) }
+                continue
+            }
+            if ($operation -eq 'Diagnose') {
+                Write-CegaDiagnostics $AppHome $root $game $updateStatus | Out-Null
+                if ($Action -ne 'Menu') { exit 0 }
+                continue
+            }
+            if ($operation -eq 'ClearCache') {
+                if ($Action -eq 'Menu') {
+                    $answer=Read-Host 'Удалить скачанные пакеты и игровой кеш бандлов? да/нет'
+                    if ($answer -ne 'да') { Write-Host 'Отменено.'; continue }
+                }
+                if ($game) { Assert-GameClosed $game }
+                Clear-CegaCache $AppHome $game | Out-Null
+                if ($Action -ne 'Menu') { exit 0 }
+                continue
+            }
             if (!$game) {
                 $candidate=Read-Host 'Укажите папку с Lethal Company.exe'
                 $game=Find-LethalCompany $candidate
@@ -110,6 +137,18 @@ try {
                 'Update' {
                     $next=Install-CegaUpdate $AppHome $root $game
                     if ($next -and $next -ine $root) { exit (Start-CegaConsole $next $AppHome $Action $game) }
+                }
+                'Rollback' {
+                    $preview=Get-CegaRollbackRelease $AppHome $root
+                    if (!$preview) { Write-Host 'Предыдущей сборки рядом с установщиком нет. Откатывать нечего.'; continue }
+                    if ($Action -eq 'Menu') {
+                        $answer=Read-Host ('Откатить установщик на {0} и заново поставить моды? да/нет' -f $preview.VersionText)
+                        if ($answer -ne 'да') { Write-Host 'Отменено.'; continue }
+                    }
+                    $next=Restore-CegaRelease $AppHome $root $game $preview
+                    if ($next -and ([IO.Path]::GetFullPath($next).TrimEnd('\') -ine [IO.Path]::GetFullPath($root).TrimEnd('\'))) {
+                        exit (Start-CegaConsole $next $AppHome $Action $game)
+                    }
                 }
             }
             if ($Action -ne 'Menu') { exit 0 }
