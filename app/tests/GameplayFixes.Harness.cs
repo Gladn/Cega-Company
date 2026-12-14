@@ -38,8 +38,9 @@ namespace Unity.Netcode {
 }
 namespace GameNetcodeStuff {
  public class PlayerControllerB:NetworkBehaviour {
-  public bool isPlayerDead,isPlayerControlled=true,isInsideFactory,isInHangarShipRoom;
+  public bool isPlayerDead,isPlayerControlled=true,disconnectedMidGame,isInsideFactory,isInHangarShipRoom;
   public int currentSuitID;
+  public string playerUsername;
   public ulong playerClientId, actualClientId;
   public Component deadBody;
   public AudioSource currentVoiceChatAudioSource;
@@ -81,7 +82,8 @@ public class TimeOfDay:Object {public static TimeOfDay Instance;}
 public class EnemyVent:NetworkBehaviour {public RoundManager roundManager;}
 public class Meteor {public int phase;public GameObject meteorObject,distantSprite;public ParticleSystem fireParticle,fireParticle2;}
 public class MeteorShowers:NetworkBehaviour {public List<Meteor> meteors=new List<Meteor>();}
-public class HUDManager:MonoBehaviour {public static HUDManager Instance;}
+public class EndOfGameStatUIElements { public TMPro.TextMeshProUGUI penaltyAddition, penaltyTotal; }
+public class HUDManager:MonoBehaviour {public static HUDManager Instance; public EndOfGameStatUIElements statsUIElements; public void ApplyPenalty(int playersDead, int bodiesInsured){}}
 public class SoundManager:MonoBehaviour {public static SoundManager Instance;}
 public class UnlockableSuit:NetworkBehaviour {public int suitID;public static int Applied;public static void SwitchSuitForPlayer(PlayerControllerB p,int id,bool audio){Applied++;}}
 public class StormyWeather:MonoBehaviour {public int Calls;public void SwitchCamera(Camera c){Calls++;}}

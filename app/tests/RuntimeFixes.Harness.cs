@@ -91,7 +91,8 @@ namespace UnityEngine {
   public T[] GetComponentsInChildren<T>(bool inactive) where T:Component {var result=new List<T>();foreach(var c in components.Values)if(c is T)result.Add((T)c);return result.ToArray();}
   public static GameObject Find(string p){foreach(var g in all)if(g.name==p && g.active && !g.destroyed)return g;return null;}
  }
- public class Transform:Component {public Transform parent; public Dictionary<string,Transform> children=new Dictionary<string,Transform>();public Vector3 position;public bool throwOnParent,syncDuringParent; public int childCount {get{return children.Count;}} public Transform GetChild(int index){int i=0;foreach(var pair in children){if(i==index)return pair.Value;i++;}return null;} public void SetParent(Transform p,bool keep){var n=GetComponent<NetworkObject>();syncDuringParent=n!=null&&n.AutoObjectParentSync;if(throwOnParent)throw new InvalidOperationException("fixture");} public Transform Find(string p){Transform t;return children.TryGetValue(p,out t)?t:null;} }
+ public class Transform:Component {public Transform parent; public Dictionary<string,Transform> children=new Dictionary<string,Transform>();public Vector3 position,lossyScale=new Vector3{x=1,y=1,z=1};public bool throwOnParent,syncDuringParent; public int childCount {get{return children.Count;}} public Transform GetChild(int index){int i=0;foreach(var pair in children){if(i==index)return pair.Value;i++;}return null;} public void SetParent(Transform p,bool keep){var n=GetComponent<NetworkObject>();syncDuringParent=n!=null&&n.AutoObjectParentSync;if(throwOnParent)throw new InvalidOperationException("fixture");} public Transform Find(string p){Transform t;return children.TryGetValue(p,out t)?t:null;} }
+ public class RectTransform:Transform { public Vector3[] corners=new Vector3[4]; public void GetWorldCorners(Vector3[] into){ if(into==null)return; for(int i=0;i<into.Length && i<corners.Length;i++) into[i]=corners[i]; } }
  public struct Vector3 {
   public float x,y,z;
   public float sqrMagnitude {get{return x*x+y*y+z*z;}}
@@ -142,6 +143,17 @@ namespace UnityEngine {
  public class WaitForSecondsRealtime {public WaitForSecondsRealtime(float x){} }
  public enum AudioType {MPEG}
  public static class Resources {public static List<MenuManager> menus=new List<MenuManager>();public static List<EnemyType> enemies=new List<EnemyType>();public static T[] FindObjectsOfTypeAll<T>(){return typeof(T)==typeof(EnemyType)?(T[])(object)enemies.ToArray():(T[])(object)menus.ToArray();}}
+}
+namespace TMPro {
+ public enum TextOverflowModes { Overflow, Truncate }
+ public class TextMeshProUGUI:UnityEngine.Component {
+  public string text;
+  public float fontSize=18f, preferredHeight;
+  public bool enableAutoSizing;
+  public TextOverflowModes overflowMode;
+  public UnityEngine.RectTransform rectTransform;
+  public void ForceMeshUpdate(bool ignoreActiveState, bool forceTextReparsing) {}
+ }
 }
 namespace UnityEngine.InputSystem {public enum Key {None,F6,F7} public class Button {public bool wasPressedThisFrame;} public class Keyboard {public static Keyboard current;public Button this[Key k]{get{return new Button();}}} }
 namespace UnityEngine.SceneManagement {public enum LoadSceneMode {Single} public struct Scene {public string name;public GameObject[] roots;public bool IsValid(){return roots!=null;}public bool isLoaded {get{return roots!=null;}} public GameObject[] GetRootGameObjects(){return roots;}} public static class SceneManager {public static Scene active;public static Scene GetActiveScene(){return active;} public static event Action<Scene,LoadSceneMode> sceneLoaded;} }
@@ -240,6 +252,25 @@ class Harness {
   StartOfRound.Instance = previous;
   Console.WriteLine("PASS: closing the game skips destroyed player physics regions.");
  }
+ static void CheckFinesRoster() {
+  Assert(FinesRoster.Occupied(true, true, false, false), "The local player stays on the fines list");
+  Assert(!FinesRoster.Occupied(false, false, false, false), "An empty slot was treated as a player");
+  Assert(FinesRoster.Occupied(false, false, false, true), "A dead crewmate was dropped from the fines list");
+  Assert(FinesRoster.Occupied(false, false, true, false), "A living crewmate was dropped from the fines list");
+  Assert(!FinesRoster.Occupied(false, true, true, true), "A disconnected crewmate stayed on the fines list");
+  string report = "1 casualties: -20%\n(0 bodies recovered)\n<color=#CC4444>— Пик безумия —</color>\n<color=#BBBBBB>Glad: 0%</color>\n<color=#FF9933>Player #1: 6%</color>\n<color=#FF9933>Player #10: 6%</color>\n<color=#FF9933>Player #20: 6%</color>";
+  string kept = FinesRoster.Filter(report, new[] { "Player #1", "Player #10", "Player #20" });
+  Assert(kept.Contains("Glad: 0%") && kept.Contains("Пик безумия") && kept.Contains("casualties") && !kept.Contains("Player #"), "Empty slots stayed on the fines list");
+  string alone = FinesRoster.Filter(report, new[] { "Player #1", "Player #10", "Player #20", "Glad" });
+  Assert(!alone.Contains("Пик безумия") && !alone.Contains("Peak Insanity") && alone.Contains("bodies recovered") && !alone.Contains("Player #") && !alone.Contains("Glad:"), "An empty crew still showed the insanity header");
+  string english = "1 casualties: -20%\n<color=#CC4444>— Peak Insanity —</color>\nPlayer #4: 6%";
+  string cleared = FinesRoster.Filter(english, new[] { "Player #4" });
+  Assert(!cleared.Contains("Peak Insanity") && cleared.Contains("casualties"), "The English insanity header stayed after the last empty slot");
+  Assert(FinesRoster.Filter(report, new string[0]) == report, "A crew with no empty slots was rewritten");
+  string prefix = FinesRoster.Filter("Player #10: 6%\nPlayer #1: 6%", new[] { "Player #1" });
+  Assert(prefix.Contains("Player #10: 6%") && !prefix.Contains("Player #1:"), "Hiding Player #1 also hid Player #10");
+  Console.WriteLine("PASS: fines list keeps the real crew and drops empty slots.");
+ }
  static void CheckPatchIsolation() {
   var config = new BepInEx.Configuration.ConfigFile();
   var log = new BepInEx.Logging.ManualLogSource();
@@ -291,6 +322,7 @@ class Harness {
   CheckBackgroundMix(plugin);
   CheckCasinoSilence(plugin);
   CheckPhysicsExit();
+  CheckFinesRoster();
   foreach (Type feature in new[] { typeof(SaveMenuFix), typeof(ItemMatchingFix), typeof(PrefabRegistrationFix) }) feature.GetField("log",BindingFlags.Static|BindingFlags.NonPublic).SetValue(null,new BepInEx.Logging.ManualLogSource());
   var canvas=new GameObject("Canvas");var hidden=new GameObject("hidden"){active=false};canvas.transform.children["MenuContainer/LobbyHostSettings/FilesPanel/File1"]=hidden.transform;
   var menu=new MenuManager {gameObject=canvas};canvas.scene=new UnityEngine.SceneManagement.Scene {roots=new[]{canvas}};Resources.menus.Add(menu);

@@ -2,7 +2,7 @@ using BepInEx;
 
 namespace CEGACompany
 {
-    [BepInPlugin(PluginId, "CEGA Runtime Fixes", "1.3.7")]
+    [BepInPlugin(PluginId, "CEGA Runtime Fixes", "1.3.8")]
     [BepInDependency("LCBetterSaves", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("rectorado.JKConfig", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("imabatby.lethallevelloader", BepInDependency.DependencyFlags.SoftDependency)]
@@ -45,6 +45,8 @@ namespace CEGACompany
                 "Guard spectator camera switches and cleanup.", SpectatorCameraFix.Install);
             patches.Register("Ship", "PhysicsRegion",
                 "Skip player-physics cleanup after the players are already destroyed.", PhysicsRegionFix.Install);
+            patches.Register("Ship", "FinesRoster",
+                "Hide empty crew slots on the end-of-round fines list and keep that list above the amount due.", FinesPanelFix.Install);
             patches.Register("Audio", "ExtractionAudio",
                 "Correct LGU evacuation voice categories and guard clip indices.", ExtractionAudioFix.Install);
             patches.Register("Ship", "EmoteCamera",
