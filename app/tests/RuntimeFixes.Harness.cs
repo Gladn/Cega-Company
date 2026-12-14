@@ -17,18 +17,30 @@ namespace BepInEx.Configuration {
  public class ConfigEntry<T> { public T Value; public ConfigEntry(T x){Value=x;} }
  public class ConfigDescription { public ConfigDescription(string x, object y){} }
  public class AcceptableValueRange<T> { public AcceptableValueRange(T a,T b){} }
- public class ConfigFile { public ConfigEntry<T> Bind<T>(string a,string b,T value,object c){return new ConfigEntry<T>(value);} }
+ public class ConfigFile {
+  public readonly Dictionary<string, object> Settings = new Dictionary<string, object>();
+  public ConfigEntry<T> Bind<T>(string section, string key, T value, object description) {
+   object setting;
+   return new ConfigEntry<T>(Settings.TryGetValue(section + "." + key, out setting) ? (T)setting : value);
+  }
+ }
 }
 namespace BepInEx {
  public class BepInPlugin:Attribute { public BepInPlugin(string a,string b,string c){} }
- [AttributeUsage(AttributeTargets.Class,AllowMultiple=true)] public class BepInDependency:Attribute { public enum DependencyFlags {HardDependency} public BepInDependency(string a,DependencyFlags b){} }
+ [AttributeUsage(AttributeTargets.Class,AllowMultiple=true)] public class BepInDependency:Attribute { public enum DependencyFlags {HardDependency,SoftDependency} public BepInDependency(string a,DependencyFlags b){} }
  public class BaseUnityPlugin:UnityEngine.MonoBehaviour {
   public BepInEx.Configuration.ConfigFile Config=new BepInEx.Configuration.ConfigFile();
   public BepInEx.Logging.ManualLogSource Logger=new BepInEx.Logging.ManualLogSource();
  }
 }
 namespace HarmonyLib {
- public class Harmony { public Harmony(string x){} public void UnpatchSelf(){} public void Patch(MethodInfo m,HarmonyMethod prefix=null,HarmonyMethod postfix=null,HarmonyMethod transpiler=null){} }
+ public class Harmony {
+  public static readonly HashSet<string> Active = new HashSet<string>();
+  readonly string id;
+  public Harmony(string id){this.id = id;}
+  public void UnpatchSelf(){Active.Remove(id);}
+  public void Patch(MethodInfo method,HarmonyMethod prefix=null,HarmonyMethod postfix=null,HarmonyMethod transpiler=null){Active.Add(id);}
+ }
  public class HarmonyMethod { public HarmonyMethod(Type a,string b){} }
  public class CodeInstruction {public OpCode opcode; public object operand; public CodeInstruction(OpCode c,object o){opcode=c;operand=o;} public bool Calls(MethodInfo m){return object.Equals(operand,m);} }
  public static class AccessTools {
@@ -105,7 +117,34 @@ class Harness {
  static MethodInfo Method(Type t,string n){return t.GetMethod(n,BindingFlags.Instance|BindingFlags.Static|BindingFlags.Public|BindingFlags.NonPublic);}
  static void Assert(bool ok,string why){if(!ok)throw new Exception(why);}
  static AudioSource Source(BackgroundMusic p){return (AudioSource)typeof(BackgroundMusic).GetField("source",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(p);}
+ static void CheckPatchIsolation() {
+  var config = new BepInEx.Configuration.ConfigFile();
+  var log = new BepInEx.Logging.ManualLogSource();
+  var target = Method(typeof(Harness), "CheckPatchIsolation");
+  config.Settings.Add("Traps.PlayerDestination", false);
+  bool disabledCalled = false;
+  int failedCleanup = 0, activeCleanup = 0;
+  string id = RuntimeFixes.PluginId + ".";
+  using (var patchSet = new RuntimePatchSet(config, log)) {
+   patchSet.Register("Traps", "EnemyTeleport", "fixture", harmony => harmony.Patch(target), () => activeCleanup++);
+   patchSet.Register("Traps", "PlayerDestination", "fixture", harmony => disabledCalled = true);
+   patchSet.Register("Audio", "Missing", "fixture", harmony => {
+    harmony.Patch(target);
+    throw new MissingMethodException("fixture target");
+   }, () => failedCleanup++);
+   patchSet.Register("Audio", "DeathVoice", "fixture", harmony => harmony.Patch(target));
+   Assert(!disabledCalled, "Disabled fix resolved its targets");
+   Assert(failedCleanup == 1 && activeCleanup == 0 && log.Warnings.Count == 1 &&
+    log.Warnings[0].Contains("Audio.Missing"), "Failed fix was not identified and cleaned up");
+   Assert(HarmonyLib.Harmony.Active.SetEquals(new[] { id + "Traps.EnemyTeleport", id + "Audio.DeathVoice" }),
+    "Failed fix removed an independent patch or retained its own");
+  }
+  Assert(HarmonyLib.Harmony.Active.Count == 0 && activeCleanup == 1 && failedCleanup == 1,
+   "Successful fixes were not cleaned up exactly once");
+  Console.WriteLine("PASS: per-fix opt-out, rollback, independent patch owners and cleanup.");
+ }
  static void Main(){
+  CheckPatchIsolation();
   var plugin=new BackgroundMusic();var folder=Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location),"Tracks");Directory.CreateDirectory(folder);File.WriteAllText(Path.Combine(folder,"fixture.mp3"),"fixture");
   Method(typeof(BackgroundMusic),"Awake").Invoke(plugin,null);
   var playlist=(IEnumerator)Method(typeof(BackgroundMusic),"Playlist").Invoke(plugin,null);
@@ -113,19 +152,19 @@ class Harness {
   Assert(playlist.MoveNext()&&Source(plugin).isPlaying,"Destroyed source during load was not recovered");
   var old=Source(plugin);Object.Destroy(old);Assert(playlist.MoveNext()&&Source(plugin)!=old&&Source(plugin).isPlaying,"Destroyed playing source was not recovered");
   Object.Destroy(Source(plugin));Method(typeof(BackgroundMusic),"Update").Invoke(plugin,null);Assert(playlist.MoveNext()&&Source(plugin).isPlaying,"Update recovery failed to restore current clip");
-  typeof(RuntimeFixes).GetField("log",BindingFlags.Static|BindingFlags.NonPublic).SetValue(null,new BepInEx.Logging.ManualLogSource());
+  foreach (Type feature in new[] { typeof(SaveMenuFix), typeof(ItemMatchingFix), typeof(PrefabRegistrationFix) }) feature.GetField("log",BindingFlags.Static|BindingFlags.NonPublic).SetValue(null,new BepInEx.Logging.ManualLogSource());
   var canvas=new GameObject("Canvas");var hidden=new GameObject("hidden"){active=false};canvas.transform.children["MenuContainer/LobbyHostSettings/FilesPanel/File1"]=hidden.transform;
   var menu=new MenuManager {gameObject=canvas};canvas.scene=new UnityEngine.SceneManagement.Scene {roots=new[]{canvas}};Resources.menus.Add(menu);
-  Assert(RuntimeFixes.FindMenuObject("Canvas/MenuContainer/LobbyHostSettings/FilesPanel/File1")==hidden,"Inactive save-panel lookup failed");
-  Assert(RuntimeFixes.FindMenuObject("Canvas/Absent")==null,"Unknown menu path must remain missing");
-  var cfg=new ItemConfig {Content=new ExtendedItem()};var fix=Method(typeof(RuntimeFixes),"EnsureMatchingProperties");fix.Invoke(null,new object[]{cfg});Assert(cfg.Content.LevelMatchingProperties!=null,"Missing matching data not created");var existing=cfg.Content.LevelMatchingProperties;fix.Invoke(null,new object[]{cfg});Assert(ReferenceEquals(existing,cfg.Content.LevelMatchingProperties),"Existing matching rules overwritten");
-  var prefabs=new NetworkPrefabs();var prefab=new NetworkPrefab {Prefab=new GameObject("door"),SourcePrefabGlobalObjectIdHash=12};prefabs.NetworkPrefabOverrideLinks[12]=prefab;var skip=Method(typeof(RuntimeFixes),"SkipIdenticalPrefab");
+  Assert(SaveMenuFix.FindMenuObject("Canvas/MenuContainer/LobbyHostSettings/FilesPanel/File1")==hidden,"Inactive save-panel lookup failed");
+  Assert(SaveMenuFix.FindMenuObject("Canvas/Absent")==null,"Unknown menu path must remain missing");
+  var cfg=new ItemConfig {Content=new ExtendedItem()};var fix=Method(typeof(ItemMatchingFix),"EnsureMatchingProperties");fix.Invoke(null,new object[]{cfg});Assert(cfg.Content.LevelMatchingProperties!=null,"Missing matching data not created");var existing=cfg.Content.LevelMatchingProperties;fix.Invoke(null,new object[]{cfg});Assert(ReferenceEquals(existing,cfg.Content.LevelMatchingProperties),"Existing matching rules overwritten");
+  var prefabs=new NetworkPrefabs();var prefab=new NetworkPrefab {Prefab=new GameObject("door"),SourcePrefabGlobalObjectIdHash=12};prefabs.NetworkPrefabOverrideLinks[12]=prefab;var skip=Method(typeof(PrefabRegistrationFix),"SkipIdenticalPrefab");
   var same=new NetworkPrefab {Prefab=prefab.Prefab,SourcePrefabGlobalObjectIdHash=12};object[] args={prefabs,same,true};Assert(!(bool)skip.Invoke(null,args)&&!(bool)args[2],"Identical prefab should be rejected before duplicate logging");
   var conflict=new NetworkPrefab {Prefab=new GameObject("other"),SourcePrefabGlobalObjectIdHash=12};Assert((bool)skip.Invoke(null,new object[]{prefabs,conflict,true}),"Different prefab conflict must reach original validation");
   var invalid=new NetworkPrefab {Prefab=new GameObject("invalid"),InvalidHash=true};Assert((bool)skip.Invoke(null,new object[]{prefabs,invalid,true}),"Malformed prefab must reach original validation");
   var zero=new NetworkPrefab {Prefab=prefab.Prefab,SourcePrefabGlobalObjectIdHash=0};prefabs.NetworkPrefabOverrideLinks[0]=zero;Assert((bool)skip.Invoke(null,new object[]{prefabs,zero,true}),"Zero hashes must remain visible to original registration");
   var call=new HarmonyLib.CodeInstruction(OpCodes.Call,typeof(GameObject).GetMethod("Find"));var untouched=new HarmonyLib.CodeInstruction(OpCodes.Nop,null);
-  var instructions=(IEnumerable<HarmonyLib.CodeInstruction>)Method(typeof(RuntimeFixes),"FindInactiveMenuObjects").Invoke(null,new object[]{new[]{call,untouched}});foreach(var i in instructions){}
+  var instructions=(IEnumerable<HarmonyLib.CodeInstruction>)Method(typeof(SaveMenuFix),"FindInactiveMenuObjects").Invoke(null,new object[]{new[]{call,untouched}});foreach(var i in instructions){}
   Assert(((MethodInfo)call.operand).Name=="FindMenuObject"&&untouched.opcode==OpCodes.Nop,"Transpiler changed unrelated instruction");
   Console.WriteLine("PASS: actual plugin sources: audio destruction during loading/playback/update, inactive menu lookup, matching-rule preservation, duplicate versus conflicting prefab and targeted transpiler.");
   GameplayHarness.Run();

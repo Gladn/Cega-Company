@@ -79,10 +79,27 @@ class ExtractionFixture {public GrabbableObject prop;public AudioSource audio;pu
 class EmoteFixture {public static bool isPerformingEmote;public static Camera gameplayCamera,emoteCamera;public static Transform container,emoteCameraPivot;public static Transform localPlayerCameraContainer {get{return container;}} }
 
 static class GameplayHarness {
- static Type t=typeof(GameplayFixes);
- static MethodInfo M(string n){return t.GetMethod(n,BindingFlags.Static|BindingFlags.NonPublic);}
+ static readonly Type[] Features = { typeof(FuelCylinderFix), typeof(EnemyVentFix), typeof(MeteorFix),
+  typeof(ScanFix), typeof(ExtractionAudioFix), typeof(PickupParentFix), typeof(SuitSyncFix),
+  typeof(SpectatorCameraFix), typeof(EmoteCameraFix), typeof(OwnershipDiagnostics), typeof(DeathVoiceFix) };
+ const BindingFlags StaticPrivate = BindingFlags.Static | BindingFlags.NonPublic;
+ static MethodInfo M(string n){
+  foreach (Type feature in Features) {
+   MethodInfo method = feature.GetMethod(n, StaticPrivate);
+   if (method != null) return method;
+  }
+  throw new MissingMethodException(n);
+ }
  static object Call(string n,params object[] a){return M(n).Invoke(null,a);}
- static void Set(string n,object x){t.GetField(n,BindingFlags.Static|BindingFlags.NonPublic).SetValue(null,x);}
+ static void Set(string n,object x){
+  foreach (Type feature in Features) {
+   FieldInfo field = feature.GetField(n, StaticPrivate);
+   if (field == null) continue;
+   field.SetValue(null, x);
+   return;
+  }
+  throw new MissingFieldException(n);
+ }
  static void Assert(bool b,string s){if(!b)throw new Exception(s);}
  static void Ready(){
   var player=new PlayerControllerB {thisPlayerModel=new Renderer(),thisPlayerModelLOD1=new Renderer(),thisPlayerModelLOD2=new Renderer(),thisPlayerModelArms=new Renderer(),movementAudio=new AudioSource(),headCostumeContainer=new Transform(),lowerTorsoCostumeContainer=new Transform(),headCostumeContainerLocal=new Transform(),ItemSlots=new GrabbableObject[0]};
@@ -91,7 +108,7 @@ static class GameplayHarness {
   GameNetworkManager.Instance=new GameNetworkManager {localPlayerController=new PlayerControllerB()};TimeOfDay.Instance=new TimeOfDay();
  }
  public static void Run(){
-  Set("log",new BepInEx.Logging.ManualLogSource());Set("rpcStage",typeof(NetworkBehaviour).GetField("__rpc_exec_stage"));
+  FixLog.Initialize(new BepInEx.Logging.ManualLogSource());RpcExecution.Validate();
   string[] bindings={"fuelTime","fuelCurrentEffect","fuelStartingEffect","fuelDefusal","fuelSound","fuelFire","fuelWild","fuelActive"};string[] fields={"currentTime","currentEffectTime","startingEffectTime","defusalActive","FireSound","FireEffect","WildFireEffect","activated"};
   for(int i=0;i<bindings.Length;i++)Set(bindings[i],typeof(FuelFixture).GetField(fields[i]));
   var client=new FuelFixture();client.currentEffectTime.AllowWrite=client.startingEffectTime.AllowWrite=client.currentTime.AllowWrite=false;
@@ -120,13 +137,13 @@ static class GameplayHarness {
   var assembly=AppDomain.CurrentDomain.DefineDynamicAssembly(new AssemblyName("IteratorFixture"),AssemblyBuilderAccess.Run);var tb=assembly.DefineDynamicModule("Fixture").DefineType("Iterator",TypeAttributes.Public);tb.DefineField("<>4__this",typeof(ExtractionFixture),FieldAttributes.Public);var mb=tb.DefineMethod("MoveNext",MethodAttributes.Public,typeof(bool),Type.EmptyTypes);mb.GetILGenerator().Emit(OpCodes.Ldc_I4_0);mb.GetILGenerator().Emit(OpCodes.Ret);var iterator=tb.CreateType();
   var category=new CodeInstruction(OpCodes.Ldstr,"lost");var rpc=new CodeInstruction(OpCodes.Call,typeof(ExtractionFixture).GetMethod("PlayAudioClientRpc"));var corrected=new List<CodeInstruction>((IEnumerable<CodeInstruction>)Call("CorrectExtractionSoundType",new[]{category,rpc},iterator.GetMethod("MoveNext")));Assert(corrected.Count==4&&((MethodInfo)corrected[2].operand).Name=="ExtractionSoundType"&&ReferenceEquals(corrected[3],rpc),"LGU sound-type fix altered RPC delivery or did not replace the hardcoded category");
   var waiting=new UnlockableSuit {__rpc_exec_stage=Stage.Execute};GameNetworkManager.Instance.localPlayerController=null;Call("SuitReadyOrDefer",waiting,0);Assert(waiting.LastCoroutine.MoveNext(),"Missing player was not awaited");Time.realtimeSinceStartup=12;Assert(!waiting.LastCoroutine.MoveNext()&&UnlockableSuit.Applied==1,"Expired suit message was replayed");
-  var diagnostics=new BepInEx.Logging.ManualLogSource();Set("log",diagnostics);MysteryServerRpc();MysteryServerRpc();Assert(diagnostics.Warnings.Count==1&&diagnostics.Warnings[0].Contains("MysteryServerRpc"),"Ownership diagnostic did not identify and deduplicate the caller");
+  var diagnostics=new BepInEx.Logging.ManualLogSource();FixLog.Initialize(diagnostics);MysteryServerRpc();MysteryServerRpc();Assert(diagnostics.Warnings.Count==1&&diagnostics.Warnings[0].Contains("MysteryServerRpc"),"Ownership diagnostic did not identify and deduplicate the caller");
   Console.WriteLine("PASS: client/server fuel authority, matching host/client enemy tables, vent RPC stages, stale meteors, scanner startup, extraction audio pools, local pickup sync restoration, deferred suits and camera teardown.");
   Console.WriteLine("PASS: targeted gameplay transpilers, fail-fast unknown-code guard, property-backed emote camera and bounded suit wait.");
   VoiceHarness.Run();
   var trap=new TrapFixture {IsServer=true};
-  var trapType=typeof(TrapCompatibility);
-  trapType.GetField("log",BindingFlags.Static|BindingFlags.NonPublic).SetValue(null,diagnostics);
+  var trapType=typeof(EnemyTrapFix);
+  typeof(PlayerTrapFix).GetField("log",StaticPrivate).SetValue(null,diagnostics);
   var names=new[]{ "cooldown", "pending", "teleport", "prime" };
   object[] members={typeof(TrapFixture).GetField("Cooldown"),typeof(TrapFixture).GetField("Pending"),typeof(TrapFixture).GetMethod("Teleport"),typeof(TrapFixture).GetMethod("Prime")};
   for(int i=0;i<names.Length;i++)trapType.GetField(names[i],BindingFlags.Static|BindingFlags.NonPublic).SetValue(null,members[i]);
@@ -138,7 +155,7 @@ static class GameplayHarness {
   UnityEngine.AI.NavMesh.Found=true;trigger.Invoke(null,new object[]{trap,collider});trigger.Invoke(null,new object[]{trap,collider});Assert(trap.Primed==1&&trap.Pending.Contains(target)&&trap.LastCoroutine!=null,"Child collider pickup or deduplication failed");
   Console.WriteLine("PASS: interior trap resolves a nested enemy hitbox and waits for a valid NavMesh destination.");
   Ready();
-  var destination=trapType.GetMethod("ValidatePlayerDestination",BindingFlags.Static|BindingFlags.NonPublic);
+  var destination=typeof(PlayerTrapFix).GetMethod("ValidatePlayerDestination",StaticPrivate);
   object[] request={trap,0,new Vector3{x=10}};
   Assert((bool)destination.Invoke(null,request)&&((Vector3)request[2]).x==10,"Sending stage must keep the original request");
   trap.__rpc_exec_stage=Stage.Execute;

@@ -1,0 +1,62 @@
+using BepInEx;
+
+namespace CEGACompany
+{
+    [BepInPlugin(PluginId, "CEGA Runtime Fixes", "1.3.0")]
+    [BepInDependency("LCBetterSaves", BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency("rectorado.JKConfig", BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency("imabatby.lethallevelloader", BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency("Emil.UsualScrap", BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency("com.malco.lethalcompany.moreshipupgrades", BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency("FlipMods.TooManyEmotes", BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency("HQ_Team.LethalThingsReloaded.Internals", BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency("egeadam.MoreScreams", BepInDependency.DependencyFlags.SoftDependency)]
+    public sealed class RuntimeFixes : BaseUnityPlugin
+    {
+        internal const string PluginId = "cega.company.runtimefixes";
+        private RuntimePatchSet patches;
+
+        private void Awake()
+        {
+            FixLog.Initialize(Logger);
+            patches = new RuntimePatchSet(Config, Logger);
+            patches.Register("Ship", "SaveMenuLookup",
+                "Find inactive save menu controls.", harmony => SaveMenuFix.Install(harmony, Logger));
+            patches.Register("Inventory", "ItemMatching",
+                "Initialize missing JKConfig item matching data.", harmony => ItemMatchingFix.Install(harmony, Logger));
+            patches.Register("Networking", "PrefabRegistration",
+                "Skip repeat registration of identical network prefabs.", harmony => PrefabRegistrationFix.Install(harmony, Logger));
+            patches.Register("Inventory", "FuelCylinder",
+                "Keep UsualScrap fuel cylinder timer writes on the server.", FuelCylinderFix.Install);
+            patches.Register("Enemies", "VentSpawnIndex",
+                "Validate received enemy spawn indices.", EnemyVentFix.Install);
+            patches.Register("Weather", "MeteorLifecycle",
+                "Retire meteors whose scene objects were destroyed.", MeteorFix.Install);
+            patches.Register("Ship", "ScannerReadiness",
+                "Skip scans while the local player is unavailable.", ScanFix.Install);
+            patches.Register("Ship", "SuitSync",
+                "Defer suit sync while the player or suit data is unavailable.", harmony => SuitSyncFix.Install(harmony, this), SuitSyncFix.Shutdown);
+            patches.Register("Inventory", "PickupParenting",
+                "Avoid network parent updates from local-only pickup visuals.", PickupParentFix.Install);
+            patches.Register("Ship", "SpectatorCamera",
+                "Guard spectator camera switches and cleanup.", SpectatorCameraFix.Install);
+            patches.Register("Audio", "ExtractionAudio",
+                "Correct LGU evacuation voice categories and guard clip indices.", ExtractionAudioFix.Install);
+            patches.Register("Ship", "EmoteCamera",
+                "Guard TooManyEmotes camera cleanup during disconnect.", EmoteCameraFix.Install);
+            patches.Register("Traps", "EnemyTeleport",
+                "Enable teleporting enemies to valid navmesh positions.", EnemyTrapFix.Install);
+            patches.Register("Traps", "PlayerDestination",
+                "Validate player destinations in teleporter traps on the server.", harmony => PlayerTrapFix.Install(harmony, Logger));
+            patches.Register("Audio", "DeathVoice",
+                "Guard MoreScreams audio transitions around death and disconnect.", DeathVoiceFix.Install);
+            patches.Register("Diagnostics", "OwnershipWarnings",
+                "Log the caller of rejected network ownership operations.", harmony => OwnershipDiagnostics.Install(harmony), OwnershipDiagnostics.Shutdown);
+        }
+
+        private void OnDestroy()
+        {
+            if (patches != null) patches.Dispose();
+        }
+    }
+}
