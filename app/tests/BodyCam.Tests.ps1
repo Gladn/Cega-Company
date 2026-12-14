@@ -22,3 +22,8 @@ $crew=Join-Path $fixture 'CrewLook.exe'
 if ($LASTEXITCODE -ne 0) { throw 'Crew look fixture compilation failed.' }
 & $crew
 if ($LASTEXITCODE -ne 0) { throw 'Crew look fixture failed.' }
+$motion=Join-Path $fixture 'PlayerMotion.exe'
+& $compiler /nologo /target:exe ('/out:'+$motion) (Join-Path $ReleaseRoot 'source/CEGAPlayerMotion.cs') (Join-Path $PSScriptRoot 'PlayerMotion.Harness.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Player motion fixture compilation failed.' }
+& $motion
+if ($LASTEXITCODE -ne 0) { throw 'Player motion fixture failed.' }
