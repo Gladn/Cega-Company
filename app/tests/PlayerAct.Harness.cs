@@ -7,14 +7,21 @@ static class PlayerActHarness
 
     public static void Main()
     {
-        Assert(!PlayerAct.Pretend(4, 9, 0), "A zero chance still pretended.");
-        Assert(PlayerAct.Pretend(4, 9, 100), "A certain chance attacked immediately.");
-        Assert(PlayerAct.Pretend(4, 9, 65) == PlayerAct.Pretend(4, 9, 65), "The same mimic changed whether it pretends.");
-        float longer = PlayerAct.Seconds(4, 9, true);
-        float shorter = PlayerAct.Seconds(4, 9, false);
-        Assert(longer >= 20f && longer <= 45f, "A pretending mimic did not keep the act for 20 to 45 seconds.");
-        Assert(shorter >= 6f && shorter <= 10f, "A mimic that does not pretend still attacked immediately.");
-        Assert(longer > shorter, "Pretending was not the longer act.");
-        Console.WriteLine("PASS: mimics hesitate and sometimes pretend to be a player.");
+        Assert(PlayerAct.Temper("Deceiving") == PlayerAct.Kind.Patient && PlayerAct.Temper("Cunning") == PlayerAct.Kind.Patient, "A deceiving mimic was not patient.");
+        Assert(PlayerAct.Temper("Stealthy") == PlayerAct.Kind.Stealthy, "A stealthy mimic did not keep its distance.");
+        Assert(PlayerAct.Temper("Aggressive") == PlayerAct.Kind.Impatient, "An aggressive mimic waited like a patient one.");
+        Assert(PlayerAct.Temper(null) == PlayerAct.Kind.Patient && PlayerAct.Temper("None") == PlayerAct.Kind.Patient, "A mimic without a personality attacked on sight.");
+        Assert(PlayerAct.FollowDistance(PlayerAct.Kind.Stealthy) > PlayerAct.FollowDistance(PlayerAct.Kind.Patient), "A stealthy mimic followed as close as the others.");
+        Assert(PlayerAct.Grace(PlayerAct.Kind.Impatient) >= 4f && PlayerAct.Grace(PlayerAct.Kind.Patient) > PlayerAct.Grace(PlayerAct.Kind.Impatient), "The first meeting could still be an instant kill.");
+        Assert(PlayerAct.Limit(PlayerAct.Kind.Patient) == 60f && PlayerAct.Limit(PlayerAct.Kind.Impatient) < PlayerAct.Limit(PlayerAct.Kind.Stealthy), "Patience did not differ between personalities.");
+        Assert(!PlayerAct.Release(PlayerAct.Kind.Impatient, 2f, false, 5f), "An aggressive mimic attacked during the first pause.");
+        Assert(!PlayerAct.Release(PlayerAct.Kind.Patient, 70f, true, 0f), "A watched mimic attacked.");
+        Assert(PlayerAct.Release(PlayerAct.Kind.Impatient, 6f, false, 1.2f), "An aggressive mimic kept the act after the player looked away.");
+        Assert(!PlayerAct.Release(PlayerAct.Kind.Patient, 12f, false, 2f), "A patient mimic attacked before its pause.");
+        Assert(PlayerAct.Release(PlayerAct.Kind.Patient, 12f, false, 2.5f), "A patient mimic never attacked once unseen.");
+        Assert(PlayerAct.Release(PlayerAct.Kind.Patient, 61f, false, 1.2f), "A minute together did not end on the next look-away.");
+        Assert(PlayerAct.Looking(0.6f, 10f, false) && !PlayerAct.Looking(0.2f, 10f, false), "Looking at the mimic was not detected.");
+        Assert(!PlayerAct.Looking(0.9f, 10f, true) && !PlayerAct.Looking(0.9f, 20f, false), "A corner or a distant glance still counted as being watched.");
+        Console.WriteLine("PASS: mimics hold the act while watched and break it by patience.");
     }
 }

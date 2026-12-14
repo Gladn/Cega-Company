@@ -11,13 +11,21 @@ namespace CEGACompany
     internal static class PlayerActPatch
     {
         private static FieldInfo enemyField;
+        private static FieldInfo personalityField;
+        private static Type revampType;
         private static readonly ConditionalWeakTable<MaskedPlayerEnemy, Act> acts = new ConditionalWeakTable<MaskedPlayerEnemy, Act>();
 
         private sealed class Act
         {
             public bool Started;
             public bool Ended;
-            public float Until;
+            public float StartedAt;
+            public float UnseenSince = -1f;
+            public PlayerAct.Kind Temper = PlayerAct.Kind.Patient;
+            public int LeadId = -1;
+            public Vector3 LeadPos;
+            public float LeadTime;
+            public bool LeadMoving;
         }
 
         internal static void Install(Harmony harmony)
@@ -32,10 +40,11 @@ namespace CEGACompany
             harmony.Patch(collide, prefix: new HarmonyMethod(typeof(PlayerActPatch), "AllowAttack"));
             harmony.Patch(kill, prefix: new HarmonyMethod(typeof(PlayerActPatch), "AllowAttack"));
             harmony.Patch(hit, postfix: new HarmonyMethod(typeof(PlayerActPatch), "Struck"));
-            Type revamp = AccessTools.TypeByName("LethalIntelligence.Patches.MaskedAIRevamp");
-            if (revamp == null) return;
-            MethodInfo chase = AccessTools.Method(revamp, "TargetAndKillPlayer");
-            MethodInfo touch = AccessTools.Method(revamp, "OnCollideWithPlayer");
+            revampType = AccessTools.TypeByName("LethalIntelligence.Patches.MaskedAIRevamp");
+            if (revampType == null) return;
+            personalityField = revampType.GetField("maskedPersonality", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            MethodInfo chase = AccessTools.Method(revampType, "TargetAndKillPlayer");
+            MethodInfo touch = AccessTools.Method(revampType, "OnCollideWithPlayer");
             if (chase != null) harmony.Patch(chase, prefix: new HarmonyMethod(typeof(PlayerActPatch), "AllowChase"));
             if (touch != null) harmony.Patch(touch, prefix: new HarmonyMethod(typeof(PlayerActPatch), "AllowChase"));
         }
@@ -43,15 +52,7 @@ namespace CEGACompany
         private static void WatchPlayers(MaskedPlayerEnemy __instance)
         {
             if (__instance == null || !__instance.IsServer || __instance.isEnemyDead) return;
-            Act act = acts.GetValue(__instance, delegate(MaskedPlayerEnemy key) { return new Act(); });
-            if (act.Ended) return;
-            if (!act.Started)
-            {
-                if (Nearest(__instance, PlayerAct.NoticeDistance) == null) return;
-                EnsureStarted(__instance);
-            }
-            if (Time.time >= act.Until) act.Ended = true;
-            else KeepDistance(__instance);
+            Refresh(__instance);
         }
 
         private static bool AllowAttack(MaskedPlayerEnemy __instance)
@@ -77,26 +78,49 @@ namespace CEGACompany
 
         private static void EnsureStarted(MaskedPlayerEnemy enemy)
         {
-            if (enemy == null || StartOfRound.Instance == null) return;
+            if (enemy == null) return;
             Act act = acts.GetValue(enemy, delegate(MaskedPlayerEnemy key) { return new Act(); });
             if (act.Started || act.Ended) return;
-            int seed = StartOfRound.Instance.randomMapSeed;
-            int id = (int)enemy.NetworkObjectId;
-            bool pretend = PlayerAct.Pretend(seed, id, MimicBalance.PretendChancePercent);
-            act.Until = Time.time + PlayerAct.Seconds(seed, id, pretend);
+            if (Nearest(enemy, PlayerAct.NoticeDistance) == null) return;
+            act.StartedAt = Time.time;
+            act.Temper = PlayerAct.Temper(Personality(enemy));
             act.Started = true;
         }
 
         private static bool Acting(MaskedPlayerEnemy enemy)
         {
+            if (enemy == null || !enemy.IsServer) return false;
+            Refresh(enemy);
             Act act;
-            if (enemy == null || !enemy.IsServer || !acts.TryGetValue(enemy, out act) || !act.Started || act.Ended) return false;
-            if (Time.time >= act.Until)
+            return acts.TryGetValue(enemy, out act) && act.Started && !act.Ended;
+        }
+
+        private static void Refresh(MaskedPlayerEnemy enemy)
+        {
+            if (enemy == null || enemy.isEnemyDead) return;
+            EnsureStarted(enemy);
+            Act act;
+            if (!acts.TryGetValue(enemy, out act) || !act.Started || act.Ended) return;
+            act.Temper = PlayerAct.Temper(Personality(enemy));
+            bool watched = Watched(enemy);
+            if (watched) act.UnseenSince = -1f;
+            else if (act.UnseenSince < 0f) act.UnseenSince = Time.time;
+            float unseen = act.UnseenSince < 0f ? 0f : Time.time - act.UnseenSince;
+            if (PlayerAct.Release(act.Temper, Time.time - act.StartedAt, watched, unseen))
             {
                 act.Ended = true;
-                return false;
+                return;
             }
-            return true;
+            StayNear(enemy, act);
+        }
+
+        private static string Personality(MaskedPlayerEnemy enemy)
+        {
+            if (revampType == null || personalityField == null || enemy == null) return null;
+            Component revamp = enemy.GetComponent(revampType);
+            if (revamp == null) return null;
+            object value = personalityField.GetValue(revamp);
+            return value == null ? null : value.ToString();
         }
 
         private static MaskedPlayerEnemy EnemyOf(object revamp)
@@ -108,38 +132,135 @@ namespace CEGACompany
             return enemyField == null ? null : enemyField.GetValue(revamp) as MaskedPlayerEnemy;
         }
 
-        private static void KeepDistance(MaskedPlayerEnemy enemy)
+        private static bool Watched(MaskedPlayerEnemy enemy)
         {
-            PlayerControllerB player = Nearest(enemy, PlayerAct.PersonalSpace);
-            if (player == null || enemy.agent == null || !enemy.agent.enabled || !enemy.agent.isOnNavMesh) return;
-            Vector3 away = enemy.transform.position - player.transform.position;
-            away.y = 0f;
-            if (away.sqrMagnitude < 0.04f) away = enemy.transform.right;
-            away.Normalize();
-            Vector3 spot = player.transform.position + away * (PlayerAct.PersonalSpace + 0.8f);
+            StartOfRound round = StartOfRound.Instance;
+            if (round == null || round.allPlayerScripts == null) return false;
+            for (int i = 0; i < round.allPlayerScripts.Length; i++)
+            {
+                PlayerControllerB player = round.allPlayerScripts[i];
+                if (!Living(player)) continue;
+                Vector3 eyes = Eyes(player);
+                Vector3 chest = enemy.transform.position + Vector3.up * 1.6f;
+                Vector3 gap = chest - eyes;
+                float distance = Horizontal(player.transform.position, enemy.transform.position);
+                Vector3 look = Look(player);
+                look.y = 0f;
+                Vector3 flat = gap;
+                flat.y = 0f;
+                if (look.sqrMagnitude < 0.01f || flat.sqrMagnitude < 0.01f) continue;
+                float dot = Vector3.Dot(look.normalized, flat.normalized);
+                if (PlayerAct.Looking(dot, distance, Blocked(eyes, chest, gap))) return true;
+            }
+            return false;
+        }
+
+        private static bool Blocked(Vector3 from, Vector3 to, Vector3 gap)
+        {
+            float length = gap.magnitude;
+            if (length < 0.2f) return false;
+            RaycastHit hit;
+            if (!Physics.Raycast(from, gap / length, out hit, length, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) return false;
+            return hit.distance < length - 0.45f;
+        }
+
+        private static void StayNear(MaskedPlayerEnemy enemy, Act act)
+        {
+            PlayerControllerB player = Nearest(enemy, PlayerAct.WatchDistance + 4f);
+            if (player == null || enemy.agent == null || !OnMesh(enemy.agent)) return;
+            float gap = Horizontal(player.transform.position, enemy.transform.position);
+            float want = PlayerAct.FollowDistance(act.Temper);
+            bool moving = CrewMoving(act, player);
+            Vector3 spot = enemy.transform.position;
+            if (moving || gap < PlayerAct.CloseDistance(act.Temper) || gap > want + 0.8f)
+            {
+                Vector3 forward = player.transform.forward;
+                forward.y = 0f;
+                if (forward.sqrMagnitude < 0.01f)
+                {
+                    forward = player.transform.position - enemy.transform.position;
+                    forward.y = 0f;
+                }
+                if (forward.sqrMagnitude < 0.01f) return;
+                spot = player.transform.position - forward.normalized * want;
+            }
             NavMeshHit ground;
             if (NavMesh.SamplePosition(spot, out ground, 2f, NavMesh.AllAreas)) enemy.agent.SetDestination(ground.position);
+        }
+
+        private static bool OnMesh(NavMeshAgent agent)
+        {
+            if (agent == null || !agent.enabled) return false;
+            try { return agent.isOnNavMesh; }
+            catch (Exception) { return false; }
+        }
+
+        private static bool CrewMoving(Act act, PlayerControllerB player)
+        {
+            Vector3 pos = player.transform.position;
+            int id = (int)player.playerClientId;
+            if (act.LeadId != id)
+            {
+                act.LeadId = id;
+                act.LeadPos = pos;
+                act.LeadTime = Time.time;
+                act.LeadMoving = true;
+                return true;
+            }
+            if (Time.time - act.LeadTime < 0.25f) return act.LeadMoving;
+            Vector3 delta = pos - act.LeadPos;
+            delta.y = 0f;
+            act.LeadMoving = delta.sqrMagnitude > 0.04f;
+            act.LeadPos = pos;
+            act.LeadTime = Time.time;
+            return act.LeadMoving;
+        }
+
+        private static Vector3 Eyes(PlayerControllerB player)
+        {
+            if (player.gameplayCamera != null) return player.gameplayCamera.transform.position;
+            return player.transform.position + Vector3.up * 1.5f;
+        }
+
+        private static Vector3 Look(PlayerControllerB player)
+        {
+            if (player.gameplayCamera != null) return player.gameplayCamera.transform.forward;
+            return player.transform.forward;
         }
 
         private static PlayerControllerB Nearest(MaskedPlayerEnemy enemy, float range)
         {
             StartOfRound round = StartOfRound.Instance;
-            if (round == null || round.allPlayerScripts == null) return null;
-            float limit = range * range;
+            if (round == null || round.allPlayerScripts == null || enemy == null) return null;
+            float best = range * range;
             PlayerControllerB nearest = null;
-            float best = limit;
             for (int i = 0; i < round.allPlayerScripts.Length; i++)
             {
                 PlayerControllerB player = round.allPlayerScripts[i];
-                if (player == null || !player.isPlayerControlled || player.isPlayerDead) continue;
-                Vector3 gap = player.transform.position - enemy.transform.position;
-                gap.y = 0f;
-                float square = gap.sqrMagnitude;
+                if (!Living(player)) continue;
+                float square = HorizontalSquare(player.transform.position, enemy.transform.position);
                 if (square > best) continue;
                 best = square;
                 nearest = player;
             }
             return nearest;
+        }
+
+        private static bool Living(PlayerControllerB player)
+        {
+            return player != null && player.isPlayerControlled && !player.isPlayerDead;
+        }
+
+        private static float Horizontal(Vector3 a, Vector3 b)
+        {
+            return Mathf.Sqrt(HorizontalSquare(a, b));
+        }
+
+        private static float HorizontalSquare(Vector3 a, Vector3 b)
+        {
+            float x = a.x - b.x;
+            float z = a.z - b.z;
+            return x * x + z * z;
         }
     }
 }
