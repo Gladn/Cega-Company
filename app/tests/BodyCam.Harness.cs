@@ -7,6 +7,14 @@ static class BodyCamHarness
 
     public static void Main()
     {
+        string[] wall = { "map", "body", "outside" };
+        Assert(BodyCamFeed.CopyOriginalFeed(wall, 1, wall, 2), "Two slots on one monitor wall were treated as the same screen.");
+        wall[2] = "body";
+        Assert(wall[0] == "map" && wall[1] == "outside" && wall[2] == "body", "Moving the body camera overwrote another monitor.");
+        Assert(!BodyCamFeed.CopyOriginalFeed(wall, 2, wall, 2), "An already-correct slot was moved again.");
+        Assert(!BodyCamFeed.CopyOriginalFeed(wall, -1, wall, 2), "A missing old monitor slot was used.");
+        string[] oldSmall = { "body" };
+        Assert(BodyCamFeed.CopyOriginalFeed(oldSmall, 0, wall, 1) && oldSmall[0] == "outside", "Separate monitor renderers did not transfer the feed.");
         bool[] usable = { false, true, false, true };
         Assert(BodyCamFeed.OtherPlayer(0, 0, 4, index => usable[index]) == 1, "Local target did not move to the next usable player.");
         Assert(BodyCamFeed.OtherPlayer(2, 0, 4, index => usable[index]) == 2, "Another player's feed was replaced.");

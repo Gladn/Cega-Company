@@ -8,6 +8,15 @@ namespace CEGACompany
         public const float HeadY = 0f;
         public const float HeadZ = 0.125f;
 
+        internal static bool CopyOriginalFeed<T>(T[] oldScreen, int oldSlot, T[] newScreen, int newSlot)
+        {
+            if (oldSlot < 0 || oldSlot >= oldScreen.Length || newSlot < 0 || newSlot >= newScreen.Length)
+                return false;
+            if (ReferenceEquals(oldScreen, newScreen) && oldSlot == newSlot) return false;
+            oldScreen[oldSlot] = newScreen[newSlot];
+            return true;
+        }
+
         public static int OtherPlayer(int targeted, int local, int count, Func<int, bool> usable)
         {
             if (count <= 1 || targeted < 0 || targeted >= count) return targeted;
