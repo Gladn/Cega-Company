@@ -17,6 +17,7 @@ public sealed class DownloadRequest
     public required IReadOnlyList<string> Packages { get; init; }
     public int Concurrency { get; init; } = 4;
     public bool ParentHoldsInstallLock { get; init; }
+    public TimeSpan NetworkIdleTimeout { get; init; } = TimeSpan.FromSeconds(60);
     public Func<int, TimeSpan>? Delay { get; init; }
     public Action<DownloadProgress>? Progress { get; init; }
 }
@@ -160,7 +161,7 @@ public sealed class PackageDownloader
             var partial = destination + "." + Guid.NewGuid().ToString("N") + ".part";
             try
             {
-                var attemptResult = await DownloadOnceAsync(client, DownloadUrl(id), partial, cancellation);
+                var attemptResult = await DownloadOnceAsync(client, DownloadUrl(id), partial, request.NetworkIdleTimeout, cancellation);
                 if (attemptResult.Permanent != null) return new PackageFetch(id, destination, "failed", Verification, attemptResult.Permanent.Message, null);
                 if (!attemptResult.Ok)
                 {
@@ -210,21 +211,39 @@ public sealed class PackageDownloader
         public TimeSpan? RetryAfter;
     }
 
-    static async Task<Once> DownloadOnceAsync(HttpClient client, string url, string partial, CancellationToken cancellation)
+    static async Task<Once> DownloadOnceAsync(HttpClient client, string url, string partial, TimeSpan idleTimeout, CancellationToken cancellation)
     {
-        using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellation);
-        var code = (int)response.StatusCode;
-        if (code == 429 || code >= 500)
+        using var idle = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        idle.CancelAfter(idleTimeout);
+        try
         {
-            return new Once { RetryAfter = response.Headers.RetryAfter?.Delta, Error = new HttpRequestException("HTTP " + code) };
+            using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, idle.Token);
+            var code = (int)response.StatusCode;
+            if (code == 429 || code >= 500)
+            {
+                return new Once { RetryAfter = response.Headers.RetryAfter?.Delta, Error = new HttpRequestException("HTTP " + code) };
+            }
+            if (code == 404 || code is >= 400 and < 500)
+                return new Once { Permanent = new PermanentDownloadException(response.StatusCode) };
+            response.EnsureSuccessStatusCode();
+            idle.CancelAfter(idleTimeout);
+            await using var input = await response.Content.ReadAsStreamAsync(idle.Token);
+            await using var output = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            var buffer = new byte[81920];
+            while (true)
+            {
+                idle.CancelAfter(idleTimeout);
+                var count = await input.ReadAsync(buffer.AsMemory(), idle.Token);
+                if (count == 0) break;
+                idle.CancelAfter(Timeout.InfiniteTimeSpan);
+                await output.WriteAsync(buffer.AsMemory(0, count), cancellation);
+            }
+            return new Once { Ok = true };
         }
-        if (code == 404 || code is >= 400 and < 500)
-            return new Once { Permanent = new PermanentDownloadException(response.StatusCode) };
-        response.EnsureSuccessStatusCode();
-        await using var input = await response.Content.ReadAsStreamAsync(cancellation);
-        await using var output = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-        await input.CopyToAsync(output, cancellation);
-        return new Once { Ok = true };
+        catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+        {
+            throw new IOException($"Thunderstore не передавал данные в течение {idleTimeout.TotalSeconds:g} с.");
+        }
     }
 
     public static bool ValidArchive(string path) => ValidArchive(path, out _);
