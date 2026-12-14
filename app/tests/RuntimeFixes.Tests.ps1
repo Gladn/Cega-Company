@@ -7,7 +7,7 @@ $compiler=Join-Path $env:WINDIR 'Microsoft.NET/Framework/v4.0.30319/csc.exe'
 $exe=Join-Path $fixture 'Regression.exe'
 $fixSources = @(Get-ChildItem -LiteralPath (Join-Path $ReleaseRoot 'source/CEGA.RuntimeFixes') -Recurse -File -Filter '*.cs' | Sort-Object FullName | ForEach-Object FullName)
 $harnesses = @('RuntimeFixes.Harness.cs', 'GameplayFixes.Harness.cs', 'VoiceProfile.Harness.cs', 'CrewAppearance.Harness.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
-$gameplaySources = @('CEGAMimicBalance.cs', 'CEGAVoiceProfile.cs', 'CEGAVoiceLibrary.cs', 'CEGABackgroundMusic.cs', 'CEGACrewAppearance.cs', 'CEGACrewLook.cs') | ForEach-Object { Join-Path $ReleaseRoot ('source/'+$_) }
+$gameplaySources = @('CEGAMimicBalance.cs', 'CEGAVoiceProfile.cs', 'CEGAVoiceLibrary.cs', 'CEGALocalVoiceCapture.cs', 'CEGABackgroundMusic.cs', 'CEGACrewAppearance.cs', 'CEGACrewLook.cs') | ForEach-Object { Join-Path $ReleaseRoot ('source/'+$_) }
 & $compiler /nologo /codepage:65001 /target:exe /nowarn:0067,0649 ('/out:'+$exe) @harnesses @fixSources @gameplaySources
 if ($LASTEXITCODE -ne 0) { throw 'Fixture compilation failed.' }
 & $exe
@@ -22,6 +22,16 @@ try {
     }
 } finally { $assembly.Dispose() }
 Write-Host 'PASS: all four real ManuLib callbacks retain their UnityEvent and create a missing logger.'
+$casino = Get-Content -LiteralPath (Join-Path $ReleaseRoot 'extras/BepInEx/config/mrgrm7.LethalCasino.cfg') -Raw -Encoding UTF8
+if ($casino -notmatch '(?m)^OverallDifficulty = CEGA\s*$') { throw 'Casino difficulty preset still replaces the custom odds.' }
+function Sum-Casino([string]$pattern) {
+    $sum = 0
+    foreach ($match in [regex]::Matches($casino, $pattern)) { $sum += [double]$match.Groups[1].Value }
+    return $sum
+}
+if ([math]::Abs((Sum-Casino '(?m)^SlotsChance\w+ = ([0-9.]+)\s*$') - 100) -gt 0.01) { throw 'Slot chances do not add up to 100.' }
+if ([math]::Abs((Sum-Casino '(?m)^WheelChance\w+ = ([0-9.]+)\s*$') - 100) -gt 0.01) { throw 'Wheel chances do not add up to 100.' }
+Write-Host 'PASS: casino odds stay custom and add up to 100.'
 if ($PythonExecutable) {
     $assembly=[Mono.Cecil.AssemblyDefinition]::ReadAssembly((Join-Path $ReleaseRoot 'BepInEx/plugins/Y4NGZ313-Contracted/Y4NGZCompany.dll'))
     try {

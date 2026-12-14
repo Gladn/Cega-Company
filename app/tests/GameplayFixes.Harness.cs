@@ -73,7 +73,8 @@ public class EnemyType:Object {public string enemyName;public int MaxCount;}
 public class SpawnableEnemyWithRarity {public EnemyType enemyType;public int rarity;public SpawnableEnemyWithRarity(){}public SpawnableEnemyWithRarity(EnemyType e,int r){enemyType=e;rarity=r;} }
 public class SelectableLevel:Object {public string PlanetName;public bool spawnEnemiesAndScrap=true;public List<SpawnableEnemyWithRarity> Enemies=new List<SpawnableEnemyWithRarity>();}
 public class RoundManager:NetworkBehaviour {public static RoundManager Instance;public SelectableLevel currentLevel;public GameObject mapPropsContainer;public GameObject[] insideAINodes;public void GenerateNewFloor(){} }
-public class StartOfRound:NetworkBehaviour {public static StartOfRound Instance;public bool inShipPhase,shipHasLanded;public int collidersRoomMaskDefaultAndPlayers,currentLevelID=-1,randomMapSeed;public SelectableLevel currentLevel;public PlayerControllerB[] allPlayerScripts;public PlayerControllerB localPlayerController;public Camera spectateCamera;public UnlockableList unlockablesList;public GameObject audioListener;public Dissonance.DissonanceComms voiceChatModule;}
+public class PlayerPhysicsRegion:MonoBehaviour {public Transform physicsTransform;public bool disablePhysicsRegion;}
+public class StartOfRound:NetworkBehaviour {public static StartOfRound Instance;public bool inShipPhase,shipHasLanded;public int collidersRoomMaskDefaultAndPlayers,currentLevelID=-1,randomMapSeed;public SelectableLevel currentLevel;public PlayerControllerB[] allPlayerScripts;public PlayerControllerB localPlayerController;public Camera spectateCamera;public UnlockableList unlockablesList;public GameObject audioListener;public Dissonance.DissonanceComms voiceChatModule;public System.Collections.Generic.List<PlayerPhysicsRegion> CurrentPlayerPhysicsRegions;}
 public class UnlockableList {public List<object> unlockables=new List<object>();}
 public class GameNetworkManager:Object {public static GameNetworkManager Instance;public PlayerControllerB localPlayerController;}
 public class TimeOfDay:Object {public static TimeOfDay Instance;}
@@ -198,6 +199,7 @@ static class GameplayHarness {
  [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
  static void MysteryServerRpc(){Call("OnUnityLog","Only the owner can invoke a ServerRpc that requires ownership!","",LogType.Error);}
 }
+namespace LethalCasino.Custom { public class Jukebox:UnityEngine.MonoBehaviour { public bool powerOn; public UnityEngine.AudioSource audioSource; } }
 class DeathVoiceFixture {public PlayerControllerB playerControllerB;}
 class TrapFixture:NetworkBehaviour {
  public NetworkVariable<float> Cooldown=new NetworkVariable<float>(0);
