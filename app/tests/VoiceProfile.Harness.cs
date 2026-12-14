@@ -6,6 +6,7 @@ using System.Reflection.Emit;
 using BepInEx.Configuration;
 using CEGACompany;
 using UnityEngine;
+namespace NAudio.Wave { public class WaveFormat { public int SampleRate, Channels; } }
 class VoiceFixture {public EnemyAI ai;public AudioSource audioSource;}
 static class VoiceHarness {
  static Type t=typeof(VoiceProfile);
@@ -81,12 +82,17 @@ static class VoiceHarness {
   float[] once = Tone(8000, 2, 0.23);
   Assert(VoiceLibrary.Capture(once, 8000, own, 50) == 1 && VoiceLibrary.Capture(once, 8000, own, 60) == 0 && VoiceLibrary.Count == 1, "A near-duplicate took a second slot");
   string fifoDir = dir + "-fifo";
-  VoiceLibrary.UseFolder(fifoDir, own);
-  Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.03), 8000, own, 1) == 1, "Oldest phrase was not stored");
-  for (int i = 0; i < 60; i++) Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.04 + i * 0.004), 8000, own, 1000 + i) == 1, "Distinct phrase " + i + " was rejected");
+  VoiceLibrary.Open(true, true, false, 30, fifoDir, own);
+  long created = DateTime.UtcNow.Ticks;
+  Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.03), 8000, own, created) == 1, "Oldest phrase was not stored");
+  for (int i = 0; i < 60; i++) Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.04 + i * 0.004), 8000, own, created + 1 + i) == 1, "Distinct phrase " + i + " was rejected");
   bool oldestKept = false;
-  for (int i = 0; i < VoiceLibrary.Phrases.Count; i++) if (VoiceLibrary.Phrases[i].CreatedUtc == 1) oldestKept = true;
+  for (int i = 0; i < VoiceLibrary.Phrases.Count; i++) if (VoiceLibrary.Phrases[i].CreatedUtc == created) oldestKept = true;
   Assert(VoiceLibrary.Count == 60 && !oldestKept, "The oldest phrase was not evicted at 60");
+  VoiceLibrary.Close();
+  VoiceLibrary.Open(true, true, false, 30, fifoDir, own);
+  Assert(VoiceLibrary.Count == 60 && Directory.GetFiles(Path.Combine(fifoDir, "clips"), "*.wav").Length == 60,
+   "Closing and reopening lost saved phrases from a full archive");
   string pickDir = dir + "-pick";
   string bobPeer = VoiceLibrary.PeerForRecording("Decoded_Bob_4_99.wav", own, "Alice");
   string otherPeer = VoiceLibrary.PeerForRecording("C:/x/Decoded_Cool_Name_8_99.wav", own, "Alice");
@@ -141,6 +147,7 @@ static class VoiceHarness {
   Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.33), 8000, bobPeer, 70) == 0, "Another person's phrase was archived");
   Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.34), 8000, own, 71) == 1 && !File.Exists(Path.Combine(consent, "index.tsv")), "A session phrase was written to disk");
   string disk = dir + "-disk";
+  CheckOutgoingArchive(dir + "-outgoing", own);
   VoiceLibrary.Open(true, true, false, 30, disk, own);
   Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.35), 8000, own, DateTime.UtcNow.AddDays(-40).Ticks) == 1, "An old phrase was not stored");
   VoiceLibrary.Open(true, true, false, 30, disk, own);
@@ -164,5 +171,34 @@ static class VoiceHarness {
   VoiceLibrary.Open(false, false, true, 30, disk, own);
   Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.37), 8000, own, 80) == 0 && !File.Exists(Path.Combine(disk, "index.tsv")) && !Directory.Exists(Path.Combine(disk, "clips")), "Disabling the library left files or kept recording");
   try { Directory.Delete(dir, true); Directory.Delete(splitDir, true); Directory.Delete(dupDir, true); Directory.Delete(fifoDir, true); Directory.Delete(pickDir, true); Directory.Delete(playDir, true); Directory.Delete(consent, true); Directory.Delete(disk, true); Directory.Delete(legacy, true); } catch (Exception) {}
+ }
+ static void CheckOutgoingArchive(string dir, string own) {
+  try {
+   VoiceLibrary.Open(true, true, false, 30, dir, own);
+   LocalVoiceCapture.Discard();
+   long timestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+   LocalVoiceCapture.Drain(true, false, timestamp);
+   LocalVoiceCapture.AddSamples(new ArraySegment<float>(Tone(8000, 2, 0.43)), 8000, timestamp);
+   LocalVoiceCapture.Drain(false, true, timestamp);
+   Assert(VoiceLibrary.Count == 1, "Outgoing speech required a creature to play a sample before archiving");
+   VoiceLibrary.Close();
+   VoiceLibrary.Open(true, true, false, 30, dir, own);
+   var mimic = new MaskedPlayerEnemy();
+   Set("attempting", mimic);
+   object[] sample = new object[] { null, false, false };
+   Call("CompleteSample", sample);
+   Assert((bool)sample[2] && !(bool)sample[1] && sample[0] is AudioClip, "Mimic did not use a retained voice after a restart");
+   VoiceLibrary.NoteMimic(mimic.GetInstanceID(), false);
+   sample = new object[] { null, false, false };
+   Call("CompleteSample", sample);
+   Assert(!(bool)sample[2], "Mimic with a different voice donor used a local recording");
+   Call("AfterAttempt");
+   File.WriteAllText(Path.Combine(dir, "index.tsv"), "damaged");
+   VoiceLibrary.Close();
+   VoiceLibrary.Open(true, true, false, 30, dir, own);
+   Assert(VoiceLibrary.Count == 1 && Directory.GetFiles(Path.Combine(dir, "clips"), "*.wav").Length == 1,
+    "A damaged primary index discarded the recording preserved in the backup");
+   Console.WriteLine("PASS: outgoing speech, restart, empty live pool fallback, and backup index recovery.");
+  } finally { VoiceLibrary.Close(); if (Directory.Exists(dir)) Directory.Delete(dir, true); }
  }
 }
