@@ -4,6 +4,9 @@ using CEGA.Core;
 using Microsoft.Win32;
 
 var json = args.Any(arg => arg == "--json");
+var earlyCommand = args.FirstOrDefault(arg => !arg.StartsWith("--", StringComparison.Ordinal));
+if (earlyCommand == "download")
+    return await CEGA.Cli.DownloadCommand.Run(args);
 if (!KnownArguments(args))
 {
     Fail(json, "Команды: info, verify. Ключи: --root, --game, --json.");
@@ -44,7 +47,7 @@ try
         Console.WriteLine(JsonSerializer.Serialize(command == "info"
             ? (object)new
             {
-                installer = "0.2.0",
+                installer = InstallerVersion.Current,
                 product = catalog.Version,
                 game,
                 installed = Integrity.InstalledVersion(game),
@@ -54,7 +57,7 @@ try
             }
             : new
             {
-                installer = "0.2.0",
+                installer = InstallerVersion.Current,
                 product = catalog.Version,
                 game,
                 installed = Integrity.InstalledVersion(game),
@@ -68,7 +71,7 @@ try
     }
     else if (command == "info")
     {
-        Console.WriteLine("Установщик C#: 0.2.0");
+        Console.WriteLine("Установщик C#: " + InstallerVersion.Current);
         Console.WriteLine("Cega Company: " + catalog.Version);
         Console.WriteLine("Установленная сборка: " + Integrity.InstalledVersion(game));
         Console.WriteLine(game == null ? "Папка игры: не найдена." : "Папка игры: " + game);

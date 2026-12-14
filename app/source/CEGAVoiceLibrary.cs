@@ -33,7 +33,12 @@ namespace CEGACompany
         private static string localPeer = "";
         private static string activePeer;
         private static string lastPlayedId;
+        private static bool enabled;
+        private static bool sessionOnly;
+        private static bool localOnly;
+        private static AudioClip playing;
         internal static Func<double> Unit = null;
+        internal static bool Enabled { get { return enabled; } }
 
         internal static int Count { get { return phrases.Count; } }
         internal static string ActivePeer { get { return activePeer; } }
@@ -46,15 +51,45 @@ namespace CEGACompany
             return 1d / (1d + playCount);
         }
 
-        internal static void OpenDefault()
+        internal static string DefaultDirectory()
+        {
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CEGA Company", "Voices");
+        }
+
+        internal static string ReadLocalPeerFile()
         {
             string root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            string company = Path.Combine(root, "CEGA Company");
-            UseFolder(Path.Combine(company, "Voices"), ReadPeer(Path.Combine(company, "Diagnostics", "peer-id")));
+            return ReadPeer(Path.Combine(root, "CEGA Company", "Diagnostics", "peer-id"));
+        }
+
+        internal static void Open(bool allow, bool persist, bool deleteOnDisable, int maxAgeDays, string directory, string peer)
+        {
+            ReleaseClip();
+            enabled = allow;
+            sessionOnly = allow && !persist;
+            localOnly = true;
+            localPeer = peer == null ? "" : peer;
+            phrases.Clear();
+            activePeer = null;
+            lastPlayedId = null;
+            folder = null;
+            clipsFolder = null;
+            if (!allow)
+            {
+                if (deleteOnDisable) DeleteStore(directory);
+                return;
+            }
+            if (!persist) return;
+            UseFolder(directory, peer);
+            localOnly = true;
+            PruneAge(maxAgeDays);
         }
 
         internal static void UseFolder(string path, string peer)
         {
+            enabled = true;
+            sessionOnly = false;
+            localOnly = false;
             folder = path;
             clipsFolder = Path.Combine(path, "clips");
             localPeer = peer == null ? "" : peer;
@@ -72,6 +107,37 @@ namespace CEGACompany
             }
         }
 
+        private static void DeleteStore(string directory)
+        {
+            if (directory == null || directory.Length == 0 || !Directory.Exists(directory)) return;
+            if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) return;
+            try
+            {
+                string clips = Path.Combine(directory, "clips");
+                if (Directory.Exists(clips) && (File.GetAttributes(clips) & FileAttributes.ReparsePoint) == 0) Directory.Delete(clips, true);
+                string index = Path.Combine(directory, "index.tsv");
+                if (File.Exists(index)) File.Delete(index);
+                if (File.Exists(index + ".tmp")) File.Delete(index + ".tmp");
+            }
+            catch (Exception) { }
+        }
+
+        private static void PruneAge(int days)
+        {
+            if (days <= 0 || folder == null) return;
+            long cutoff = DateTime.UtcNow.AddDays(-days).Ticks;
+            bool changed = false;
+            for (int i = phrases.Count - 1; i >= 0; i--)
+            {
+                if (phrases[i].CreatedUtc >= cutoff) continue;
+                try { File.Delete(Path.Combine(clipsFolder, phrases[i].Id + ".wav")); }
+                catch (Exception) { }
+                phrases.RemoveAt(i);
+                changed = true;
+            }
+            if (changed) Save();
+        }
+
         internal static string PeerForRecording(string clipName, string ownPeer, string localPlayerName)
         {
             if (ownPeer == null || ownPeer.Length == 0) ownPeer = "peer-local";
@@ -87,7 +153,9 @@ namespace CEGACompany
 
         internal static int Capture(float[] mono, int frequency, string peerId, long createdUtc)
         {
-            if (folder == null || mono == null || !ValidPeer(peerId) || frequency < 8000 || frequency > 96000) return 0;
+            if (!enabled || mono == null || !ValidPeer(peerId) || frequency < 8000 || frequency > 96000) return 0;
+            if (localOnly && peerId != localPeer) return 0;
+            if (folder == null && !sessionOnly) return 0;
             List<float[]> slices = Slice(mono, frequency);
             int added = 0;
             for (int i = 0; i < slices.Count; i++)
@@ -97,7 +165,9 @@ namespace CEGACompany
 
         internal static void Remember(AudioClip clip, string peerId)
         {
-            if (folder == null || clip == null) return;
+            if (!enabled || clip == null) return;
+            if (localOnly && peerId != localPeer) return;
+            if (folder == null && !sessionOnly) return;
             float[] mono = ReadMono(clip);
             if (mono == null) return;
             Capture(mono, clip.frequency, peerId, DateTime.UtcNow.Ticks);
@@ -132,10 +202,18 @@ namespace CEGACompany
         {
             Phrase phrase = ChoosePhrase();
             if (phrase == null || phrase.Pcm == null || phrase.Pcm.Length == 0) return null;
+            ReleaseClip();
             AudioClip clip = AudioClip.Create("cega-voice", phrase.Pcm.Length, 1, phrase.Frequency, false);
             if (clip == null) return null;
             clip.SetData(phrase.Pcm, 0);
+            playing = clip;
             return clip;
+        }
+
+        internal static void ReleaseClip()
+        {
+            if (playing != null) UnityEngine.Object.Destroy(playing);
+            playing = null;
         }
 
         internal static void SetActivePeer(string peer) { activePeer = peer; }
@@ -204,13 +282,15 @@ namespace CEGACompany
             phrase.Pcm = pcm;
             try
             {
-                WriteWav(Path.Combine(clipsFolder, phrase.Id + ".wav"), pcm, frequency);
                 phrases.Add(phrase);
+                if (folder == null) return true;
+                WriteWav(Path.Combine(clipsFolder, phrase.Id + ".wav"), pcm, frequency);
                 Save();
                 return true;
             }
             catch (Exception)
             {
+                phrases.Remove(phrase);
                 return false;
             }
         }

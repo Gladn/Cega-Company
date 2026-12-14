@@ -22,6 +22,13 @@ try {
     $target=Join-Path $stage 'app'
     New-Item -ItemType Directory -Path $target | Out-Null
     foreach ($name in $runtime) { Copy-Item -LiteralPath (Join-Path $payload $name) -Destination (Join-Path $target $name) -Recurse -Force -ErrorAction Stop }
+    $repoRoot = if ((Split-Path -Leaf $payload) -eq 'app') { Split-Path -Parent $payload } else { $payload }
+    $cliProject = Join-Path $repoRoot 'installer\src\CEGA.Cli\CEGA.Cli.csproj'
+    if (!(Test-Path -LiteralPath $cliProject -PathType Leaf)) { throw 'C# installer project is missing.' }
+    $cliOut = Join-Path $target 'installer'
+    & dotnet publish $cliProject -c Release -r win-x64 --self-contained true -p:UseAppHost=true -o $cliOut --nologo
+    if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath (Join-Path $cliOut 'CEGA.Cli.exe') -PathType Leaf)) { throw 'C# installer publish failed.' }
+    Get-ChildItem -LiteralPath $cliOut -Recurse -File -Force | Where-Object { $_.Extension -in '.pdb','.xml' } | Remove-Item -Force
     Copy-Item -LiteralPath $license -Destination (Join-Path $target 'LICENSE') -ErrorAction Stop
     foreach ($name in @('START.cmd','README.md','Lethal_Company_Mods.md')) { Copy-Item -LiteralPath (Join-Path $documents $name) -Destination (Join-Path $stage $name) -Force -ErrorAction Stop }
     $config=Get-CegaVersion $target

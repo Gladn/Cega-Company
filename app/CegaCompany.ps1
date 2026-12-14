@@ -28,6 +28,23 @@ function Start-CegaConsole([string]$ReleaseRoot, [string]$ApplicationHome, [stri
     return $LASTEXITCODE
 }
 
+function Show-CegaEngine([string]$ReleaseRoot) {
+    $enginePath = Join-Path $ReleaseRoot 'source\engine.json'
+    $installerVersion = '0.3.0'
+    if (Test-Path -LiteralPath $enginePath -PathType Leaf) {
+        $engine = Get-Content -LiteralPath $enginePath -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($engine.installerVersion) { $installerVersion = [string]$engine.installerVersion }
+    }
+    $cli = Join-Path $ReleaseRoot 'installer\CEGA.Cli.exe'
+    $download = if (Test-Path -LiteralPath $cli -PathType Leaf) { 'C#' } else { 'PowerShell' }
+    Write-Host 'Installer Engine : Hybrid'
+    Write-Host "Installer Version: $installerVersion"
+    if ($download -eq 'C#') { Write-Host 'Runtime          : .NET 10 (в составе CLI)' }
+    else { Write-Host 'Runtime          : не используется, скачивание на PowerShell' }
+    Write-Host "Download Engine  : $download"
+    Write-Host 'Install Engine   : PowerShell'
+}
+
 function Show-CegaInformation {
     $documentRoot=Get-CegaPublicHome $AppHome
     $packages=@(Get-Content -LiteralPath (Join-Path $root 'MODS-LOCK.txt') | Where-Object { $_.Trim() })
@@ -42,6 +59,7 @@ function Show-CegaInformation {
     Write-Host "Состав: $($packages.Count) пакетов Thunderstore, $(@($catalog.localPlugins).Count) локальных плагина CEGA."
     Write-Host ('Список модов: '+(Join-Path $documentRoot 'Lethal_Company_Mods.md'))
     Write-Host ('Инструкция: '+(Join-Path $documentRoot 'README.md'))
+    Write-Host ('Что нового: '+(Join-Path $root 'CHANGELOG.md'))
     Write-Host ('Релизы: https://github.com/'+$config.repository+'/releases')
 }
 
@@ -77,6 +95,7 @@ try {
         if ($Action -eq 'Menu') {
             Write-Host ''
             Write-Host '===== CEGA COMPANY =====' -ForegroundColor Cyan
+            Show-CegaEngine $root
             Write-Host "Версия установщика: $($config.version)"
             Write-Host ('Установленная сборка: '+(Get-CegaInstalledVersion $game))
             Write-Host "Последняя версия GitHub: $updateStatus"

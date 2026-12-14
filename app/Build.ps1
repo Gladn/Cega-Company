@@ -164,8 +164,29 @@ function Test-ConfigCollision {
         $script:gameRoot = ''
     }
 }
+function Invoke-CegaPackageDownload([string[]]$PackageIds) {
+    $cli = Join-Path $base 'installer\CEGA.Cli.exe'
+    if (!(Test-Path -LiteralPath $cli -PathType Leaf)) {
+        Write-Host 'Download Engine : PowerShell'
+        Write-Host 'C# CLI нет в этой копии. Скачивание остаётся на прежнем коде.'
+        return
+    }
+    New-Item -ItemType Directory -Force -Path $cache | Out-Null
+    $list = Join-Path $cache 'cega-download-list.txt'
+    try {
+        $PackageIds | Set-Content -LiteralPath $list -Encoding UTF8
+        $arguments = @('download', '--cache', $cache, '--list', $list, '--json')
+        foreach ($readCache in $readCaches) { $arguments += @('--read-cache', $readCache) }
+        & $cli @arguments
+        if ($LASTEXITCODE -ne 0) { throw "C# download failed with exit $LASTEXITCODE. A second downloader will not continue." }
+        Write-Host 'Download Engine : C#'
+    } finally {
+        if (Test-Path -LiteralPath $list) { Remove-Item -LiteralPath $list -Force }
+    }
+}
 function Build {
     $locked = @(Get-Content -LiteralPath (Join-Path $base 'MODS-LOCK.txt') | Where-Object { $_.Trim() })
+    Invoke-CegaPackageDownload @($locked | Where-Object { $_ -notlike 'Y4NGZ313-Y4NGZContent-*' })
     foreach ($id in $roots) { Add-Package $id.Trim() }
     while ($queue.Count -gt 0) {
         $id = $queue.Dequeue()
