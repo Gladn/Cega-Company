@@ -19,7 +19,7 @@ function Get-CegaPublicHome([string]$ApplicationHome) {
 }
 
 function Test-CegaServiceName([string]$Name) {
-    return ($Name -in @('CegaCompany.ps1','Common.ps1','AutoInstall.ps1','Build.ps1','Remove.ps1','Update.ps1','Validation.ps1','Presets.ps1','Compatibility.ps1','COMPATIBILITY.md','version.json','mods.txt','MODS-LOCK.txt','release-manifest.json','extras','source','tests','package-cache','.cega','BepInEx','dist','LAST-INSTALL.txt') -or $Name -like 'BuildInfo-*' -or $Name -like 'BepInEx-backup-*')
+    return ($Name -in @('CegaCompany.ps1','Common.ps1','AutoInstall.ps1','Build.ps1','Remove.ps1','Update.ps1','Validation.ps1','Presets.ps1','Compatibility.ps1','MODS.md','CHANGELOG.md','CONFIGURATION.md','COMPATIBILITY.md','KNOWN-ISSUES.md','TESTING.md','LOCALIZATION.md','version.json','mods.txt','MODS-LOCK.txt','release-manifest.json','extras','source','tests','package-cache','.cega','BepInEx','dist','LAST-INSTALL.txt') -or $Name -like 'BuildInfo-*' -or $Name -like 'BepInEx-backup-*')
 }
 
 function Set-CegaReleaseVisibility([string]$Root) {

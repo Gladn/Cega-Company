@@ -29,11 +29,9 @@ Add-Line "Версия сборки: **$releaseVersion Lite**. Обновлен�
 Add-Line
 Add-Line "Основных пакетов: **$($rootIds.Count)**. Дополнительных пакетов и библиотек: **$($dependencies.Count)**. Всего пакетов Thunderstore: **$($ids.Count)**. Локальных плагинов CEGA: **$($localPlugins.Count)**. Музыкальный пакет является источником аудиоконтента для отдельного фонового плеера."
 Add-Line
-Add-Line $catalog.validationNote
+Add-Line '## Основные пакеты и источники контента'
 Add-Line
-Add-Line '## Основные пакеты'
-Add-Line
-Add-Line '| № | Мод / пакет | Версия | Что делает в этой сборке |'
+Add-Line '| № | Мод / пакет | Версия | Назначение |'
 Add-Line '|---:|---|---|---|'
 $number = 0
 foreach ($id in $rootIds) {
@@ -66,7 +64,7 @@ foreach ($entry in @($catalog.localContent)) {
 Add-Line
 Add-Line '## Дополнительные пакеты и зависимости'
 Add-Line
-Add-Line 'Библиотеки, загрузчик, патчеры и составные части основных модов. Четыре пакета лун Starlancer входят в общий набор StarlancerMoons.'
+Add-Line 'Библиотеки, загрузчик, патчеры и контент, который требуется основным пакетам.'
 Add-Line
 Add-Line '| Пакет | Версия |'
 Add-Line '|---|---|'
@@ -75,16 +73,8 @@ foreach ($id in $dependencies) {
     Add-Line "| $($package.Key) | $($package.Version) |"
 }
 Add-Line
-Add-Line '## Настройки и управление'
+Add-Line '## Документация'
 Add-Line
-foreach ($note in $catalog.notes) { Add-Line "- $note" }
-Add-Line
-Add-Line '## Установка и проверка'
-Add-Line
-Add-Line "Распакуйте весь ZIP в новую папку, закройте игру и запустите **START.cmd**. Архив Lite не содержит кеша или музыкальных файлов: недостающие пакеты скачиваются при сборке. Предыдущие файлы модов сохраняются вне папки игры в LethalCompany-ModBackups. Сохранения игры сборщик не изменяет."
-Add-Line
-Add-Line "Точные идентификаторы пакетов и версии: [$lockName]($lockLink). Инструкция: [README.md](README.md)."
-Add-Line
-Add-Line 'Список обновляется и включается в архив при каждом следующем выпуске сборки. Версии, состав и описания сверяются с файлами этого выпуска.'
+Add-Line "Установка и ссылки на настройки, совместимость, проверки и историю выпусков — в [README.md](README.md). Точные идентификаторы пакетов перечислены в [$lockName]($lockLink)."
 Set-Content -LiteralPath (Join-Path $documentRoot 'Lethal_Company_Mods.md') -Value $lines.ToArray() -Encoding UTF8
 Write-Host "Updated Lethal_Company_Mods.md: $releaseVersion, $($rootIds.Count) primary, $($dependencies.Count) additional, $($localPlugins.Count) local."
