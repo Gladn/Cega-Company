@@ -8,6 +8,12 @@
 
 Схема и Swagger: `/api/v1/openapi.json` и `/api/docs`. `/api/v1/health` проверяет процесс, `/api/v1/health/ready` проверяет SQLite. Оба не требуют токена.
 
+## Кеш модов
+
+Пункт 9 запрашивает `/api/v1/package-cache/<ключ>/package-cache.zip` и соседний файл `package-cache.zip.sha256`. Ключ вычисляет `Get-CegaPackageCacheKey` из `app/source/PackageCache.ps1` по идентификаторам из `MODS-LOCK.txt`, исключая встроенный голосовой пакет `Y4NGZ313-Y4NGZContent`.
+
+Положите оба файла в `/opt/cega-diagnostics/downloads/<ключ>/`. ZIP должен содержать ровно скачиваемые пакеты по путям `package-cache/<идентификатор>.zip`. Проверочный файл использует формат `sha256sum` для `package-cache.zip`. Сначала загрузите архив во временный файл и проверьте его SHA-256. Nginx отдаёт файлы из этого каталога на чтение и поддерживает диапазоны для докачки.
+
 ## CI
 
 Push в `main`, который меняет этот каталог или workflow, прогоняет тесты, публикует образ и выкладывает его. Pull request только тестируется. Ручной запуск с параметром `deploy` делает то же самое из `main`.
