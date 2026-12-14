@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.bodycam", "CEGA Body Cam", "1.0.0")]
+    [BepInPlugin("cega.company.bodycam", "CEGA Body Cam", "1.1.0")]
     [BepInDependency("Zaggy1024.OpenBodyCams", BepInDependency.DependencyFlags.HardDependency)]
     public sealed class BodyCam : BaseUnityPlugin
     {
@@ -21,10 +21,9 @@ namespace CEGACompany
         private static FieldInfo externalCamera;
         private static FieldInfo mapRenderer;
         private static FieldInfo bodyCam;
-        private static FieldInfo targetedPlayer;
-        private static MethodInfo setTarget;
         private static MethodInfo updateScreen;
         private static PropertyInfo betterMonitors;
+        private static PlayerControllerB viewedPlayer;
 
         private void Awake()
         {
@@ -47,7 +46,6 @@ namespace CEGACompany
             externalCamera = AccessTools.Field(ship, "ExternalCameraRenderer");
             mapRenderer = AccessTools.Field(sync, "MapRenderer");
             bodyCam = AccessTools.Field(sync, "BodyCam");
-            setTarget = frame;
             if (frame == null || watch == null || place == null || cameraTransform == null || renderersToHide == null
                 || monitorRenderer == null || monitorMaterialIndex == null || monitorDisabledMaterial == null
                 || updateScreen == null || mainBodyCam == null || externalCamera == null || mapRenderer == null || bodyCam == null)
@@ -55,9 +53,13 @@ namespace CEGACompany
             betterMonitors = compatibility == null ? null : AccessTools.Property(compatibility, "BetterMonitorsEnabled");
             Harmony harmony = new Harmony("cega.company.bodycam");
             harmony.Patch(place, postfix: new HarmonyMethod(typeof(BodyCam), "UseLargeRightMonitor"));
-            harmony.Patch(watch, postfix: new HarmonyMethod(typeof(BodyCam), "WatchSomeoneElse"));
+            MethodInfo available = FindGetter("BodyCamsAreAvailable");
+            if (available != null) harmony.Patch(available, prefix: new HarmonyMethod(typeof(BodyCam), "BodyCamStaysAvailable"));
+            MethodInfo tick = AccessTools.Method(sync, "Update", Type.EmptyTypes);
+            if (tick != null) harmony.Patch(tick, postfix: new HarmonyMethod(typeof(BodyCam), "KeepFeedInFacility"));
+            harmony.Patch(frame, postfix: new HarmonyMethod(typeof(BodyCam), "ShowPlayerEyes"));
             harmony.Patch(frame, postfix: new HarmonyMethod(typeof(BodyCam), "FrameMimicLikePlayer"));
-            Logger.LogInfo("Body cam stays on the large right monitor for every player, including mimics.");
+            Logger.LogInfo("Body cam stays on the large right monitor and shows the selected player's own view, including inside the facility.");
         }
 
         private static void UseLargeRightMonitor()
@@ -96,25 +98,58 @@ namespace CEGACompany
             return -1;
         }
 
-        private static void WatchSomeoneElse(object __instance)
+        private static bool BodyCamStaysAvailable(ref bool __result)
         {
-            object map = mapRenderer.GetValue(__instance);
+            __result = true;
+            return false;
+        }
+
+        private static void KeepFeedInFacility(object __instance)
+        {
+            if (__instance == null || bodyCam == null) return;
             object cam = bodyCam.GetValue(__instance);
-            if (map == null || cam == null || StartOfRound.Instance == null) return;
-            if (targetedPlayer == null || targetedPlayer.DeclaringType != map.GetType())
-                targetedPlayer = AccessTools.Field(map.GetType(), "targetedPlayer");
-            if (targetedPlayer == null) return;
-            PlayerControllerB target = targetedPlayer.GetValue(map) as PlayerControllerB;
-            PlayerControllerB local = StartOfRound.Instance.localPlayerController;
-            PlayerControllerB[] players = StartOfRound.Instance.allPlayerScripts;
-            if (target == null || local == null || players == null || target != local) return;
-            int next = BodyCamFeed.OtherPlayer(Array.IndexOf(players, local), Array.IndexOf(players, local), players.Length, delegate(int index)
+            if (cam == null) return;
+            PropertyInfo force = cam.GetType().GetProperty("ForceTargetInvalid", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            if (force != null && force.CanWrite) force.SetValue(cam, false, null);
+            AttachToEyes(cam, viewedPlayer);
+        }
+
+        private static void ShowPlayerEyes(object __instance, PlayerControllerB player)
+        {
+            viewedPlayer = player;
+            AttachToEyes(__instance, player);
+        }
+
+        private static void AttachToEyes(object component, PlayerControllerB player)
+        {
+            if (component == null || player == null || player.isPlayerDead || player.gameplayCamera == null) return;
+            Transform camera = cameraTransform.GetValue(component) as Transform;
+            if (camera == null) return;
+            Transform eyes = player.gameplayCamera.transform;
+            if (camera.parent != eyes) camera.SetParent(eyes, false);
+            camera.localPosition = Vector3.zero;
+            camera.localRotation = Quaternion.identity;
+            Camera lens = camera.GetComponent<Camera>();
+            if (lens == null) lens = camera.GetComponentInChildren<Camera>();
+            if (lens != null) lens.fieldOfView = player.gameplayCamera.fieldOfView;
+        }
+
+        private static MethodInfo FindGetter(string propertyName)
+        {
+            foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
             {
-                PlayerControllerB player = players[index];
-                return player != null && (player.isPlayerControlled || (player.isPlayerDead && player.redirectToEnemy != null));
-            });
-            if (next < 0 || next >= players.Length || players[next] == null || players[next] == local) return;
-            setTarget.Invoke(cam, new object[] { players[next] });
+                Type[] types;
+                try { types = assembly.GetTypes(); }
+                catch (ReflectionTypeLoadException error) { types = error.Types; }
+                if (types == null) continue;
+                foreach (Type type in types)
+                {
+                    if (type == null || type.Namespace == null || !type.Namespace.StartsWith("OpenBodyCams", StringComparison.Ordinal)) continue;
+                    PropertyInfo property = type.GetProperty(propertyName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance);
+                    if (property != null && property.GetGetMethod(true) != null) return property.GetGetMethod(true);
+                }
+            }
+            return null;
         }
 
         private static void FrameMimicLikePlayer(object __instance, PlayerControllerB player)

@@ -156,14 +156,15 @@ class Harness {
   Func<float> level = () => (float)target.Invoke(plugin, args);
   Assert(Math.Abs(level() - 0.12f) < 0.001f, "Ship/background reference volume changed");
   player.isInsideFactory = true;
-  Assert(Math.Abs(level() - 0.06f) < 0.001f, "Facility background was not reduced");
+  Assert(Math.Abs(level() - 0f) < 0.001f, "Facility background was not silenced");
   player.isInHangarShipRoom = true;
-  Assert(Math.Abs(level() - 0.12f) < 0.001f, "Facility volume leaked onto ship");
+  Assert(Math.Abs(level() - 0.12f) < 0.001f, "Facility silence leaked onto ship");
   player.isInHangarShipRoom = false;
+  player.isInsideFactory = false;
   Time.unscaledDeltaTime = 0.05f;
   Time.unscaledTime = 5f; update.Invoke(plugin,args);
   float talking = level();
-  Assert(talking < 0.06f && talking > 0.018f, "Voice duck attack jumped or did not start");
+  Assert(talking < 0.12f && talking > 0.05f, "Voice duck attack jumped or did not start");
   speaker.IsSpeaking = false;
   Time.unscaledTime = 5.12f; update.Invoke(plugin,args);
   Assert(level() < talking, "Short pause cut the voice hold");
