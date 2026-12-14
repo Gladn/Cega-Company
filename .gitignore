@@ -20,3 +20,7 @@
 /app/LAST-INSTALL.txt
 /app/release-manifest.json
 /app/dist/
+
+# C# installer build output
+/installer/**/bin/
+/installer/**/obj/
