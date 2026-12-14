@@ -76,6 +76,22 @@ function Assert-DirectChild([string]$Path, [string]$Parent) {
     if ((Split-Path -Parent $full) -ine $expected) { throw "Unsafe destination: $Path" }
 }
 
+function Remove-CegaOldChildren([string]$Parent, [string]$Filter, [int]$Keep = 2) {
+    if ($Keep -lt 1) { throw 'At least one copy must be retained.' }
+    if (!(Test-Path -LiteralPath $Parent -PathType Container)) { return }
+    $parentFull = [IO.Path]::GetFullPath($Parent).TrimEnd('\')
+    if ((Get-Item -LiteralPath $parentFull -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Refusing to prune a link: $parentFull" }
+    $items = @(Get-ChildItem -LiteralPath $parentFull -Force -Directory -Filter $Filter | Sort-Object LastWriteTime, Name -Descending)
+    $removed = 0
+    foreach ($old in @($items | Select-Object -Skip $Keep)) {
+        Assert-DirectChild $old.FullName $parentFull
+        if ($old.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Refusing to delete a link: $($old.FullName)" }
+        Remove-Item -LiteralPath $old.FullName -Recurse -Force -ErrorAction Stop
+        $removed++
+    }
+    if ($removed -gt 0) { Write-Host "Kept $Keep newest copies in $parentFull and removed $removed older ones." }
+}
+
 function Backup-LethalSaves([string]$Backup, [string]$SaveRoot = (Join-Path $env:USERPROFILE 'AppData\LocalLow\ZeekerssRBLX\Lethal Company')) {
     if (!(Test-Path -LiteralPath $SaveRoot -PathType Container)) { return }
     $items = @((Get-Item -LiteralPath $SaveRoot -Force)) + @(Get-ChildItem -LiteralPath $SaveRoot -Recurse -Force -ErrorAction Stop)
@@ -157,6 +173,7 @@ function Install-LethalMods([string]$Target, [string]$BuiltBep, [string]$Report)
         }
         Write-Host "INSTALLED: $Target" -ForegroundColor Green
         Write-Host "Previous mod files saved outside the game: $backup" -ForegroundColor Yellow
+        Remove-CegaOldChildren $backupRoot '*' 2
         return $backup
     } finally {
         # Remove only the empty directory created by this installation.

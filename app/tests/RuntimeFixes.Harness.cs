@@ -12,7 +12,7 @@ using Object = UnityEngine.Object;
 using Unity.Netcode;
 using LethalLevelLoader;
 
-namespace BepInEx.Logging { public class ManualLogSource { public List<string> Warnings=new List<string>();public void LogInfo(object x){} public void LogDebug(object x){} public void LogWarning(object x){Warnings.Add(x.ToString());} public void LogError(object x){} } }
+namespace BepInEx.Logging { public class ManualLogSource { public List<string> Infos=new List<string>();public List<string> Warnings=new List<string>();public List<string> Errors=new List<string>();public void LogInfo(object x){Infos.Add(x.ToString());} public void LogDebug(object x){} public void LogWarning(object x){Warnings.Add(x.ToString());} public void LogError(object x){Errors.Add(x.ToString());} } }
 namespace Dissonance {
  public class VoicePlayerState {
   public bool IsSpeaking, IsLocalPlayer, IsLocallyMuted;
@@ -58,6 +58,7 @@ namespace HarmonyLib {
   public static Type TypeByName(string n){return null;}
   public static FieldInfo Field(Type t,string n){while(t!=null){var f=t.GetField(n,BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance|BindingFlags.Static);if(f!=null)return f;t=t.BaseType;}return null;}
   public static MethodInfo Method(Type t,string n,Type[] p=null){return p==null?t.GetMethod(n,BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Static|BindingFlags.Instance):t.GetMethod(n,p);}
+  public static MethodInfo DeclaredMethod(Type t,string n,Type[] p=null){var flags=BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Static|BindingFlags.Instance|BindingFlags.DeclaredOnly;return p==null?t.GetMethod(n,flags):t.GetMethod(n,flags,null,p,null);}
   public static MethodInfo[] GetDeclaredMethods(Type t){return t.GetMethods();}
   public static MethodInfo PropertySetter(Type t,string n){return t.GetProperty(n).GetSetMethod(true);}
   public static PropertyInfo Property(Type t,string n){return t.GetProperty(n,BindingFlags.Static|BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public);}
@@ -83,7 +84,7 @@ namespace UnityEngine {
   public T[] GetComponentsInChildren<T>(bool inactive) where T:Component {var result=new List<T>();foreach(var c in components.Values)if(c is T)result.Add((T)c);return result.ToArray();}
   public static GameObject Find(string p){foreach(var g in all)if(g.name==p && g.active && !g.destroyed)return g;return null;}
  }
- public class Transform:Component {public Dictionary<string,Transform> children=new Dictionary<string,Transform>();public Vector3 position;public bool throwOnParent,syncDuringParent; public void SetParent(Transform p,bool keep){var n=GetComponent<NetworkObject>();syncDuringParent=n!=null&&n.AutoObjectParentSync;if(throwOnParent)throw new InvalidOperationException("fixture");} public Transform Find(string p){Transform t;return children.TryGetValue(p,out t)?t:null;} }
+ public class Transform:Component {public Dictionary<string,Transform> children=new Dictionary<string,Transform>();public Vector3 position;public bool throwOnParent,syncDuringParent; public int childCount {get{return children.Count;}} public void SetParent(Transform p,bool keep){var n=GetComponent<NetworkObject>();syncDuringParent=n!=null&&n.AutoObjectParentSync;if(throwOnParent)throw new InvalidOperationException("fixture");} public Transform Find(string p){Transform t;return children.TryGetValue(p,out t)?t:null;} }
  public struct Vector3 {
   public float x,y,z;
   public float sqrMagnitude {get{return x*x+y*y+z*z;}}
@@ -121,7 +122,7 @@ namespace UnityEngine {
  public static class Resources {public static List<MenuManager> menus=new List<MenuManager>();public static List<EnemyType> enemies=new List<EnemyType>();public static T[] FindObjectsOfTypeAll<T>(){return typeof(T)==typeof(EnemyType)?(T[])(object)enemies.ToArray():(T[])(object)menus.ToArray();}}
 }
 namespace UnityEngine.InputSystem {public enum Key {None,F6,F7} public class Button {public bool wasPressedThisFrame;} public class Keyboard {public static Keyboard current;public Button this[Key k]{get{return new Button();}}} }
-namespace UnityEngine.SceneManagement {public enum LoadSceneMode {Single} public struct Scene {public GameObject[] roots;public bool IsValid(){return roots!=null;}public bool isLoaded {get{return roots!=null;}} public GameObject[] GetRootGameObjects(){return roots;}} public static class SceneManager {public static event Action<Scene,LoadSceneMode> sceneLoaded;} }
+namespace UnityEngine.SceneManagement {public enum LoadSceneMode {Single} public struct Scene {public string name;public GameObject[] roots;public bool IsValid(){return roots!=null;}public bool isLoaded {get{return roots!=null;}} public GameObject[] GetRootGameObjects(){return roots;}} public static class SceneManager {public static Scene active;public static Scene GetActiveScene(){return active;} public static event Action<Scene,LoadSceneMode> sceneLoaded;} }
 namespace UnityEngine.Networking {
  public class DownloadHandlerAudioClip {public bool streamAudio;public static AudioClip GetContent(UnityWebRequest x){return new AudioClip();}}
  public class UnityWebRequest:IDisposable {public enum Result {Success} public Result result;public string error;public object downloadHandler=new DownloadHandlerAudioClip();public object SendWebRequest(){return null;}public void Dispose(){} }
@@ -135,7 +136,8 @@ namespace LethalLevelLoader {
 namespace Unity.Netcode {
  public enum NetworkPrefabOverride {None,Prefab}
  public class NetworkPrefab {public GameObject Prefab;public NetworkPrefabOverride Override;public bool InvalidHash;uint hash;public uint SourcePrefabGlobalObjectIdHash {get {if(InvalidHash)throw new InvalidOperationException();return hash;}set{hash=value;}}}
- public class NetworkPrefabs {public Dictionary<uint,NetworkPrefab> NetworkPrefabOverrideLinks=new Dictionary<uint,NetworkPrefab>();}
+ public class NetworkPrefabs {public Dictionary<uint,NetworkPrefab> NetworkPrefabOverrideLinks=new Dictionary<uint,NetworkPrefab>();public List<NetworkPrefab> registered=new List<NetworkPrefab>();public IReadOnlyList<NetworkPrefab> Prefabs {get{return registered;}}}
+ public class NetworkConfig {public NetworkPrefabs Prefabs=new NetworkPrefabs();}
 }
 class ContentBase {public ExtendedItem Content;} class ItemConfig:ContentBase {}
 class Harness {
@@ -222,7 +224,18 @@ class Harness {
   var same=new NetworkPrefab {Prefab=prefab.Prefab,SourcePrefabGlobalObjectIdHash=12};object[] args={prefabs,same,true};Assert(!(bool)skip.Invoke(null,args)&&!(bool)args[2],"Identical prefab should be rejected before duplicate logging");
   var conflict=new NetworkPrefab {Prefab=new GameObject("other"),SourcePrefabGlobalObjectIdHash=12};Assert((bool)skip.Invoke(null,new object[]{prefabs,conflict,true}),"Different prefab conflict must reach original validation");
   var invalid=new NetworkPrefab {Prefab=new GameObject("invalid"),InvalidHash=true};Assert((bool)skip.Invoke(null,new object[]{prefabs,invalid,true}),"Malformed prefab must reach original validation");
-  var zero=new NetworkPrefab {Prefab=prefab.Prefab,SourcePrefabGlobalObjectIdHash=0};prefabs.NetworkPrefabOverrideLinks[0]=zero;Assert((bool)skip.Invoke(null,new object[]{prefabs,zero,true}),"Zero hashes must remain visible to original registration");
+  var zero=new NetworkPrefab {Prefab=prefab.Prefab,SourcePrefabGlobalObjectIdHash=0};prefabs.NetworkPrefabOverrideLinks[0]=zero;Assert((bool)skip.Invoke(null,new object[]{prefabs,zero,true})&&zero.SourcePrefabGlobalObjectIdHash==0,"Zero hashes must remain visible to original registration");
+  var flags=BindingFlags.Static|BindingFlags.NonPublic;var fixLog=(BepInEx.Logging.ManualLogSource)typeof(PrefabRegistrationFix).GetField("log",flags).GetValue(null);fixLog.Infos.Clear();fixLog.Warnings.Clear();fixLog.Errors.Clear();
+  typeof(PrefabRegistrationFix).GetField("reported",flags).SetValue(null,new HashSet<string>());typeof(PrefabRegistrationFix).GetField("registrationSequence",flags).SetValue(null,0);typeof(PrefabRegistrationFix).GetField("zeroHashEntries",flags).SetValue(null,0);typeof(PrefabRegistrationFix).GetField("conflictEntries",flags).SetValue(null,0);typeof(PrefabRegistrationFix).GetField("lastMapKey",flags).SetValue(null,null);
+  var fresh=new NetworkPrefabs();var keyObject=new GameObject("KeySpawner");keyObject.AddComponent<NetworkObject>();var key=new NetworkPrefab {Prefab=keyObject,SourcePrefabGlobalObjectIdHash=0};object[] keyArgs={fresh,key,true};Assert((bool)skip.Invoke(null,keyArgs)&&(bool)keyArgs[2]&&key.SourcePrefabGlobalObjectIdHash==0,"Zero hash must reach original registration unchanged");
+  Assert(fixLog.Warnings.Exists(w=>w.Contains("Zero GlobalObjectIdHash")&&w.Contains("KeySpawner")&&w.Contains("net=1")&&w.Contains("scene=")&&w.Contains("caller=")),"Zero hash was not described");
+  fresh.NetworkPrefabOverrideLinks[0]=key;fresh.registered.Add(key);var nut=new NetworkPrefab {Prefab=new GameObject("NutcrackerSpawnerPrefab"),SourcePrefabGlobalObjectIdHash=0};object[] nutArgs={fresh,nut,true};Assert((bool)skip.Invoke(null,nutArgs)&&(bool)nutArgs[2]&&nut.SourcePrefabGlobalObjectIdHash==0,"Second zero hash must stay rejected by the original method");
+  Assert(fixLog.Errors.Exists(e=>e.Contains("DIFFERENT")&&e.Contains("KeySpawner")&&e.Contains("NutcrackerSpawnerPrefab")&&e.Contains("existingIndex=0")&&e.Contains("hashes were not changed")),"Zero-hash collision did not compare prefab structure");
+  var doorA=new GameObject("Loungedoor");var doorB=new GameObject("Loungedoor");var copies=new NetworkPrefabs();var firstDoor=new NetworkPrefab {Prefab=doorA,SourcePrefabGlobalObjectIdHash=188745222};copies.NetworkPrefabOverrideLinks[188745222]=firstDoor;copies.registered.Add(firstDoor);var secondDoor=new NetworkPrefab {Prefab=doorB,SourcePrefabGlobalObjectIdHash=188745222};object[] copyArgs={copies,secondDoor,true};Assert((bool)skip.Invoke(null,copyArgs)&&(bool)copyArgs[2]&&firstDoor.SourcePrefabGlobalObjectIdHash==188745222&&secondDoor.SourcePrefabGlobalObjectIdHash==188745222,"Identical copy must not have its hash rewritten");
+  Assert(fixLog.Errors.Exists(e=>e.Contains("identical-copy")&&e.Contains("188745222")),"Identical prefab copies were not identified");
+  var ordered=new List<NetworkPrefab>{firstDoor,key};var swapped=new List<NetworkPrefab>{key,firstDoor};var hashOf=(System.Func<IReadOnlyList<NetworkPrefab>,ulong>)(list=> (ulong)Method(typeof(PrefabRegistrationFix),"ComputeNetworkMapHash").Invoke(null,new object[]{list}));ulong mapA=hashOf(ordered);Assert(mapA==hashOf(ordered)&&mapA!=hashOf(swapped),"Network prefab map hash is not stable or ignores order");
+  NetworkManager.Singleton=new NetworkManager {IsServer=true,NetworkConfig=new NetworkConfig{Prefabs=copies}};var round=new RoundManager {currentLevel=new SelectableLevel{PlanetName="Experimentation"}};Method(typeof(PrefabRegistrationFix),"LogLevelNetworkMap").Invoke(null,new object[]{round,58088356,7});Method(typeof(PrefabRegistrationFix),"LogLevelNetworkMap").Invoke(null,new object[]{round,58088356,7});Assert(fixLog.Infos.Count==1&&fixLog.Infos[0].Contains("phase=landing")&&fixLog.Infos[0].Contains("role=host")&&fixLog.Infos[0].Contains("seed=58088356")&&fixLog.Infos[0].Contains("mapHash=")&&fixLog.Infos[0].Contains("zeroHashes=")&&fixLog.Infos[0].Contains("collisions="),"Landing snapshot missing or duplicated");
+  var ship=new StartOfRound {currentLevel=new SelectableLevel{PlanetName="Company"},currentLevelID=3};Method(typeof(PrefabRegistrationFix),"LogLobbyNetworkMap").Invoke(null,new object[]{ship});Assert(fixLog.Infos.Count==2&&fixLog.Infos[1].Contains("phase=lobby")&&fixLog.Infos[1].Contains("seed=0")&&fixLog.Infos[1].Contains("Company"),"Lobby snapshot missing");
   var call=new HarmonyLib.CodeInstruction(OpCodes.Call,typeof(GameObject).GetMethod("Find"));var untouched=new HarmonyLib.CodeInstruction(OpCodes.Nop,null);
   var instructions=(IEnumerable<HarmonyLib.CodeInstruction>)Method(typeof(SaveMenuFix),"FindInactiveMenuObjects").Invoke(null,new object[]{new[]{call,untouched}});foreach(var i in instructions){}
   Assert(((MethodInfo)call.operand).Name=="FindMenuObject"&&untouched.opcode==OpCodes.Nop,"Transpiler changed unrelated instruction");

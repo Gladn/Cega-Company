@@ -32,7 +32,7 @@ namespace UnityEngine {
 namespace Unity.Netcode {
  public enum Stage {Send,Execute}
  public class NetworkBehaviour:MonoBehaviour {public bool IsServer,IsSpawned=true;public Stage __rpc_exec_stage;}
- public class NetworkManager {public static NetworkManager Singleton;public bool IsServer;}
+ public class NetworkManager {public static NetworkManager Singleton;public bool IsServer;public NetworkConfig NetworkConfig=new NetworkConfig();}
  public class NetworkObject:Component {public bool IsSpawned=true,AutoObjectParentSync=true;}
  public class NetworkVariable<T> {T value;public bool AllowWrite=true;public int Writes;public NetworkVariable(T x){value=x;}public T Value {get{return value;}set{if(!AllowWrite)throw new Exception("Client wrote server variable");this.value=value;Writes++;}}public void Receive(T x){value=x;}}
 }
@@ -57,9 +57,9 @@ namespace UnityEngine.AI {
 }
 public class EnemyType:Object {public string enemyName;public int MaxCount;}
 public class SpawnableEnemyWithRarity {public EnemyType enemyType;public int rarity;public SpawnableEnemyWithRarity(){}public SpawnableEnemyWithRarity(EnemyType e,int r){enemyType=e;rarity=r;} }
-public class SelectableLevel:Object {public bool spawnEnemiesAndScrap=true;public List<SpawnableEnemyWithRarity> Enemies=new List<SpawnableEnemyWithRarity>();}
+public class SelectableLevel:Object {public string PlanetName;public bool spawnEnemiesAndScrap=true;public List<SpawnableEnemyWithRarity> Enemies=new List<SpawnableEnemyWithRarity>();}
 public class RoundManager:NetworkBehaviour {public static RoundManager Instance;public SelectableLevel currentLevel;public GameObject mapPropsContainer;public GameObject[] insideAINodes;public void GenerateNewFloor(){} }
-public class StartOfRound:NetworkBehaviour {public static StartOfRound Instance;public bool inShipPhase,shipHasLanded;public int collidersRoomMaskDefaultAndPlayers;public PlayerControllerB[] allPlayerScripts;public PlayerControllerB localPlayerController;public Camera spectateCamera;public UnlockableList unlockablesList;public GameObject audioListener;public Dissonance.DissonanceComms voiceChatModule;}
+public class StartOfRound:NetworkBehaviour {public static StartOfRound Instance;public bool inShipPhase,shipHasLanded;public int collidersRoomMaskDefaultAndPlayers,currentLevelID=-1;public SelectableLevel currentLevel;public PlayerControllerB[] allPlayerScripts;public PlayerControllerB localPlayerController;public Camera spectateCamera;public UnlockableList unlockablesList;public GameObject audioListener;public Dissonance.DissonanceComms voiceChatModule;}
 public class UnlockableList {public List<object> unlockables=new List<object>();}
 public class GameNetworkManager:Object {public static GameNetworkManager Instance;public PlayerControllerB localPlayerController;}
 public class TimeOfDay:Object {public static TimeOfDay Instance;}

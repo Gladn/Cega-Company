@@ -19,8 +19,15 @@ try {
     Assert-Count $camera '*StormyWeather::SwitchCamera(UnityEngine.Camera)' 1
     Assert-Count $camera '*UnityEngine.Behaviour::set_enabled(System.Boolean)' 2
     foreach($target in @(@('EnemyVent','SyncVentSpawnTimeClientRpc'),@('HUDManager','Awake'),@('HUDManager','CanPlayerScan'),@('MeteorShowers','MeteorUpdate'),@('MeteorShowers','Update'),@('UnlockableSuit','SwitchSuitClientRpc'))) { Get-Method ($base.MainModule.GetType($target[0])) $target[1] | Out-Null }
+    $lobbyStart = $base.MainModule.GetType('StartOfRound').Methods | Where-Object { $_.Name -eq 'Start' -and $_.Parameters.Count -eq 0 }
+    if (@($lobbyStart).Count -ne 1) { throw 'Missing StartOfRound.Start.' }
+    $genLevel = $base.MainModule.GetType('RoundManager').Methods | Where-Object { $_.Name -eq 'GenerateNewLevelClientRpc' -and $_.Parameters.Count -eq 5 }
+    if (@($genLevel).Count -ne 1) { throw 'Changed RoundManager.GenerateNewLevelClientRpc signature.' }
     if(!@($base.MainModule.GetType('HUDManager').Fields|Where-Object Name -eq 'totalValueText').Count){throw 'Missing HUDManager.totalValueText field.'}
     $net=Open-Assembly (Join-Path $managed 'Unity.Netcode.Runtime.dll')
+    $netPrefabs=$net.MainModule.GetType('Unity.Netcode.NetworkPrefabs')
+    Get-Method $netPrefabs 'AddPrefabRegistration' | Out-Null
+    if(!@($netPrefabs.Properties|Where-Object Name -eq 'Prefabs').Count){throw 'Missing NetworkPrefabs.Prefabs property.'}
     $stage=$net.MainModule.GetType('Unity.Netcode.NetworkBehaviour').Fields|Where-Object Name -eq '__rpc_exec_stage'
     $enum=$net.MainModule.GetType($stage.FieldType.FullName)
     if(!$enum -or ($enum.Fields|Where-Object Name -eq Execute).Constant -ne 1){throw 'Unsupported RPC execution enum.'}

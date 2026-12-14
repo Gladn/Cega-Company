@@ -2,7 +2,7 @@ using BepInEx;
 
 namespace CEGACompany
 {
-    [BepInPlugin(PluginId, "CEGA Runtime Fixes", "1.3.0")]
+    [BepInPlugin(PluginId, "CEGA Runtime Fixes", "1.3.2")]
     [BepInDependency("LCBetterSaves", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("rectorado.JKConfig", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("imabatby.lethallevelloader", BepInDependency.DependencyFlags.SoftDependency)]
@@ -25,7 +25,7 @@ namespace CEGACompany
             patches.Register("Inventory", "ItemMatching",
                 "Initialize missing JKConfig item matching data.", harmony => ItemMatchingFix.Install(harmony, Logger));
             patches.Register("Networking", "PrefabRegistration",
-                "Skip repeat registration of identical network prefabs.", harmony => PrefabRegistrationFix.Install(harmony, Logger));
+                "Skip identical network prefabs and log zero or conflicting ids without changing them.", harmony => PrefabRegistrationFix.Install(harmony, Logger));
             patches.Register("Inventory", "FuelCylinder",
                 "Keep UsualScrap fuel cylinder timer writes on the server.", FuelCylinderFix.Install);
             patches.Register("Enemies", "VentSpawnIndex",

@@ -60,6 +60,22 @@ Assert-True ((Get-FileHash (Join-Path $saves 'LCSaveFile1')).Hash -eq $saveHash)
 Assert-True ($null -eq (Remove-CegaMods $game)) 'Repeated uninstall should be harmless.'
 Remove-Item Function:\Move-Item
 Write-Host 'PASS: uninstall, rollback on partial failure, preserved saves and repeated uninstall.'
+$retain=Join-Path $fixture 'retain'
+New-Item -ItemType Directory -Path $retain | Out-Null
+1..4 | ForEach-Object { $dir=Join-Path $retain ("copy-$_"); New-Item -ItemType Directory -Path $dir | Out-Null; Set-Content (Join-Path $dir 'marker.txt') $_; (Get-Item -LiteralPath $dir).LastWriteTime=(Get-Date).AddMinutes(-$_) }
+Remove-CegaOldChildren $retain 'copy-*' 2
+$left=@(Get-ChildItem -LiteralPath $retain -Directory | Sort-Object Name | ForEach-Object Name)
+Assert-True (($left -join ',') -eq 'copy-1,copy-2') 'Retention did not keep the two newest copies.'
+$linkParent=Join-Path $fixture 'link-parent'
+$linkTarget=Join-Path $fixture 'link-target'
+New-Item -ItemType Directory -Path $linkParent,$linkTarget | Out-Null
+Set-Content (Join-Path $linkTarget 'keep.txt') 'safe'
+cmd /c mklink /J "$linkParent\link-old" "$linkTarget" | Out-Null
+New-Item -ItemType Directory -Path (Join-Path $linkParent 'link-new') | Out-Null
+(Get-Item -LiteralPath (Join-Path $linkParent 'link-old')).LastWriteTime=(Get-Date).AddDays(-1)
+Assert-Fails { Remove-CegaOldChildren $linkParent 'link-*' 1 } 'Prune agreed to delete a directory link.'
+Assert-True (Test-Path -LiteralPath (Join-Path $linkTarget 'keep.txt')) 'Prune deleted the target of a directory link.'
+Write-Host 'PASS: only two newest copies are kept, and directory links are refused.'
 
 Assert-True ([version]'1.10' -gt [version]'1.09') 'Version comparison failed.'
 Assert-Fails { Get-CegaChildPath $fixture '../escape' } 'Traversal path allowed.'

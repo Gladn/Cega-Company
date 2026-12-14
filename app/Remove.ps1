@@ -25,6 +25,7 @@
         throw $failure
     }
     Write-Host "ГОТОВО: моды удалены из игры. Резервная копия: $backup" -ForegroundColor Green
-    Write-Host 'Сохранения игры и рабочий кеш ресурсов оставлены на месте.'
+    Write-Host 'Сохранения игры и рабочий кеш ресурсов оставлены на месте. Рядом с игрой остаются две последние копии.'
+    Remove-CegaOldChildren $backupRoot '*' 2
     return $backup
 }
