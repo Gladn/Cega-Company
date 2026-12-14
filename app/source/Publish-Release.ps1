@@ -1,5 +1,28 @@
 ﻿param([string]$ReleaseRoot=(Split-Path -Parent $PSScriptRoot))
 $ErrorActionPreference='Stop'
+
+function Get-CegaReleaseNotes([string]$ChangelogPath, [string]$Version) {
+    if (!(Test-Path -LiteralPath $ChangelogPath)) { throw 'CHANGELOG.md is missing.' }
+    $lines = [IO.File]::ReadAllLines($ChangelogPath)
+    $start = -1
+    $heading = '^## \[' + [regex]::Escape($Version) + '\] — \d{4}-\d{2}-\d{2}$'
+    for ($i = 0; $i -lt $lines.Length; $i++) {
+        if ($lines[$i] -match $heading) { $start = $i; break }
+    }
+    if ($start -lt 0) { throw "CHANGELOG.md has no section for $Version." }
+    $body = New-Object System.Collections.Generic.List[string]
+    for ($i = $start + 1; $i -lt $lines.Length; $i++) {
+        if ($lines[$i] -match '^## \[') { break }
+        $body.Add($lines[$i])
+    }
+    while ($body.Count -gt 0 -and [string]::IsNullOrWhiteSpace($body[0])) { $body.RemoveAt(0) }
+    while ($body.Count -gt 0 -and [string]::IsNullOrWhiteSpace($body[$body.Count - 1])) { $body.RemoveAt($body.Count - 1) }
+    $text = ($body.ToArray() -join "`n").Trim()
+    if ($text -notmatch '(?m)^### (Добавлено|Изменено|Исправлено|Удалено)\s*$') { throw 'The changelog section has no player headings.' }
+    if ($text -notmatch '(?m)^- \S') { throw 'The changelog section has no bullets.' }
+    return "# Cega Company $Version`n`n$text`n"
+}
+
 $ReleaseRoot=(Resolve-Path -LiteralPath $ReleaseRoot).ProviderPath
 . (Join-Path $ReleaseRoot 'Common.ps1')
 $config=Get-CegaVersion $ReleaseRoot
@@ -27,25 +50,3 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'GitHub release publication failed.' }
     Write-Host 'ГОТОВО: релиз опубликован.' -ForegroundColor Green
 } finally { Pop-Location }
-
-function Get-CegaReleaseNotes([string]$ChangelogPath, [string]$Version) {
-    if (!(Test-Path -LiteralPath $ChangelogPath)) { throw 'CHANGELOG.md is missing.' }
-    $lines = [IO.File]::ReadAllLines($ChangelogPath)
-    $start = -1
-    $heading = '^## \[' + [regex]::Escape($Version) + '\] — \d{4}-\d{2}-\d{2}$'
-    for ($i = 0; $i -lt $lines.Length; $i++) {
-        if ($lines[$i] -match $heading) { $start = $i; break }
-    }
-    if ($start -lt 0) { throw "CHANGELOG.md has no section for $Version." }
-    $body = New-Object System.Collections.Generic.List[string]
-    for ($i = $start + 1; $i -lt $lines.Length; $i++) {
-        if ($lines[$i] -match '^## \[') { break }
-        $body.Add($lines[$i])
-    }
-    while ($body.Count -gt 0 -and [string]::IsNullOrWhiteSpace($body[0])) { $body.RemoveAt(0) }
-    while ($body.Count -gt 0 -and [string]::IsNullOrWhiteSpace($body[$body.Count - 1])) { $body.RemoveAt($body.Count - 1) }
-    $text = ($body.ToArray() -join "`n").Trim()
-    if ($text -notmatch '(?m)^### (Добавлено|Изменено|Исправлено|Удалено)\s*$') { throw 'The changelog section has no player headings.' }
-    if ($text -notmatch '(?m)^- \S') { throw 'The changelog section has no bullets.' }
-    return "# Cega Company $Version`n`n$text`n"
-}
