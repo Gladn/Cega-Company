@@ -42,3 +42,8 @@ $christmas=Join-Path $fixture 'Christmas.exe'
 if ($LASTEXITCODE -ne 0) { throw 'Christmas fixture compilation failed.' }
 & $christmas
 if ($LASTEXITCODE -ne 0) { throw 'Christmas fixture failed.' }
+$emote=Join-Path $fixture 'PlayerEmote.exe'
+& $compiler /nologo /target:exe ('/out:'+$emote) (Join-Path $ReleaseRoot 'source/CEGAPlayerEmote.cs') (Join-Path $PSScriptRoot 'PlayerEmote.Harness.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Player emote fixture compilation failed.' }
+& $emote
+if ($LASTEXITCODE -ne 0) { throw 'Player emote fixture failed.' }

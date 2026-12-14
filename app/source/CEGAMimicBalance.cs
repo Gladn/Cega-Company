@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.mimicbalance", "CEGA Mimic Balance", "1.7.1")]
+    [BepInPlugin("cega.company.mimicbalance", "CEGA Mimic Balance", "1.7.2")]
     [BepInDependency("me.swipez.melonloader.morecompany", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("ALAN_TEAM.SkinwalkersCompat", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("Slayer6409.NightOfTheLivingMimic", BepInDependency.DependencyFlags.HardDependency)]
@@ -61,6 +61,9 @@ namespace CEGACompany
                 Type act = typeof(MimicBalance).Assembly.GetType("CEGACompany.PlayerActPatch");
                 if (act == null) throw new MissingMemberException("Player act was not compiled into the mimic balance plugin.");
                 act.GetMethod("Install", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, new object[] { harmony });
+                Type emote = typeof(MimicBalance).Assembly.GetType("CEGACompany.PlayerEmotePatch");
+                if (emote == null) throw new MissingMemberException("Player emotes were not compiled into the mimic balance plugin.");
+                emote.GetMethod("Install", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, new object[] { harmony });
             }
             catch
             {
