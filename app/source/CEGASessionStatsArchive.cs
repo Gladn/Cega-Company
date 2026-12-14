@@ -246,12 +246,12 @@ namespace CEGACompany
                 if (string.IsNullOrEmpty(local)) return;
                 string folder = Path.Combine(local, "CEGA Company", "Diagnostics");
                 System.IO.Directory.CreateDirectory(folder);
-                string reportId = "report-" + dayId;
-                if (reportId.Length > 80) reportId = "report-" + hash.Substring(0, 32);
-                string session = runId.Length <= 80 ? runId : runId.Substring(0, 80);
+                string reportId = ReportIdFor(runId, dayId);
+                string session = SharedSession(folder, runId);
+                string run = runId.Length <= 80 ? runId : runId.Substring(0, 80);
                 string body = "{\"reportId\":" + Quote(reportId)
                     + ",\"sessionId\":" + Quote(session)
-                    + ",\"runId\":" + Quote(session)
+                    + ",\"runId\":" + Quote(run)
                     + ",\"dayId\":" + Quote(dayId)
                     + ",\"report\":" + StripPersonal(report) + "}";
                 WriteAtomic(Path.Combine(folder, "report-" + reportId + ".json"), body);
@@ -259,10 +259,89 @@ namespace CEGACompany
             catch (Exception) { }
         }
 
+        static string ReportIdFor(string run, string day)
+        {
+            using (SHA256 sha = SHA256.Create())
+            {
+                byte[] bytes = sha.ComputeHash(Encoding.UTF8.GetBytes((run ?? "") + "|" + (day ?? "")));
+                var hex = new StringBuilder(32);
+                for (int i = 0; i < 16 && i < bytes.Length; i++) hex.Append(bytes[i].ToString("x2"));
+                return "report-" + hex;
+            }
+        }
+
+        static string SharedSession(string folder, string run)
+        {
+            try
+            {
+                string path = Path.Combine(folder, "session-id");
+                if (File.Exists(path))
+                {
+                    string shared = File.ReadAllText(path).Trim();
+                    if (shared.Length >= 8 && shared.Length <= 80 && Regex.IsMatch(shared, "^[A-Za-z0-9-]+$")) return shared;
+                }
+            }
+            catch (Exception) { }
+            return run != null && run.Length <= 80 ? run : (run ?? "").Substring(0, Math.Min(80, (run ?? "").Length));
+        }
+
         static string StripPersonal(string json)
         {
             if (string.IsNullOrEmpty(json)) return "{}";
-            return Regex.Replace(json, "(?i)(\"[^\"]*(?:name|steam|ip|user)[^\"]*\")\\s*:\\s*\"(?:\\\\.|[^\"\\\\])*\"", "$1:\"\"");
+            StringBuilder output = new StringBuilder(json.Length);
+            string lastKey = "";
+            int i = 0;
+            while (i < json.Length)
+            {
+                char c = json[i];
+                if (c == '"')
+                {
+                    int start = i++;
+                    while (i < json.Length)
+                    {
+                        if (json[i] == '\\') { i += 2; continue; }
+                        if (json[i] == '"') { i++; break; }
+                        i++;
+                    }
+                    string token = json.Substring(start, i - start);
+                    int j = i;
+                    while (j < json.Length && char.IsWhiteSpace(json[j])) j++;
+                    bool key = j < json.Length && json[j] == ':';
+                    if (key)
+                    {
+                        lastKey = token.Trim('"').ToLowerInvariant();
+                        output.Append(token);
+                    }
+                    else if (KeepText(lastKey)) output.Append(token);
+                    else output.Append("\"\"");
+                    continue;
+                }
+                if (c == '-' || char.IsDigit(c))
+                {
+                    int start = i;
+                    if (json[i] == '-') i++;
+                    int digits = 0;
+                    while (i < json.Length && char.IsDigit(json[i])) { digits++; i++; }
+                    if (i < json.Length && json[i] == '.')
+                    {
+                        i++;
+                        while (i < json.Length && char.IsDigit(json[i])) i++;
+                        output.Append(json, start, i - start);
+                    }
+                    else if (digits >= 16) output.Append('0');
+                    else output.Append(json, start, i - start);
+                    continue;
+                }
+                output.Append(c);
+                i++;
+            }
+            return output.ToString();
+        }
+
+        static bool KeepText(string key)
+        {
+            return key == "moon" || key == "weather" || key == "version" || key == "phase"
+                || key == "planet" || key == "level" || key == "scene" || key == "difficulty" || key == "cause";
         }
 
         static string DayIdFor(string report)

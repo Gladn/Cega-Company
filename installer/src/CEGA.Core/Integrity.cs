@@ -106,7 +106,12 @@ public static class Integrity
         if (product != "Cega Company" || schema != 1 || version != catalog.Version)
             problems.Add("Манифест не совпадает с version.json.");
         var checkedFiles = 0;
-        if (item.TryGetProperty("files", out var files) && files.ValueKind == JsonValueKind.Array)
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!item.TryGetProperty("files", out var files) || files.ValueKind != JsonValueKind.Array || files.GetArrayLength() == 0)
+        {
+            problems.Add("Манифест не содержит файлов.");
+        }
+        else
         {
             foreach (var entry in files.EnumerateArray())
             {
@@ -116,6 +121,11 @@ public static class Integrity
                 if (path.Trim().Length == 0 || !Regex.IsMatch(hash, "^[A-Fa-f0-9]{64}$"))
                 {
                     problems.Add("Повреждена запись манифеста.");
+                    continue;
+                }
+                if (!seen.Add(path.Replace('/', '\\')))
+                {
+                    problems.Add("Повтор пути: " + path);
                     continue;
                 }
                 string full;

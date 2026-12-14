@@ -9,8 +9,7 @@ public static class GameLocator
     public static string RequireExplicit(string path)
     {
         var full = Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        if ((File.GetAttributes(full) & FileAttributes.ReparsePoint) != 0)
-            throw new InvalidOperationException("Refusing a link/junction: " + full);
+        SafePath.RejectLinks(full);
         if (!File.Exists(Path.Combine(full, "Lethal Company.exe")))
             throw new InvalidOperationException("GamePath must be the folder containing Lethal Company.exe.");
         return full;
@@ -25,6 +24,21 @@ public static class GameLocator
                 ? match.Groups[1].Value
                 : match.Groups[2].Value;
             if (value.Length > 0) found.Add(value.Replace(@"\\", @"\"));
+        }
+        return found;
+    }
+
+    public static IReadOnlyList<string> SteamFolders(IEnumerable<string> driveRoots)
+    {
+        var found = new List<string>();
+        foreach (var drive in driveRoots)
+        {
+            if (string.IsNullOrWhiteSpace(drive)) continue;
+            foreach (var relative in new[] { "Steam", "SteamLibrary", @"Program Files (x86)\Steam", @"Program Files\Steam" })
+            {
+                var candidate = Path.Combine(drive, relative);
+                if (Directory.Exists(candidate)) found.Add(candidate);
+            }
         }
         return found;
     }

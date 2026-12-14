@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using BepInEx;
 using BepInEx.Configuration;
@@ -11,7 +13,7 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.diagnostics", "CEGA Diagnostics", "1.3.0")]
+    [BepInPlugin("cega.company.diagnostics", "CEGA Diagnostics", "1.4.0")]
     public sealed class DiagnosticsPlugin : BaseUnityPlugin
     {
         DiagnosticsListener listener;
@@ -26,9 +28,8 @@ namespace CEGACompany
         string bootstrap;
         string uploadToken;
         bool stopped;
-        int frameCount;
-        int frameIndex;
-        readonly float[] frameTimes = new float[300];
+        readonly List<float> frameTimes = new List<float>();
+        float frameSeconds;
         static PropertyInfo lobbyProperty;
         static bool lobbyLooked;
 
@@ -49,7 +50,7 @@ namespace CEGACompany
                 "menu-startup",
                 LoadPeer(Path.Combine(local, "CEGA Company", "Diagnostics")));
             outbox.Role = "unknown";
-            outbox.ProductVersion = "1.41";
+            outbox.ProductVersion = ReadInstalledVersion();
             listener = new DiagnosticsListener(outbox, mode.Value);
             BepInEx.Logging.Logger.Listeners.Add(listener);
             wake = new AutoResetEvent(false);
@@ -64,10 +65,14 @@ namespace CEGACompany
         {
             string pref = Path.Combine(local, "CEGA Company", "Preferences.json");
             bool uploadOff = !upload.Value || string.Equals(mode.Value, "Off", StringComparison.OrdinalIgnoreCase);
+            if (uploadOff)
+            {
+                WritePreference(local, false, true);
+                return false;
+            }
             if (!File.Exists(pref))
             {
-                WritePreference(local, !uploadOff);
-                if (uploadOff) return false;
+                WritePreference(local, true, false);
                 return true;
             }
             string text = File.ReadAllText(pref);
@@ -80,14 +85,14 @@ namespace CEGACompany
             return allowed;
         }
 
-        static void WritePreference(string local, bool enabled)
+        static void WritePreference(string local, bool enabled, bool replace)
         {
             try
             {
                 string folder = Path.Combine(local, "CEGA Company");
                 Directory.CreateDirectory(folder);
                 string path = Path.Combine(folder, "Preferences.json");
-                if (File.Exists(path)) return;
+                if (File.Exists(path) && !replace) return;
                 string body = enabled ? "{\"upload\":true}" : "{\"upload\":false}";
                 File.WriteAllText(path, body, new UTF8Encoding(false));
             }
@@ -118,9 +123,15 @@ namespace CEGACompany
         private void Update()
         {
             if (!running) return;
-            frameCount++;
-            frameTimes[frameIndex] = Time.unscaledDeltaTime;
-            frameIndex = (frameIndex + 1) % frameTimes.Length;
+            float dt = Time.unscaledDeltaTime;
+            if (dt < 0f) dt = 0f;
+            frameTimes.Add(dt);
+            frameSeconds += dt;
+            while (frameTimes.Count > 1 && frameSeconds > 30f)
+            {
+                frameSeconds -= frameTimes[0];
+                frameTimes.RemoveAt(0);
+            }
             if (Time.unscaledTime < nextContext) return;
             nextContext = Time.unscaledTime + 1f;
             try { RememberContext(); }
@@ -326,19 +337,45 @@ namespace CEGACompany
 
         string PerformanceText()
         {
-            int samples = frameCount < frameTimes.Length ? frameCount : frameTimes.Length;
+            int samples = frameTimes.Count;
             float sum = 0;
             float[] copy = new float[samples];
             for (int i = 0; i < samples; i++) { copy[i] = frameTimes[i]; sum += copy[i]; }
             Array.Sort(copy);
             float average = samples == 0 ? 0 : sum / samples;
             float p95 = samples == 0 ? 0 : copy[(samples * 95) / 100];
+            float p99 = samples == 0 ? 0 : copy[(samples * 99) / 100];
+            int worst = samples == 0 ? 0 : Math.Max(1, samples / 100);
+            float worstSum = 0;
+            for (int i = samples - worst; i < samples; i++) worstSum += copy[i];
+            float low = worst == 0 ? 0 : worstSum / worst;
             int fps = average <= 0.0001f ? 0 : (int)(1f / average);
+            int lowFps = low <= 0.0001f ? 0 : (int)(1f / low);
             long ram = 0;
             try { ram = System.Diagnostics.Process.GetCurrentProcess().WorkingSet64; }
             catch (Exception) { }
-            frameCount = 0;
-            return "fps=" + fps.ToString() + " p95ms=" + ((int)(p95 * 1000f)).ToString() + " ram=" + (ram / (1024 * 1024)).ToString();
+            frameTimes.Clear();
+            frameSeconds = 0;
+            return "fps=" + fps.ToString() + " low=" + lowFps.ToString()
+                + " p95ms=" + ((int)(p95 * 1000f)).ToString()
+                + " p99ms=" + ((int)(p99 * 1000f)).ToString()
+                + " ram=" + (ram / (1024 * 1024)).ToString();
+        }
+
+        static string ReadInstalledVersion()
+        {
+            try
+            {
+                string data = Application.dataPath;
+                if (string.IsNullOrEmpty(data)) return "unknown";
+                DirectoryInfo parent = Directory.GetParent(data);
+                if (parent == null) return "unknown";
+                string receipt = Path.Combine(parent.FullName, "CegaCompany-install.json");
+                if (!File.Exists(receipt)) return "unknown";
+                Match match = Regex.Match(File.ReadAllText(receipt), "\"version\"\\s*:\\s*\"(\\d+\\.\\d+)\"");
+                return match.Success ? match.Groups[1].Value : "unknown";
+            }
+            catch (Exception) { return "unknown"; }
         }
 
         static string Role()

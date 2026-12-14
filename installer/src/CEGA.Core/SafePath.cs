@@ -27,4 +27,20 @@ public static class SafePath
         }
         return full;
     }
+
+    public static void RejectLinks(string full)
+    {
+        var probe = Path.GetFullPath(full).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        while (!string.IsNullOrEmpty(probe))
+        {
+            if (Directory.Exists(probe) || File.Exists(probe))
+            {
+                if ((File.GetAttributes(probe) & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidOperationException("Refusing a link/junction: " + probe);
+            }
+            var parent = Path.GetDirectoryName(probe);
+            if (string.IsNullOrEmpty(parent) || parent.Equals(probe, StringComparison.OrdinalIgnoreCase)) break;
+            probe = parent;
+        }
+    }
 }

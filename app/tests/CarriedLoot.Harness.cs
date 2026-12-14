@@ -18,6 +18,7 @@ static class CarriedLootHarness
         Assert(!CarriedLoot.Eligible(true, false, false, "Shotgun"), "A shotgun was treated as carried loot.");
         Assert(!CarriedLoot.Eligible(true, false, false, "Landmine"), "A landmine was put in a mimic's hands.");
         Assert(!CarriedLoot.Eligible(true, false, false, "Jetpack"), "A jetpack was put in a mimic's hands.");
+        Assert(!CarriedLoot.Eligible(true, false, false, "Modded trophy"), "A mod item was treated as vanilla scrap.");
         int shown = CarriedLoot.DisplayValue(40, 80, 9, 2);
         Assert(shown >= 40 && shown <= 80, "The carried price left the item's vanilla range.");
         Assert(CarriedLoot.DropValue(80) == 12, "Dropped loot was not capped at 12.");

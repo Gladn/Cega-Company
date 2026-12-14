@@ -31,7 +31,18 @@ namespace CEGACompany
                 "whoopie", "inhal", "tzp", "shovel", "ladder", "radar", "hive", "bee", "sign"
             };
             for (int i = 0; i < banned.Length; i++) if (lower.IndexOf(banned[i], StringComparison.Ordinal) >= 0) return false;
-            return true;
+            string[] vanilla = {
+                "airhorn", "bell", "big bolt", "bottles", "candy", "cash register", "chemical jug",
+                "clown horn", "coffee mug", "comedy", "cookie mold", "dust pan", "egg beater",
+                "fancy lamp", "flask", "gold bar", "golden cup", "hair brush", "homemade flashbang",
+                "jar of pickles", "large axle", "laser pointer", "magic 7 ball", "magnifying glass",
+                "old phone", "painting", "perfume bottle", "pill bottle", "plastic fish", "red soda",
+                "remote", "ring", "rubber ducky", "steering wheel", "stop sign", "tea kettle",
+                "teeth", "toothpaste", "toy cube", "toy robot", "v-type engine", "yield sign",
+                "soccer ball", "control pad"
+            };
+            for (int i = 0; i < vanilla.Length; i++) if (lower == vanilla[i]) return true;
+            return false;
         }
 
         public static int DisplayValue(int minValue, int maxValue, int seed, int networkId)

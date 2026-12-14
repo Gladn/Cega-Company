@@ -372,15 +372,15 @@
   "localPlugins": [
     {
       "name": "CEGA Session Stats",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "file": "extras/BepInEx/plugins/CEGASessionStats/CEGASessionStats.dll",
-      "description": "Сохраняет отчёт LCStatsTracker один раз на игровой день хоста и кладёт копию без имён в очередь диагностики. Повтор того же дня не создаёт второй файл. Итог забега лежит в run.json схемы 1."
+      "description": "Сохраняет отчёт LCStatsTracker один раз на игровой день хоста и кладёт копию без имён в очередь диагностики. Идентификатор отчёта зависит от забега и дня. Катка совпадает с диагностикой."
     },
     {
       "name": "CEGA Diagnostics",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "file": "extras/BepInEx/plugins/CEGADiagnostics/CEGADiagnostics.dll",
-      "description": "Отправляет ошибки, снимок катки и карту префабов на https://cega-company.glladn.xyz. Игроков отличает PeerId, без имён, Steam и IP. Выбор отправки хранится в Preferences.json и не включается обновлением."
+      "description": "Отправляет ошибки, снимок катки и карту префабов на https://cega-company.glladn.xyz. Игроков отличает PeerId, без имён, Steam и IP. Upload = false выключает отправку и записывает это в Preferences.json. Обновление само отправку не включает."
     },
     {
       "name": "CEGA COMPANY — логотип",

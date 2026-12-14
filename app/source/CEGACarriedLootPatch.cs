@@ -76,13 +76,20 @@ namespace CEGACompany
             created.transform.localRotation = Quaternion.identity;
             Hold(loot, false);
             loot.SetScrapValue(shown);
+            bool attached = false;
             try
             {
                 net.Spawn(true);
-                net.TrySetParent(holder, false);
+                attached = net.TrySetParent(holder, false);
             }
             catch (Exception)
             {
+                attached = false;
+            }
+            if (!attached)
+            {
+                try { if (net.IsSpawned) net.Despawn(true); }
+                catch (Exception) { }
                 UnityEngine.Object.Destroy(created);
                 carry.Skip = true;
                 return;
