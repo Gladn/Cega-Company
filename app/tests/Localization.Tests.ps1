@@ -45,7 +45,9 @@ $rich = $terminal.Invoke($null, @("CONTRACT: <color=#00D7E6>[Defusal]</color>`nl
 Assert-True ($rich.Contains('<color=#00D7E6>[Обезвреживание]</color>') -and $rich.EndsWith('lookup <serial>')) 'Contract tags or command syntax changed.'
 foreach($sample in @(@('Grab : [E]','Взять : [E]'),@('3 days left','Дней осталось: 3'),@('Risk level: S','Уровень опасности: S'),@('Spectating: Alice','Наблюдение: Alice'),
     @('Trap and contain 3 specimens','Поймайте особей: 3'), @('Load $15/$90 scrap into the chamber','Загрузите лут в камеру: $15 / $90'),
-    @('Use door : [F]','Открыть/закрыть дверь : [F]'), @('Glad joined the ship.','Glad на борту.'),
+    @('Use door : [F]','Открыть/закрыть дверь : [F]'), @('Drop V-type engine : [G]','Бросить V-type engine : [G]'),
+    @('Swing Axe : [LMB]','Взмах : [LMB]'), @('File 2?','Файл 2?'), @('Press [V] to talk','Говорить: [V]'),
+    @('Glad joined the ship.','Glad на борту.'),
     @('Celestial body: 41 Experimentation','Луна: 41 Experimentation'),
     @("PROFIT`nQUOTA:`n10 /`nQUOTA: 30","КВОТА:`n10 /`n30"),
     @('<color=#ffff00>226 EXP</color>','<color=#ffff00>226 ОПЫТ</color>'), @('+160 CREDITS','+160 кр.'))) {

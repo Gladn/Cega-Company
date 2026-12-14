@@ -14,7 +14,7 @@ using UnityEngine.SceneManagement;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.backgroundmusic", "CEGA Minecraft Background", "1.1.0")]
+    [BepInPlugin("cega.company.backgroundmusic", "CEGA Minecraft Background", "1.1.1")]
     public sealed class BackgroundMusic : BaseUnityPlugin
     {
         private ConfigEntry<bool> enabledMusic;
@@ -55,7 +55,7 @@ namespace CEGACompany
         {
             enabledMusic = Config.Bind("Music", "Enabled", true, "Personal Minecraft background music in menus, on the ship and during expeditions.");
             volume = Config.Bind("Music", "Volume", 0.12f, new ConfigDescription("Background volume in the menu, on the ship and outdoors (0-1).", new AcceptableValueRange<float>(0f, 1f)));
-            facilityVolume = Config.Bind("Music", "FacilityVolume", 0.06f, new ConfigDescription("Background volume inside the facility (0-1).", new AcceptableValueRange<float>(0f, 1f)));
+            facilityVolume = Config.Bind("Music", "FacilityVolume", 0f, new ConfigDescription("Background volume inside the facility. Cega keeps this at 0 so calm tracks stay out of the dungeon.", new AcceptableValueRange<float>(0f, 1f)));
             duckNearBoombox = Config.Bind("Music", "DuckNearBoombox", true, "Lower background music near a playing boombox.");
             duckForVoiceChat = Config.Bind("Music", "DuckForVoiceChat", true, "Fade the background down while players speak in game.");
             toggleKey = Config.Bind("Controls", "ToggleKey", Key.F6, "Turn background music on/off.");
@@ -92,6 +92,12 @@ namespace CEGACompany
         {
             if (tracks == null || tracks.Length == 0) return;
             StartOfRound round = StartOfRound.Instance;
+            bool inside = InsideFacility(round);
+            if (inside && source != null && source.isPlaying)
+            {
+                source.Stop();
+                source.clip = null;
+            }
             bool onExpedition = round != null && !round.inShipPhase && round.shipHasLanded;
             if (onExpedition != expedition)
             {
@@ -127,10 +133,7 @@ namespace CEGACompany
         private float TargetVolume(StartOfRound round)
         {
             if (!enabledMusic.Value) return 0f;
-            var playerController = round == null ? null : round.localPlayerController;
-            bool inside = round != null && !round.inShipPhase && playerController != null &&
-                !playerController.isPlayerDead && playerController.isInsideFactory && !playerController.isInHangarShipRoom;
-            float locationVolume = inside ? facilityVolume.Value : volume.Value;
+            float locationVolume = InsideFacility(round) ? facilityVolume.Value : volume.Value;
             return locationVolume * Math.Min(duck ? 0.1f : 1f, voiceGain);
         }
 
@@ -147,6 +150,13 @@ namespace CEGACompany
             bool voiceActive = now < voiceHoldUntil;
             voiceGain = Mathf.MoveTowards(voiceGain, voiceActive ? 0.3f : 1f,
                 Time.unscaledDeltaTime * (voiceActive ? 5f : 0.9f));
+        }
+
+        private static bool InsideFacility(StartOfRound round)
+        {
+            var playerController = round == null ? null : round.localPlayerController;
+            return round != null && !round.inShipPhase && playerController != null &&
+                !playerController.isPlayerDead && playerController.isInsideFactory && !playerController.isInHangarShipRoom;
         }
 
         private static bool HasVoiceChatActivity(DissonanceComms comms)
@@ -166,7 +176,7 @@ namespace CEGACompany
         {
             while (true)
             {
-                while (!enabledMusic.Value || (expedition && (expeditionTracks.Length == 0 || Time.unscaledTime < silenceUntil))) yield return null;
+                while (!enabledMusic.Value || InsideFacility(StartOfRound.Instance) || (expedition && (expeditionTracks.Length == 0 || Time.unscaledTime < silenceUntil))) yield return null;
                 string[] pool = expedition ? expeditionTracks : tracks;
                 bool startedOnExpedition = expedition;
                 int index = random.Next(pool.Length);
