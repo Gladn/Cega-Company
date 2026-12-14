@@ -39,6 +39,8 @@ namespace Unity.Netcode {
 namespace GameNetcodeStuff {
  public class PlayerControllerB:NetworkBehaviour {
   public bool isPlayerDead,isPlayerControlled=true,isInsideFactory,isInHangarShipRoom;
+  public int currentSuitID;
+  public ulong playerClientId, actualClientId;
   public Component deadBody;
   public AudioSource currentVoiceChatAudioSource;
   public Renderer thisPlayerModel,thisPlayerModelLOD1,thisPlayerModelLOD2,thisPlayerModelArms;
@@ -47,7 +49,19 @@ namespace GameNetcodeStuff {
  }
 }
 public class GrabbableObject:NetworkBehaviour {public bool isHeld,isInShipRoom;}
-public class EnemyAI:NetworkBehaviour {public AudioSource creatureVoice;public bool isEnemyDead;public UnityEngine.AI.NavMeshAgent agent;} public class MaskedPlayerEnemy:EnemyAI {public GameObject[] maskTypes;public MeshRenderer[] maskEyesGlow;public Light maskEyesGlowLight;}
+public class EnemyAI:NetworkBehaviour {public AudioSource creatureVoice;public bool isEnemyDead;public UnityEngine.AI.NavMeshAgent agent;}
+public class MaskedPlayerEnemy:EnemyAI {
+ public GameObject[] maskTypes;
+ public MeshRenderer[] maskEyesGlow,meshRenderers;
+ public SkinnedMeshRenderer[] skinnedMeshRenderers;
+ public Light maskEyesGlowLight;
+ public PlayerControllerB mimickingPlayer;
+ public ulong NetworkObjectId;
+ public int Suit, SuitWrites;
+ public void SetSuit(int suit) { Suit=suit; SuitWrites++; }
+ public void Start() {}
+ public void Update() {}
+}
 public class EnemyAICollisionDetect:Component {public EnemyAI mainScript;}
 namespace UnityEngine.AI {
  public class NavMeshAgent:Behaviour {public bool isActiveAndEnabled=true;public int agentTypeID,areaMask=-1;}

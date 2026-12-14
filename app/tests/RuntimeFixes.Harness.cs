@@ -54,9 +54,11 @@ namespace HarmonyLib {
   public void Patch(MethodInfo method,HarmonyMethod prefix=null,HarmonyMethod postfix=null,HarmonyMethod transpiler=null){Active.Add(id);}
  }
  public class HarmonyMethod { public HarmonyMethod(Type a,string b){} }
+ public class HarmonyPriority : Attribute { public HarmonyPriority(int priority) {} }
+ public static class Priority { public const int Last = 0; }
  public class CodeInstruction {public OpCode opcode; public object operand; public CodeInstruction(OpCode c,object o){opcode=c;operand=o;} public bool Calls(MethodInfo m){return object.Equals(operand,m);} }
  public static class AccessTools {
-  public static Type TypeByName(string n){return null;}
+  public static Type TypeByName(string n){return typeof(AccessTools).Assembly.GetType(n);}
   public static FieldInfo Field(Type t,string n){while(t!=null){var f=t.GetField(n,BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance|BindingFlags.Static);if(f!=null)return f;t=t.BaseType;}return null;}
   public static MethodInfo Method(Type t,string n,Type[] p=null){return p==null?t.GetMethod(n,BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Static|BindingFlags.Instance):t.GetMethod(n,p);}
   public static MethodInfo DeclaredMethod(Type t,string n,Type[] p=null){var flags=BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Static|BindingFlags.Instance|BindingFlags.DeclaredOnly;return p==null?t.GetMethod(n,flags):t.GetMethod(n,flags,null,p,null);}
@@ -75,7 +77,8 @@ namespace UnityEngine {
   public override bool Equals(object o){return ReferenceEquals(this,o);} public override int GetHashCode(){return base.GetHashCode();}
   public static Object FindObjectOfType(Type t){return null;} public static Object[] FindObjectsOfType(Type t){return new Object[0];} public static T[] FindObjectsOfType<T>(){return new T[0];}
  }
- public class Component:Object {public GameObject gameObject; public Transform transform {get{return gameObject.transform;}} public T GetComponent<T>() where T:Component {return gameObject.GetComponent<T>();}}
+ public class Component:Object {public GameObject gameObject; public Transform transform {get{return gameObject.transform;}} public T GetComponent<T>() where T:Component {return gameObject.GetComponent<T>();} public T[] GetComponentsInChildren<T>() where T:Component {return gameObject.GetComponentsInChildren<T>(false);}}
+ public class SkinnedMeshRenderer : Renderer {}
  public class BoxCollider : Component { public bool isTrigger; }
  public class GameObject:Object {
   public static List<GameObject> all=new List<GameObject>(); public bool active=true; public Transform transform; public SceneManagement.Scene scene; public string assetBundle, packageId;
@@ -283,5 +286,6 @@ class Harness {
   Assert(((MethodInfo)call.operand).Name=="FindMenuObject"&&untouched.opcode==OpCodes.Nop,"Transpiler changed unrelated instruction");
   Console.WriteLine("PASS: actual plugin sources: audio destruction during loading/playback/update, inactive menu lookup, matching-rule preservation, duplicate versus conflicting prefab and targeted transpiler.");
   GameplayHarness.Run();
+  CrewAppearanceHarness.Run();
  }
 }

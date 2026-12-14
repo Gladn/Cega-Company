@@ -6,8 +6,9 @@ New-Item -ItemType Directory -Path $fixture | Out-Null
 $compiler=Join-Path $env:WINDIR 'Microsoft.NET/Framework/v4.0.30319/csc.exe'
 $exe=Join-Path $fixture 'Regression.exe'
 $fixSources = @(Get-ChildItem -LiteralPath (Join-Path $ReleaseRoot 'source/CEGA.RuntimeFixes') -Recurse -File -Filter '*.cs' | Sort-Object FullName | ForEach-Object FullName)
-$harnesses = @('RuntimeFixes.Harness.cs', 'GameplayFixes.Harness.cs', 'VoiceProfile.Harness.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
-& $compiler /nologo /codepage:65001 /target:exe /nowarn:0067,0649 ('/out:'+$exe) @harnesses @fixSources (Join-Path $ReleaseRoot 'source/CEGAMimicBalance.cs') (Join-Path $ReleaseRoot 'source/CEGAVoiceProfile.cs') (Join-Path $ReleaseRoot 'source/CEGABackgroundMusic.cs')
+$harnesses = @('RuntimeFixes.Harness.cs', 'GameplayFixes.Harness.cs', 'VoiceProfile.Harness.cs', 'CrewAppearance.Harness.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
+$gameplaySources = @('CEGAMimicBalance.cs', 'CEGAVoiceProfile.cs', 'CEGABackgroundMusic.cs', 'CEGACrewAppearance.cs', 'CEGACrewLook.cs') | ForEach-Object { Join-Path $ReleaseRoot ('source/'+$_) }
+& $compiler /nologo /codepage:65001 /target:exe /nowarn:0067,0649 ('/out:'+$exe) @harnesses @fixSources @gameplaySources
 if ($LASTEXITCODE -ne 0) { throw 'Fixture compilation failed.' }
 & $exe
 if ($LASTEXITCODE -ne 0) { throw 'Runtime regression fixture failed.' }
