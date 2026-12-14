@@ -47,6 +47,7 @@
         'config\SpectateEnemy.cfg',
         'config\mrov.WeatherRegistry.cfg',
         'config\cega.company.christmas.cfg',
+        'config\HQ_Team.abandonedcompanyassets.cfg',
         'config\daniel.lethalcompany.snowday.cfg',
         'config\butterystancakes.lethalcompany.snowyholidaydropship.cfg',
         'config\rkadery.ChristmasTreeDecor.cfg',
