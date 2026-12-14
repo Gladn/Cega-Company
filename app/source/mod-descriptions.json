@@ -90,7 +90,7 @@
     },
     "ButteryStancakes-ButteryFixes": {
       "name": "ButteryFixes",
-      "description": "Исправления различных ошибок обычной игры."
+      "description": "Исправления обычной игры и расширенный подсчёт лута по команде scan в терминале."
     },
     "ButteryStancakes-MeleeFixes": {
       "name": "MeleeFixes",
@@ -98,7 +98,7 @@
     },
     "Dev1A3-LethalFixes": {
       "name": "LethalFixes",
-      "description": "Дополнительные исправления распространённых проблем."
+      "description": "Дополнительные исправления грозы, автомобиля и других игровых механик. Подсчёт лута по команде scan выполняет ButteryFixes."
     },
     "mrgrm7-LethalCasino": {
       "name": "LethalCasino",

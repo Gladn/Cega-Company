@@ -22,3 +22,25 @@
 - Для Contracted поставляется голосовой ресурс Stranger. Кириллический резервный шрифт строится на ПК из установленного системного шрифта.
 
 Обнаруженные ошибки и статусы проверок собраны в [KNOWN-ISSUES](KNOWN-ISSUES.md) и [TESTING](TESTING.md).
+
+## Matty Fixes, ButteryFixes и LethalFixes
+
+Статическая карта охватывает Matty Fixes 1.1.35, ButteryFixes 1.17.26 и LethalFixes 1.3.3. Она содержит 301 объявленную пару «патч — цель». У 13 методов есть цели из нескольких пакетов. Карта отражает метаданные DLL. Действия патчей и условия их работы сверены отдельно. [Полная карта CSV](source/audits/fixes-harmony.csv)
+
+| Метод | Что делают патчи |
+| --- | --- |
+| `Terminal.TextPostProcess` | Оба префикса обрабатывают `[scanForItems]`. ButteryFixes идёт раньше и поддерживает подсчёт на корабле и за его пределами. В CEGA за команду `scan` отвечает ButteryFixes. В LethalFixes выключен только `Terminal Scan Command`. |
+| `GrabbableObject.Start` | Matty Fixes корректирует появление, положение и вращение. LethalFixes регистрирует проводящий металл для грозы и обрабатывает тени источников света. |
+| `GrabbableObject.LateUpdate` | Matty Fixes убирает радарную отметку у лута на корабле. ButteryFixes прекращает вращать предмет, когда его держат или он закреплён на другом объекте. |
+| `NetworkBehaviour.OnDestroy` | Matty Fixes обновляет отслеживание удалённого лута. LethalFixes убирает уничтоженный предмет из списка целей молнии. |
+| `StartOfRound.LoadShipGrabbableItems` | Matty Fixes занимается положением вещей у шкафа. ButteryFixes корректирует названия предметов и восстанавливает состояние доставки из сохранения. |
+| `StartOfRound.Start` | Matty Fixes подготавливает кеш и регистрирует предметы. ButteryFixes восстанавливает клиентские признаки уже загруженных предметов. |
+| `StartOfRound.SyncShipUnlockablesClientRpc` | Matty Fixes обрабатывает позиции вещей у шкафа после синхронизации. ButteryFixes кеширует контроллер автомобиля. |
+| `RoundManager.DespawnPropsAtEndOfRound` | Matty Fixes переносит вышедший за пределы корабля лут. ButteryFixes отмечает сохранённый лут на клиенте. |
+| `StormyWeather.LightningStrike` | Matty Fixes сбрасывает геометрию визуальных эффектов. ButteryFixes запоминает точку и время удара. |
+| `StormyWeather.Update` | Matty Fixes корректирует положение частиц. ButteryFixes обрабатывает цель молнии внутри корабля. |
+| `StormyWeather.OnDisable` | ButteryFixes сбрасывает запись последнего удара, а LethalFixes очищает список металлических предметов. |
+| `MenuManager.Start` | Matty Fixes кеширует геометрию предметов. ButteryFixes обрабатывает камеру меню при наличии MoreCompany. |
+| `VehicleController.SetCarEffects` | ButteryFixes устраняет одновременный вызов двух шумов. LethalFixes исправляет анимацию рулевого колеса. |
+
+Отдельно выключено `OutOfBounds/spawn_in_furniture` у Matty Fixes. Эта ветка `RoundManager.SpawnScrapInLevel` ищет перегруженный метод v81 без указания параметров. Она вызывала `AmbiguousMatchException` в логах хоста и клиента. Защита от падения предметов за пределы корабля, коррекция вращения и обработка шкафа включены.

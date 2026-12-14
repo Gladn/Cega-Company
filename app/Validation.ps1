@@ -107,6 +107,16 @@ function Assert-CegaBuild([string]$BepRoot, [string[]]$PackageIds) {
     if ($insanity -notmatch '(?m)^ParanoiaSpawnWeight[ \t]*=[ \t]*5[ \t]*\r?$') { throw 'Paranoia weather weight must be 5.' }
     $inventory = Get-Content -LiteralPath (Join-Path $BepRoot 'config\org.lethalcompanymodding.shipinventoryupdated.cfg') -Raw
     if ($inventory -notmatch '(?m)^MaxItemCount[ \t]*=[ \t]*100[ \t]*\r?$') { throw 'Ship inventory capacity must be 100.' }
+    foreach ($preset in @(
+        @('mattymatty.MattyFixes.cfg','enabled = true','spawn_in_furniture = false'),
+        @('uk.1a3.lethalfixes.cfg','Terminal Scan Command = false'),
+        @('butterystancakes.lethalcompany.butteryfixes.cfg','ScanImprovements = true')
+    )) {
+        $settings = Get-Content -LiteralPath (Join-Path $BepRoot ('config\'+$preset[0]))
+        foreach ($setting in $preset | Select-Object -Skip 1) {
+            if ($settings -notcontains $setting) { throw "Patch compatibility preset missing: $($preset[0]) / $setting" }
+        }
+    }
     $legend = Get-Content -LiteralPath (Join-Path $BepRoot 'config\zigzag.legendweathers.cfg') -Raw
     if (!$legend.Contains('Enemy resurrection blacklist = Masked') -or !$legend.Contains('Remove Timer UI = false')) { throw 'Legend weather balance missing.' }
     $newPackages = @{

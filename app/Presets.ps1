@@ -1,5 +1,8 @@
 ﻿function Apply-CegaPresets([string]$BepRoot) {
     $files = @(
+        'config\mattymatty.MattyFixes.cfg',
+        'config\uk.1a3.lethalfixes.cfg',
+        'config\butterystancakes.lethalcompany.butteryfixes.cfg',
         'config\com.github.teamxiaolan.dawnlib.cfg',
         'config\com.xmods.lethalmoonunlocks.cfg',
         'config\com.github.darmuh.LethalConstellations.cfg',
