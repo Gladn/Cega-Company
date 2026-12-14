@@ -12,7 +12,7 @@ using UnityEngine.TextCore.LowLevel;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.russianfont", "CEGA Russian Font", "1.0.4")]
+    [BepInPlugin("cega.company.russianfont", "CEGA Russian Font", "1.0.5")]
     [BepInDependency("gravydevsupreme.xunity.autotranslator", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("com.y4ngz.company", BepInDependency.DependencyFlags.SoftDependency)]
     public sealed class RussianFont : BaseUnityPlugin

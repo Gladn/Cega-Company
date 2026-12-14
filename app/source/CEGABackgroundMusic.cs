@@ -14,7 +14,7 @@ using UnityEngine.SceneManagement;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.backgroundmusic", "CEGA Minecraft Background", "1.1.1")]
+    [BepInPlugin("cega.company.backgroundmusic", "CEGA Minecraft Background", "1.1.2")]
     public sealed class BackgroundMusic : BaseUnityPlugin
     {
         private ConfigEntry<bool> enabledMusic;
@@ -92,12 +92,6 @@ namespace CEGACompany
         {
             if (tracks == null || tracks.Length == 0) return;
             StartOfRound round = StartOfRound.Instance;
-            bool inside = InsideFacility(round);
-            if (inside && source != null && source.isPlaying)
-            {
-                source.Stop();
-                source.clip = null;
-            }
             bool onExpedition = round != null && !round.inShipPhase && round.shipHasLanded;
             if (onExpedition != expedition)
             {
@@ -156,7 +150,12 @@ namespace CEGACompany
         {
             var playerController = round == null ? null : round.localPlayerController;
             return round != null && !round.inShipPhase && playerController != null &&
-                !playerController.isPlayerDead && playerController.isInsideFactory && !playerController.isInHangarShipRoom;
+                playerController.isInsideFactory && !playerController.isInHangarShipRoom;
+        }
+
+        private bool SilenceInside(StartOfRound round)
+        {
+            return InsideFacility(round) && facilityVolume.Value <= 0.0001f;
         }
 
         private static bool HasVoiceChatActivity(DissonanceComms comms)
@@ -176,7 +175,7 @@ namespace CEGACompany
         {
             while (true)
             {
-                while (!enabledMusic.Value || InsideFacility(StartOfRound.Instance) || (expedition && (expeditionTracks.Length == 0 || Time.unscaledTime < silenceUntil))) yield return null;
+                while (!enabledMusic.Value || SilenceInside(StartOfRound.Instance) || (expedition && (expeditionTracks.Length == 0 || Time.unscaledTime < silenceUntil))) yield return null;
                 string[] pool = expedition ? expeditionTracks : tracks;
                 bool startedOnExpedition = expedition;
                 int index = random.Next(pool.Length);
@@ -217,8 +216,9 @@ namespace CEGACompany
                             paused = !enabledMusic.Value;
                             if (!paused) source.Play();
                         }
-                        if (!enabledMusic.Value && !paused) { source.Pause(); paused = true; }
-                        else if (enabledMusic.Value && paused) { source.UnPause(); paused = false; }
+                        bool quiet = !enabledMusic.Value || SilenceInside(StartOfRound.Instance);
+                        if (quiet && !paused) { source.Pause(); paused = true; }
+                        else if (!quiet && paused) { source.UnPause(); paused = false; }
                         if (AudioListener.pause) { yield return null; continue; }
                         if (!paused && !source.isPlaying) break;
                         yield return null;

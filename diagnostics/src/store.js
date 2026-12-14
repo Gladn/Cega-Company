@@ -131,12 +131,15 @@ export function openStore(path) {
           db.exec('COMMIT')
           return { duplicate: true, stored: 0 }
         }
+        const raiseRepeats = db.prepare('UPDATE events SET repeats = ? WHERE event_id = ? AND COALESCE(repeats, 1) < ?')
         for (const event of events) {
+          const repeats = event.repeats || 1
           const result = insertEvent.run(
             event.eventId, row.sessionId, row.peerId, row.batchId, event.sequence, event.level, event.source,
-            event.message, event.utc, event.role, event.phase, event.moon, event.seed, row.receivedAt, event.fingerprint || null, event.repeats || 1
+            event.message, event.utc, event.role, event.phase, event.moon, event.seed, row.receivedAt, event.fingerprint || null, repeats
           )
-          stored += result.changes
+          if (result.changes === 0) stored += raiseRepeats.run(repeats, event.eventId, repeats).changes
+          else stored += result.changes
         }
         db.exec('COMMIT')
       } catch (error) {

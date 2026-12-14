@@ -21,7 +21,7 @@ namespace CEGACompany
             bool? upload = fileExists ? ReadUpload(json) : null;
             if (configOff)
             {
-                if (fileExists && upload != false) return Decision.Deny;
+                // A config opt-out is durable. An update that restores the default config must still see upload:false.
                 return Decision.WriteDisabled;
             }
             if (!fileExists) return Decision.WriteEnabled;
@@ -49,7 +49,7 @@ namespace CEGACompany
                 if (!Skip(json, ref index)) return null;
                 if (key == "upload")
                 {
-                    if (!ReadBool(json, ref index, out value)) return null;
+                    if (saw || !ReadBool(json, ref index, out value)) return null;
                     saw = true;
                 }
                 else if (!SkipValue(json, ref index)) return null;
@@ -57,9 +57,15 @@ namespace CEGACompany
                 if (json[index] == ',')
                 {
                     index++;
+                    if (!Skip(json, ref index) || json[index] == '}') return null;
                     continue;
                 }
-                if (json[index] == '}') return saw ? (bool?)value : null;
+                if (json[index] == '}')
+                {
+                    index++;
+                    if (Skip(json, ref index)) return null;
+                    return saw ? (bool?)value : null;
+                }
                 return null;
             }
         }

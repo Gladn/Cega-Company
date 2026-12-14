@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.diagnostics", "CEGA Diagnostics", "1.4.1")]
+    [BepInPlugin("cega.company.diagnostics", "CEGA Diagnostics", "1.4.2")]
     public sealed class DiagnosticsPlugin : BaseUnityPlugin
     {
         DiagnosticsListener listener;
@@ -42,7 +42,11 @@ namespace CEGACompany
             string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             if (string.IsNullOrEmpty(local)) return;
             bool allowed = PreferenceAllows(local, upload, mode);
-            if (!allowed) return;
+            if (!allowed)
+            {
+                DiagnosticsOutbox.TrimStored(Path.Combine(local, "CEGA Company", "Diagnostics"));
+                return;
+            }
             endpoint = endpointEntry.Value;
             bootstrap = tokenEntry.Value;
             outbox = new DiagnosticsOutbox(

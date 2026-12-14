@@ -17,8 +17,12 @@ class Check {
   Expect(DiagnosticPreference.ReadUpload("{ \"upload\" : true, \"note\" : \"keep\" }")==true,"spaced true");
   Expect(DiagnosticPreference.ReadUpload("{ \"note\" : { \"upload\" : false }, \"upload\" : true }")==true,"nested key ignored");
   Expect(DiagnosticPreference.ReadUpload("{")==null,"corrupt");
-  Expect(DiagnosticPreference.Evaluate(false,"Full",true,"{ \"upload\" : true }")==DiagnosticPreference.Decision.Deny,"cfg off keeps explicit true");
-  Expect(DiagnosticPreference.Evaluate(true,"Off",true,"{ \"upload\" : true }")==DiagnosticPreference.Decision.Deny,"mode off keeps explicit true");
+  Expect(DiagnosticPreference.ReadUpload("{\"upload\":true,}")==null,"trailing comma");
+  Expect(DiagnosticPreference.ReadUpload("{\"upload\":true} garbage")==null,"trailing garbage");
+  Expect(DiagnosticPreference.ReadUpload("{\"upload\":false,\"upload\":true}")==null,"duplicate key");
+  Expect(DiagnosticPreference.Evaluate(false,"Full",true,"{ \"upload\" : true }")==DiagnosticPreference.Decision.WriteDisabled,"cfg off stores the opt-out");
+  Expect(DiagnosticPreference.Evaluate(true,"Off",true,"{ \"upload\" : true }")==DiagnosticPreference.Decision.WriteDisabled,"mode off stores the opt-out");
+  Expect(DiagnosticPreference.Evaluate(true,"Full",true,"{\"upload\":true,}")==DiagnosticPreference.Decision.Deny,"broken json stays off");
   Expect(DiagnosticPreference.Evaluate(false,"Off",false,null)==DiagnosticPreference.Decision.WriteDisabled,"missing file may record false");
   Expect(DiagnosticPreference.Evaluate(true,"Full",true,"{ \"upload\" : false }")==DiagnosticPreference.Decision.MirrorOff,"preference false blocks");
   Expect(DiagnosticPreference.Evaluate(true,"Full",true,"{")==DiagnosticPreference.Decision.Deny,"corrupt fails closed");

@@ -219,7 +219,7 @@ namespace CEGACompany
                     {
                         if (!pending.Contains(live[i])) continue;
                         if (live[i].Repeats <= batch[i].Repeats) pending.Remove(live[i]);
-                        else live[i].Repeats -= batch[i].Repeats;
+                        else KeepRemainder(live[i], batch[i].Repeats);
                     }
                     dropped = 0;
                 }
@@ -298,6 +298,19 @@ namespace CEGACompany
             }
             json.Append("]}");
             return json.ToString();
+        }
+
+        internal static void KeepRemainder(DiagnosticEvent live, int delivered)
+        {
+            if (live == null || live.Repeats <= delivered) return;
+            live.Repeats -= delivered;
+            live.EventId = "event-" + Guid.NewGuid().ToString("N");
+        }
+
+        internal static void TrimStored(string folder)
+        {
+            DiagnosticsOutbox spare = new DiagnosticsOutbox(folder, "trim", "trim");
+            spare.Trim();
         }
 
         static DiagnosticEvent CopyEvent(DiagnosticEvent item)

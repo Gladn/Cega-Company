@@ -82,7 +82,7 @@ namespace CEGACompany
         [HarmonyPriority(Priority.First)]
         private static void TranslatePerformanceText(ref string __0)
         {
-            if (string.IsNullOrEmpty(__0)) return;
+            if (string.IsNullOrEmpty(__0) || !ContractTextFormatting.MightBeReport(__0)) return;
             string notes = ContractTextFormatting.NormalizePerformanceNotes(__0);
             if (notes != __0)
             {
@@ -118,6 +118,16 @@ namespace CEGACompany
             RegexOptions.CultureInvariant);
         private static readonly Regex HeaderLine = new Regex(
             @"^(?i)(?:Notes|Примечания)\s*:\s*(?<rest>.*)$", RegexOptions.CultureInvariant);
+
+        internal static bool MightBeReport(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return false;
+            if (text.IndexOf("scrap delivered", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (text.IndexOf("Collected:", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (text.IndexOf("Notes:", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (text.IndexOf("Примечания", StringComparison.Ordinal) >= 0) return true;
+            return text.IndexOf(" · ", StringComparison.Ordinal) >= 0;
+        }
 
         internal static string TranslateReportTitle(string text, Func<string, string> lookup)
         {

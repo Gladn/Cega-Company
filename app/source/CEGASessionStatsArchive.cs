@@ -40,6 +40,9 @@ namespace CEGACompany
         readonly string directory;
         readonly string runId;
         readonly string createdAtUtc;
+        readonly string boundSession;
+        internal static string DiagnosticsRootOverride;
+        internal static bool? UploadOverride;
         readonly object gate = new object();
         readonly Queue<string> pending = new Queue<string>();
         readonly List<SessionDay> days = new List<SessionDay>();
@@ -51,6 +54,7 @@ namespace CEGACompany
             runId = utcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N");
             directory = Path.Combine(root, runId);
             createdAtUtc = utcNow.ToString("o", CultureInfo.InvariantCulture);
+            boundSession = CaptureSession(runId);
         }
 
         internal string Directory { get { return directory; } }
@@ -242,12 +246,11 @@ namespace CEGACompany
         {
             try
             {
-                string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-                if (string.IsNullOrEmpty(local)) return;
-                string folder = Path.Combine(local, "CEGA Company", "Diagnostics");
+                if (!ServerReportsAllowed()) return;
+                string folder = DiagnosticsFolder();
                 System.IO.Directory.CreateDirectory(folder);
-                string reportId = ReportIdFor(runId, dayId);
-                string session = SharedSession(folder, runId);
+                string reportId = ReportIdFor(runId, dayId, hash);
+                string session = boundSession;
                 string run = runId.Length <= 80 ? runId : runId.Substring(0, 80);
                 string body = "{\"reportId\":" + Quote(reportId)
                     + ",\"sessionId\":" + Quote(session)
@@ -259,15 +262,43 @@ namespace CEGACompany
             catch (Exception) { }
         }
 
-        static string ReportIdFor(string run, string day)
+        static string ReportIdFor(string run, string day, string hash)
         {
             using (SHA256 sha = SHA256.Create())
             {
-                byte[] bytes = sha.ComputeHash(Encoding.UTF8.GetBytes((run ?? "") + "|" + (day ?? "")));
+                byte[] bytes = sha.ComputeHash(Encoding.UTF8.GetBytes((run ?? "") + "|" + (day ?? "") + "|" + (hash ?? "")));
                 var hex = new StringBuilder(32);
                 for (int i = 0; i < 16 && i < bytes.Length; i++) hex.Append(bytes[i].ToString("x2"));
                 return "report-" + hex;
             }
+        }
+
+        static string CaptureSession(string run)
+        {
+            return SharedSession(DiagnosticsFolder(), run);
+        }
+
+        static bool ServerReportsAllowed()
+        {
+            if (UploadOverride.HasValue) return UploadOverride.Value;
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (string.IsNullOrEmpty(local)) return false;
+            string pref = Path.Combine(local, "CEGA Company", "Preferences.json");
+            if (!File.Exists(pref)) return true;
+            try
+            {
+                bool? upload = DiagnosticPreference.ReadUpload(File.ReadAllText(pref));
+                return upload == true;
+            }
+            catch (Exception) { return false; }
+        }
+
+        static string DiagnosticsFolder()
+        {
+            if (!string.IsNullOrEmpty(DiagnosticsRootOverride)) return DiagnosticsRootOverride;
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (string.IsNullOrEmpty(local)) return Path.Combine(Path.GetTempPath(), "CEGA Company", "Diagnostics");
+            return Path.Combine(local, "CEGA Company", "Diagnostics");
         }
 
         static string SharedSession(string folder, string run)

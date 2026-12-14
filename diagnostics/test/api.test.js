@@ -166,6 +166,26 @@ test('server state is memory and health, not a player report', () => {
   }
 })
 
+test('repeat deliveries add up and a replay does not double count', async () => {
+  const store = openStore(':memory:')
+  const { server, base } = await listen(store)
+  try {
+    const uploadToken = await register(base)
+    const packet = (batchId, eventId, repeats) => JSON.stringify({
+      batchId, sessionId: 'session-001', peerId: 'peer-00001', role: 'host', productVersion: '1.56', dropped: 0,
+      events: [{ eventId, sequence: 1, repeats, level: 'Error', source: 'Game', message: 'boom', utc: '2026-12-14T00:00:00Z' }]
+    })
+    assert.equal((await call(base, 'POST', '/api/v1/diagnostics/batches', uploadToken, packet('batch-r1', 'event-r1', 100))).status, 200)
+    assert.equal((await call(base, 'POST', '/api/v1/diagnostics/batches', uploadToken, packet('batch-r2', 'event-r2', 25))).status, 200)
+    assert.equal((await call(base, 'POST', '/api/v1/diagnostics/batches', uploadToken, packet('batch-r1', 'event-r1', 100))).status, 200)
+    const view = await call(base, 'GET', '/api/v1/admin/sessions/session-001', adminToken)
+    assert.equal(view.json.groups[0].repeats, 125)
+  } finally {
+    server.close()
+    store.close()
+  }
+})
+
 test('repository files do not carry a private key', () => {
   const root = path.resolve(import.meta.dirname, '..')
   const files = walk(root)
