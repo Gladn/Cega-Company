@@ -1,5 +1,5 @@
 ﻿param(
-    [ValidateSet('Menu','Install','Remove','Update','Check','Integrity','Diagnose','Rollback','ClearCache','SelfTest')][string]$Action='Menu',
+    [ValidateSet('Menu','Install','InstallViaApi','Remove','Update','Check','Integrity','Diagnose','Rollback','ClearCache','SelfTest')][string]$Action='Menu',
     [string]$GamePath,
     [string]$AppHome,
     [switch]$SkipStartupCheck
@@ -110,12 +110,13 @@ try {
             Write-Host '6. Откатить обновление'
             Write-Host '7. Очистить кеш'
             Write-Host '8. Удалить моды'
+            Write-Host '9. Установить моды через API CEGA'
             Write-Host '0. Выход'
             $choice=Read-Host 'Выберите пункт'
             if ($choice -eq '0') { break }
             $operation=switch($choice) {
                 '1' {'Info'} '2' {'Install'} '3' {'Update'} '4' {'Integrity'}
-                '5' {'Diagnose'} '6' {'Rollback'} '7' {'ClearCache'} '8' {'Remove'}
+                '5' {'Diagnose'} '6' {'Rollback'} '7' {'ClearCache'} '8' {'Remove'} '9' {'InstallViaApi'}
                 default {''}
             }
             if (!$operation) { Write-Host 'Введите номер пункта или 0.'; continue }
@@ -148,10 +149,10 @@ try {
             }
             Assert-GameClosed $game
             switch ($operation) {
-                'Install' {
+                {$_ -in @('Install','InstallViaApi')} {
                     $cache=Get-CegaChildPath $AppHome 'package-cache'
                     New-Item -ItemType Directory -Path $cache -Force | Out-Null
-                    Invoke-CegaReleaseInstall $root $game $cache
+                    Invoke-CegaReleaseInstall $root $game $cache -UseCegaPackageCache:($operation -eq 'InstallViaApi')
                 }
                 'Remove' { Remove-CegaMods $game | Out-Null }
                 'Update' {

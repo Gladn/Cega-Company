@@ -27,6 +27,18 @@ export const openApi = {
     '/api/v1/health/ready': {
       get: { summary: 'База готова принимать отчёты', security: [], responses: { '200': { description: 'SQLite отвечает' }, '503': { description: 'База недоступна' } } }
     },
+    '/api/v1/package-cache/{lockHash}/{asset}': {
+      parameters: [
+        { name: 'lockHash', in: 'path', required: true, schema: { type: 'string', pattern: '^[a-f0-9]{64}$' } },
+        { name: 'asset', in: 'path', required: true, schema: { type: 'string', enum: ['package-cache.zip', 'package-cache.zip.sha256'] } }
+      ],
+      get: {
+        summary: 'Скачать кеш пакетов или его SHA-256',
+        description: 'lockHash — SHA-256 отсортированного списка идентификаторов скачиваемых пакетов. ZIP поддерживает докачку через Range.',
+        security: [],
+        responses: { '200': { description: 'Запрошенный файл' }, '206': { description: 'Диапазон байтов' }, '404': { description: 'Кеш для этой сборки недоступен' } }
+      }
+    },
     '/api/v1/health': {
       get: {
         summary: 'Проверка живости',

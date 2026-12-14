@@ -1,4 +1,4 @@
-﻿param([Parameter(Position=0)][string]$GamePath, [switch]$SelfTestOnly, [switch]$FindGameOnly, [switch]$BuildOnly, [string]$CachePath, [string]$DownloadCache)
+﻿param([Parameter(Position=0)][string]$GamePath, [switch]$SelfTestOnly, [switch]$FindGameOnly, [switch]$BuildOnly, [string]$CachePath, [string]$DownloadCache, [switch]$UseCegaPackageCache)
 $ErrorActionPreference = 'Stop'
 Write-Host '=== CEGA COMPANY ===' -ForegroundColor Cyan
 Write-Host "Script: $PSCommandPath"
@@ -13,6 +13,7 @@ $base = $PSScriptRoot
 . (Join-Path $base 'source/Repair-ManuLogger.ps1')
 . (Join-Path $base 'source/Repair-TextGetter.ps1')
 . (Join-Path $base 'source/Repair-OpenLib.ps1')
+. (Join-Path $base 'source/PackageCache.ps1')
 if (Test-Path -LiteralPath (Join-Path $base 'Lethal Company.exe')) { Write-Host 'Run this builder outside the game directory.' -ForegroundColor Red; exit 1 }
 $cache = if ($DownloadCache) { [IO.Path]::GetFullPath($DownloadCache) } else { Join-Path $base 'package-cache' }
 $readCaches = @()
@@ -65,6 +66,7 @@ function Get-Package([string]$id) {
     New-Item -ItemType Directory -Force -Path $cache | Out-Null
     $file = Join-Path $cache ($id + '.zip')
     if (!(Test-Path -LiteralPath $file)) {
+        if ($UseCegaPackageCache) { throw "В кеше API CEGA отсутствует пакет $id." }
         foreach ($readCache in $readCaches) {
             $existing = Join-Path $readCache ($id + '.zip')
             if (Test-Path -LiteralPath $existing -PathType Leaf) { Write-Host "Using cached $id"; return $existing }
@@ -325,7 +327,11 @@ function Build {
     Enter-CegaInstallLock
     try {
     $locked = @(Get-Content -LiteralPath (Join-Path $base 'MODS-LOCK.txt') | Where-Object { $_.Trim() })
-    Invoke-CegaPackageDownload @($locked | Where-Object { $_ -notlike 'Y4NGZ313-Y4NGZContent-*' })
+    $downloadIds = @($locked | ForEach-Object {$_.Trim()} | Where-Object { $_ -notlike 'Y4NGZ313-Y4NGZContent-*' })
+    if ($UseCegaPackageCache) {
+        Write-Host 'Download Engine : CEGA API'
+        Import-CegaPackageCache $cache $downloadIds
+    } else { Invoke-CegaPackageDownload $downloadIds }
     foreach ($id in $roots) { Add-Package $id.Trim() }
     while ($queue.Count -gt 0) {
         $id = $queue.Dequeue()

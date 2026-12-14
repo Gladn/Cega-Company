@@ -94,8 +94,10 @@ function Test-CegaReleaseFiles([string]$Root, [string]$Version, [string]$Reposit
     return $config
 }
 
-function Invoke-CegaReleaseInstall([string]$ReleaseRoot, [string]$Game, [string]$Cache) {
-    & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File (Join-Path (Get-CegaPayloadRoot $ReleaseRoot) 'Build.ps1') -GamePath $Game -DownloadCache $Cache | Out-Host
+function Invoke-CegaReleaseInstall([string]$ReleaseRoot, [string]$Game, [string]$Cache, [switch]$UseCegaPackageCache) {
+    $arguments=@('-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path (Get-CegaPayloadRoot $ReleaseRoot) 'Build.ps1'),'-GamePath',$Game,'-DownloadCache',$Cache)
+    if ($UseCegaPackageCache) { $arguments += '-UseCegaPackageCache' }
+    & powershell.exe @arguments | Out-Host
     if ($LASTEXITCODE -ne 0) { throw 'New release installation failed. The previous active installer is retained.' }
 }
 
