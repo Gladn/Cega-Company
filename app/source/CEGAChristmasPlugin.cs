@@ -1,0 +1,247 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using BepInEx;
+using BepInEx.Configuration;
+using Unity.Collections;
+using Unity.Netcode;
+
+namespace CEGACompany
+{
+    [BepInPlugin("cega.company.christmas", "CEGA Christmas", "1.0.0")]
+    [BepInDependency("daniel.lethalcompany.snowday", BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency("butterystancakes.lethalcompany.snowyholidaydropship", BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency("rkadery.ChristmasTreeDecor", BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency("mrov.WeatherRegistry", BepInDependency.DependencyFlags.SoftDependency)]
+    public sealed class ChristmasPlugin : BaseUnityPlugin
+    {
+        const string MessageName = "CEGA.Christmas.v1";
+        const string SnowDayGuid = "daniel.lethalcompany.snowday";
+        const string DropshipGuid = "butterystancakes.lethalcompany.snowyholidaydropship";
+        const string WeatherGuid = "mrov.WeatherRegistry";
+
+        ConfigEntry<string> mode;
+        ConfigEntry<bool> decorations;
+        ConfigEntry<bool> decorativeSnow;
+        ConfigEntry<bool> weatherBoost;
+        ConfigEntry<bool> holidayDropship;
+        ConfigEntry<bool> holidayMonsters;
+        ConfigEntry<bool> holidaySuits;
+        ChristmasLatch latch;
+        bool announced;
+        bool snowRemembered;
+        bool blizzardRemembered;
+        int snowBaseline;
+        int blizzardBaseline;
+        CustomMessagingManager handled;
+        NetworkManager subscribed;
+        readonly List<string> noted = new List<string>();
+
+        void Awake()
+        {
+            mode = Config.Bind("Christmas", "Mode", "Auto", "Auto uses the host computer date, from 1 December through 6 January. On and Off ignore the date. Clients follow the host.");
+            decorations = Config.Bind("Christmas", "Decorations", true, "Entrance lights and extra Snow Day decor while the season is on.");
+            decorativeSnow = Config.Bind("Christmas", "DecorativeSnow", true, "Decorative snow while the season is on. It stays off during LethalElements snowfall and blizzard.");
+            weatherBoost = Config.Bind("Christmas", "WeatherBoost", true, "While the season is on, snowfall weight is 40 and blizzard weight is 15. The previous weights return when the season is off.");
+            holidayDropship = Config.Bind("Christmas", "HolidayDropship", true, "Holiday dropship on snowy moons while the season is on. Normal moons stay on the normal dropship.");
+            holidayMonsters = Config.Bind("Christmas", "HolidayMonsters", false, "Unused in this pack. Holiday creatures are not installed.");
+            holidaySuits = Config.Bind("Christmas", "HolidaySuits", false, "Unused in this pack. Holiday suits are not installed.");
+            if (holidayMonsters.Value || holidaySuits.Value) Logger.LogWarning("Holiday monsters and suits are not in this pack. Those switches do nothing.");
+            Logger.LogInfo("The Christmas tree stays in the terminal all year. The crew buys it and places it. This pack has no second floor.");
+        }
+
+        void Update()
+        {
+            try { Tick(); }
+            catch (Exception ex) { Note("tick", ex.Message); }
+        }
+
+        void Tick()
+        {
+            NetworkManager manager = NetworkManager.Singleton;
+            if (manager == null || !manager.IsListening || manager.CustomMessagingManager == null)
+            {
+                if (subscribed != null)
+                {
+                    subscribed.OnClientConnectedCallback -= OnClientConnected;
+                    subscribed = null;
+                }
+                announced = false;
+                if (latch.Set) latch.End();
+                return;
+            }
+            if (handled != manager.CustomMessagingManager)
+            {
+                manager.CustomMessagingManager.RegisterNamedMessageHandler(MessageName, OnMessage);
+                handled = manager.CustomMessagingManager;
+            }
+            if (!manager.IsServer || StartOfRound.Instance == null) return;
+            if (!latch.Set)
+            {
+                DateTime today = DateTime.Now;
+                latch.Begin(mode.Value, decorations.Value, decorativeSnow.Value, weatherBoost.Value, holidayDropship.Value, today.Month, today.Day);
+                Apply(latch.Choice);
+                Logger.LogInfo(latch.Choice.Active ? "Christmas season latched on for this lobby." : "Christmas season latched off for this lobby.");
+            }
+            if (announced) return;
+            if (subscribed != manager)
+            {
+                if (subscribed != null) subscribed.OnClientConnectedCallback -= OnClientConnected;
+                manager.OnClientConnectedCallback += OnClientConnected;
+                subscribed = manager;
+            }
+            Broadcast(manager);
+            announced = true;
+        }
+
+        void OnClientConnected(ulong clientId)
+        {
+            NetworkManager manager = NetworkManager.Singleton;
+            if (!latch.Set || manager == null || clientId == manager.LocalClientId) return;
+            Send(manager, clientId);
+        }
+
+        void OnMessage(ulong sender, FastBufferReader reader)
+        {
+            NetworkManager manager = NetworkManager.Singleton;
+            if (manager != null && manager.IsServer) return;
+            byte packed = 0;
+            reader.ReadByteSafe(out packed);
+            ChristmasChoice choice = ChristmasCalendar.Unpack(packed);
+            latch.Set = true;
+            latch.Choice = choice;
+            Apply(choice);
+        }
+
+        void Broadcast(NetworkManager manager)
+        {
+            foreach (ulong clientId in manager.ConnectedClientsIds)
+            {
+                if (clientId == manager.LocalClientId) continue;
+                Send(manager, clientId);
+            }
+        }
+
+        void Send(NetworkManager manager, ulong clientId)
+        {
+            FastBufferWriter writer = new FastBufferWriter(8, Allocator.Temp, 8);
+            try
+            {
+                writer.WriteByte(ChristmasCalendar.Pack(latch.Choice));
+                manager.CustomMessagingManager.SendNamedMessage(MessageName, clientId, writer, NetworkDelivery.Reliable);
+            }
+            finally { writer.Dispose(); }
+        }
+
+        void Apply(ChristmasChoice choice)
+        {
+            Set(SnowDayGuid, "Local", "Show snow", choice.ShowSnow());
+            Set(SnowDayGuid, "Local", "Falling snow", choice.FallingSnow());
+            Set(SnowDayGuid, "Local", "Entrance lights", choice.EntranceLights());
+            Set(SnowDayGuid, "Local", "Extra decor", choice.ExtraDecor());
+            string flakes = ReadString(SnowDayGuid, "Local", "Suppress flakes in");
+            if (ChristmasCalendar.NeedsFlakeSuppress(flakes)) Set(SnowDayGuid, "Local", "Suppress flakes in", "Snowfall,Blizzard");
+            Set(SnowDayGuid, "Holiday", "Christmas", choice.ChristmasMode());
+            Set(DropshipGuid, "Random", "SnowyChance", choice.DropshipSnowyChance());
+            ApplyWeather(choice);
+        }
+
+        void ApplyWeather(ChristmasChoice choice)
+        {
+            object snowEntry;
+            ConfigFile snowFile;
+            if (TryEntry(WeatherGuid, "Modded Weather: Snowfall", "Default weight", out snowEntry, out snowFile))
+            {
+                if (!snowRemembered)
+                {
+                    snowBaseline = Convert.ToInt32(ReadEntry(snowEntry));
+                    snowRemembered = true;
+                }
+                SetEntry(snowFile, snowEntry, choice.SnowfallWeight(snowBaseline));
+            }
+            object blizzardEntry;
+            ConfigFile blizzardFile;
+            if (TryEntry(WeatherGuid, "Modded Weather: Blizzard", "Default weight", out blizzardEntry, out blizzardFile))
+            {
+                if (!blizzardRemembered)
+                {
+                    blizzardBaseline = Convert.ToInt32(ReadEntry(blizzardEntry));
+                    blizzardRemembered = true;
+                }
+                SetEntry(blizzardFile, blizzardEntry, choice.BlizzardWeight(blizzardBaseline));
+            }
+        }
+
+        string ReadString(string guid, string section, string key)
+        {
+            object entry;
+            ConfigFile file;
+            if (!TryEntry(guid, section, key, out entry, out file)) return null;
+            object value = ReadEntry(entry);
+            if (value == null) return null;
+            return Convert.ToString(value);
+        }
+
+        bool TryEntry(string guid, string section, string key, out object entry, out ConfigFile file)
+        {
+            entry = null;
+            file = null;
+            BepInEx.PluginInfo info;
+            if (!BepInEx.Bootstrap.Chainloader.PluginInfos.TryGetValue(guid, out info) || info.Instance == null)
+            {
+                Note(guid, guid + " is not loaded. Christmas continues without it.");
+                return false;
+            }
+            file = info.Instance.Config;
+            try
+            {
+                entry = file[section, key];
+                return entry != null;
+            }
+            catch (Exception)
+            {
+                Note(guid + ":" + section + ":" + key, "Missing " + guid + " setting " + section + "/" + key + ".");
+                return false;
+            }
+        }
+
+        void Set(string guid, string section, string key, object value)
+        {
+            object entry;
+            ConfigFile file;
+            if (!TryEntry(guid, section, key, out entry, out file)) return;
+            SetEntry(file, entry, value);
+        }
+
+        static void SetEntry(ConfigFile file, object entry, object value)
+        {
+            bool save = file.SaveOnConfigSet;
+            file.SaveOnConfigSet = false;
+            try
+            {
+                PropertyInfo property = entry.GetType().GetProperty("Value");
+                Type type = property.PropertyType;
+                object converted = value;
+                if (type == typeof(bool)) converted = Convert.ToBoolean(value);
+                else if (type == typeof(int)) converted = Convert.ToInt32(value);
+                else if (type == typeof(float)) converted = Convert.ToSingle(value);
+                else if (type == typeof(string)) converted = Convert.ToString(value);
+                else if (type.IsEnum) converted = Enum.Parse(type, Convert.ToString(value), true);
+                property.SetValue(entry, converted, null);
+            }
+            finally { file.SaveOnConfigSet = save; }
+        }
+
+        static object ReadEntry(object entry)
+        {
+            return entry.GetType().GetProperty("Value").GetValue(entry, null);
+        }
+
+        void Note(string key, string message)
+        {
+            if (noted.Contains(key)) return;
+            noted.Add(key);
+            Logger.LogInfo(message);
+        }
+    }
+}

@@ -56,6 +56,9 @@ seechela-LethalElementsForky-1.4.2
 Zigzag-LegendWeathers-2.2.2
 rectorado-Kenjis_Weathers-1.1.2
 mrov-WeatherRegistry-0.8.8
+lukecripwalker-SnowDay-0.2.0
+rkadery-ChristmasTreeDecor-1.0.1
+ButteryStancakes-SnowyHolidayDropship-1.1.4
 Terraformer9x-TerrasScrap-81.4.2
 Turkeysteaks-CoronerIntegrations-0.7.0
 Swaggies-BetterEXP-3.0.1
