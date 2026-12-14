@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using BepInEx;
@@ -8,7 +9,7 @@ using UnityEngine.UI;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.branding", "CEGA COMPANY", "1.0.1")]
+    [BepInPlugin("cega.company.branding", "CEGA COMPANY", "1.0.2")]
     [BepInDependency("me.swipez.melonloader.morecompany", BepInDependency.DependencyFlags.HardDependency)]
     public sealed class Branding : BaseUnityPlugin
     {
@@ -80,11 +81,16 @@ namespace CEGACompany
 
     internal sealed class MainMenuLogoLayout : MonoBehaviour
     {
+        private const float ButtonScale = 0.82f;
+        private const float ExtraDrop = 0.075f;
         private RectTransform menu;
         private RectTransform header;
         private RectTransform host;
         private float aspect;
-        private readonly Vector3[] hostCorners = new Vector3[4];
+        private bool logoSized;
+        private bool cosmeticPlaced;
+        private readonly Vector3[] corners = new Vector3[4];
+        private readonly Dictionary<int, Vector2> buttonOrigins = new Dictionary<int, Vector2>();
 
         internal void Initialize(RectTransform logo, RectTransform hostButton, float logoAspect)
         {
@@ -98,19 +104,90 @@ namespace CEGACompany
         private void OnEnable() { ResizeLogo(); }
         private void OnRectTransformDimensionsChange() { ResizeLogo(); }
 
+        private void LateUpdate()
+        {
+            if (!logoSized) ResizeLogo();
+            PlaceButtons();
+            PlaceCosmeticButton();
+        }
+
         private void ResizeLogo()
         {
-            if (header == null || host == null) return;
+            if (logoSized || header == null || host == null || menu.rect.height < 100f) return;
             const float topPadding = 12f;
-            const float buttonGap = 12f;
-            host.GetWorldCorners(hostCorners);
-            float hostTop = menu.InverseTransformPoint(hostCorners[1]).y;
+            const float buttonGap = 28f;
+            host.GetWorldCorners(corners);
+            float hostTop = menu.InverseTransformPoint(corners[1]).y;
             float availableHeight = Mathf.Max(0f, menu.rect.yMax - hostTop - topPadding - buttonGap);
             float width = Mathf.Min(menu.rect.width * 0.68f, availableHeight * aspect);
+            if (width < 8f) return;
             header.anchorMin = header.anchorMax = header.pivot = new Vector2(0.5f, 1f);
             header.anchoredPosition = new Vector2(0f, -topPadding);
             header.localScale = Vector3.one;
             header.sizeDelta = new Vector2(width, width / aspect);
+            logoSized = true;
+        }
+
+        private void PlaceButtons()
+        {
+            if (!logoSized) return;
+            for (int i = 0; i < menu.childCount; i++)
+            {
+                RectTransform child = menu.GetChild(i) as RectTransform;
+                if (child == null || child == header) continue;
+                int id = child.GetInstanceID();
+                if (!buttonOrigins.ContainsKey(id)) buttonOrigins[id] = child.anchoredPosition;
+            }
+            if (!buttonOrigins.ContainsKey(host.GetInstanceID())) return;
+
+            host.anchoredPosition = buttonOrigins[host.GetInstanceID()];
+            host.localScale = new Vector3(ButtonScale, ButtonScale, 1f);
+            header.GetWorldCorners(corners);
+            float logoBottom = menu.InverseTransformPoint(corners[0]).y;
+            host.GetWorldCorners(corners);
+            float hostTop = menu.InverseTransformPoint(corners[1]).y;
+            float shift = Mathf.Max(0f, logoBottom + 20f - hostTop) + menu.rect.height * ExtraDrop;
+
+            for (int i = 0; i < menu.childCount; i++)
+            {
+                RectTransform child = menu.GetChild(i) as RectTransform;
+                if (child == null || child == header) continue;
+                Vector2 origin;
+                if (!buttonOrigins.TryGetValue(child.GetInstanceID(), out origin)) continue;
+                child.localScale = new Vector3(ButtonScale, ButtonScale, 1f);
+                child.anchoredPosition = new Vector2(origin.x, origin.y - shift);
+            }
+        }
+
+        private void PlaceCosmeticButton()
+        {
+            if (cosmeticPlaced) return;
+            Type registry = AccessTools.TypeByName("MoreCompany.Cosmetics.CosmeticRegistry");
+            if (registry == null) return;
+            FieldInfo field = AccessTools.Field(registry, "cosmeticGUIGlobalScale");
+            if (field == null) return;
+            Transform root = field.GetValue(null) as Transform;
+            if (root == null) return;
+            Transform button = root.Find("ActivateButton");
+            if (button == null) return;
+            RectTransform rect = button as RectTransform;
+            if (rect == null) return;
+
+            Canvas canvas = rect.GetComponentInParent<Canvas>();
+            Camera cam = null;
+            if (canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay) cam = canvas.worldCamera;
+            rect.GetWorldCorners(corners);
+            Vector2 bottomRight = RectTransformUtility.WorldToScreenPoint(cam, corners[3]);
+            Vector2 pivot = RectTransformUtility.WorldToScreenPoint(cam, rect.position);
+            float targetX = Screen.width * 0.954f;
+            float targetY = Screen.height * 0.028f;
+            Vector2 shifted = pivot + new Vector2(targetX - bottomRight.x, targetY - bottomRight.y);
+            RectTransform parent = rect.parent as RectTransform;
+            if (parent == null) return;
+            Vector2 local;
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, shifted, cam, out local)) return;
+            rect.localPosition = new Vector3(local.x, local.y, rect.localPosition.z);
+            cosmeticPlaced = true;
         }
     }
 }
