@@ -6,6 +6,12 @@
 
 Настройки, совместимость и открытые проблемы — в [CONFIGURATION](CONFIGURATION.md), [COMPATIBILITY](COMPATIBILITY.md) и [KNOWN-ISSUES](KNOWN-ISSUES.md).
 
+## [1.81] — 2026-12-14
+
+### Добавлено
+
+- Отдельный архив `CegaCompany-PowerShell.zip` для Windows без .NET 10. Установка и обновление используют встроенный Windows PowerShell. Набор модов совпадает с основным архивом.
+
 ## [1.80] — 2026-12-14
 
 ### Исправлено

@@ -10,6 +10,14 @@ function Get-CegaLatestRelease($Config) {
     if ($version -notmatch '^\d+\.\d{2,}(\.\d+)?$') { throw "Unsupported release tag: $tag" }
     $zip = @($release.assets | Where-Object name -eq 'CegaCompany.zip')
     $hash = @($release.assets | Where-Object name -eq 'CegaCompany.zip.sha256')
+    if ($env:CEGA_POWERSHELL_ONLY -eq '1') {
+        $powerShellZip = @($release.assets | Where-Object name -eq 'CegaCompany-PowerShell.zip')
+        $powerShellHash = @($release.assets | Where-Object name -eq 'CegaCompany-PowerShell.zip.sha256')
+        if ($powerShellZip.Count -eq 1 -and $powerShellHash.Count -eq 1) {
+            $zip = $powerShellZip
+            $hash = $powerShellHash
+        }
+    }
     if ($zip.Count -ne 1 -or $hash.Count -ne 1) { throw 'GitHub release must contain CegaCompany.zip and its SHA256 file.' }
     $prefix = 'https://github.com/'+$Config.repository+'/releases/download/'
     foreach ($asset in @($zip[0],$hash[0])) {
@@ -24,7 +32,7 @@ function Get-CegaDownload([string]$Url, [string]$Path) {
 
 function Test-CegaArchiveHash([string]$Zip, [string]$Checksum, [string]$Digest) {
     $value = [IO.File]::ReadAllText($Checksum).Trim()
-    if ($value -notmatch '^([A-Fa-f0-9]{64})(\s+\*?CegaCompany(?:-Lite)?\.zip)?$') { throw 'Invalid SHA256 checksum file.' }
+    if ($value -notmatch '^([A-Fa-f0-9]{64})(\s+\*?CegaCompany(?:-Lite|-PowerShell)?\.zip)?$') { throw 'Invalid SHA256 checksum file.' }
     $expected = $Matches[1]
     $actual = (Get-FileHash -LiteralPath $Zip -Algorithm SHA256).Hash
     if ($actual -ine $expected) { throw 'Downloaded ZIP checksum mismatch; update stopped.' }

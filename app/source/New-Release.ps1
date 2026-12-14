@@ -1,4 +1,4 @@
-﻿param([string]$ReleaseRoot=(Split-Path -Parent $PSScriptRoot),[string]$OutputDirectory,[string]$UpdatedDate=(Get-Date -Format 'yyyy-MM-dd'))
+﻿param([string]$ReleaseRoot=(Split-Path -Parent $PSScriptRoot),[string]$OutputDirectory,[string]$UpdatedDate=(Get-Date -Format 'yyyy-MM-dd'),[switch]$PowerShellOnly)
 $ErrorActionPreference='Stop'
 $ReleaseRoot=(Resolve-Path -LiteralPath $ReleaseRoot).ProviderPath
 $payload=$ReleaseRoot
@@ -22,18 +22,25 @@ try {
     $target=Join-Path $stage 'app'
     New-Item -ItemType Directory -Path $target | Out-Null
     foreach ($name in $runtime) { Copy-Item -LiteralPath (Join-Path $payload $name) -Destination (Join-Path $target $name) -Recurse -Force -ErrorAction Stop }
-    $repoRoot = if ((Split-Path -Leaf $payload) -eq 'app') { Split-Path -Parent $payload } else { $payload }
-    $cliProject = Join-Path $repoRoot 'installer\src\CEGA.Cli\CEGA.Cli.csproj'
-    if (!(Test-Path -LiteralPath $cliProject -PathType Leaf)) { throw 'C# installer project is missing.' }
-    $cliOut = Join-Path $target 'installer'
-    & dotnet publish $cliProject -c Release -r win-x64 --self-contained false -p:UseAppHost=true -o $cliOut --nologo
-    if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath (Join-Path $cliOut 'CEGA.Cli.exe') -PathType Leaf)) { throw 'C# installer publish failed.' }
-    Get-ChildItem -LiteralPath $cliOut -Recurse -File -Force | Where-Object { $_.Extension -in '.pdb','.xml' } | Remove-Item -Force
+    if (!$PowerShellOnly) {
+        $repoRoot = if ((Split-Path -Leaf $payload) -eq 'app') { Split-Path -Parent $payload } else { $payload }
+        $cliProject = Join-Path $repoRoot 'installer\src\CEGA.Cli\CEGA.Cli.csproj'
+        if (!(Test-Path -LiteralPath $cliProject -PathType Leaf)) { throw 'C# installer project is missing.' }
+        $cliOut = Join-Path $target 'installer'
+        & dotnet publish $cliProject -c Release -r win-x64 --self-contained false -p:UseAppHost=true -o $cliOut --nologo
+        if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath (Join-Path $cliOut 'CEGA.Cli.exe') -PathType Leaf)) { throw 'C# installer publish failed.' }
+        Get-ChildItem -LiteralPath $cliOut -Recurse -File -Force | Where-Object { $_.Extension -in '.pdb','.xml' } | Remove-Item -Force
+    }
     Copy-Item -LiteralPath $license -Destination (Join-Path $target 'LICENSE') -ErrorAction Stop
     foreach ($name in @('START.cmd','README.md','Lethal_Company_Mods.md')) { Copy-Item -LiteralPath (Join-Path $documents $name) -Destination (Join-Path $stage $name) -Force -ErrorAction Stop }
+    if ($PowerShellOnly) {
+        $launcher=Join-Path $stage 'START.cmd'
+        $lines=[IO.File]::ReadAllText($launcher).Replace('@echo off',('@echo off' + [Environment]::NewLine + 'setlocal' + [Environment]::NewLine + 'set "CEGA_POWERSHELL_ONLY=1"'))
+        [IO.File]::WriteAllText($launcher,$lines,[Text.Encoding]::ASCII)
+    }
     $config=Get-CegaVersion $target
-    $asset='CegaCompany.zip'
-    if ($config.assetName -ne $asset) { throw 'Expected CegaCompany.zip in version.json.' }
+    if ($config.assetName -ne 'CegaCompany.zip') { throw 'Expected CegaCompany.zip in version.json.' }
+    $asset=if ($PowerShellOnly) { 'CegaCompany-PowerShell.zip' } else { $config.assetName }
     & (Join-Path $target 'source/Update-ModList.ps1') -ReleaseRoot $target -UpdatedDate $UpdatedDate
     $files=@(Get-ChildItem -LiteralPath $stage -Recurse -File -Force)
     $entries=@($files | Sort-Object FullName | ForEach-Object { [ordered]@{path=$_.FullName.Substring($stage.Length+1).Replace('\','/');sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()} })

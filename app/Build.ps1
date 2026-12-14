@@ -249,6 +249,11 @@ function Enter-CegaInstallLock {
     }
 }
 function Invoke-CegaPackageDownload([string[]]$PackageIds) {
+    if ($env:CEGA_POWERSHELL_ONLY -eq '1') {
+        $script:downloadEngine = 'PowerShell'
+        Write-Host 'Download Engine : PowerShell'
+        return
+    }
     $cli = Join-Path $base 'installer\CEGA.Cli.exe'
     $ready = $false
     if (Test-Path -LiteralPath $cli -PathType Leaf) {

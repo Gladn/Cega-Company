@@ -36,8 +36,9 @@ function Show-CegaEngine([string]$ReleaseRoot) {
         if ($engine.installerVersion) { $installerVersion = [string]$engine.installerVersion }
     }
     $cli = Join-Path $ReleaseRoot 'installer\CEGA.Cli.exe'
-    $download = if (Test-Path -LiteralPath $cli -PathType Leaf) { 'C#' } else { 'PowerShell' }
-    Write-Host 'Installer Engine : Hybrid'
+    $download = if ($env:CEGA_POWERSHELL_ONLY -ne '1' -and (Test-Path -LiteralPath $cli -PathType Leaf)) { 'C#' } else { 'PowerShell' }
+    $mode = if ($download -eq 'C#') { 'Hybrid' } else { 'PowerShell' }
+    Write-Host "Installer Engine : $mode"
     Write-Host "Installer Version: $installerVersion"
     if ($download -eq 'C#') { Write-Host 'Runtime          : .NET 10, отдельный каталог, не внутри архива сборки' }
     else { Write-Host 'Runtime          : не используется, скачивание на PowerShell' }
