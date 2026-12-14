@@ -10,32 +10,43 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.bodycam", "CEGA Body Cam", "1.1.3")]
+    [BepInPlugin("cega.company.bodycam", "CEGA Body Cam", "1.1.4")]
     [BepInDependency("Zaggy1024.OpenBodyCams", BepInDependency.DependencyFlags.HardDependency)]
     public sealed class BodyCam : BaseUnityPlugin
     {
         private static FieldInfo cameraTransform;
+        private static FieldInfo cameraLens;
+        private static FieldInfo attachmentPoint;
+        private static FieldInfo currentPlayer;
+        private static FieldInfo allBodyCams;
         private static FieldInfo renderersToHide;
         private static FieldInfo monitorRenderer;
         private static FieldInfo monitorMaterialIndex;
         private static FieldInfo monitorDisabledMaterial;
+        private static FieldInfo monitorOnMaterial;
+        private static FieldInfo monitorOffMaterial;
+        private static FieldInfo monitorNoTargetMaterial;
         private static FieldInfo mainBodyCam;
         private static FieldInfo externalCamera;
-        private static FieldInfo mapRenderer;
+        private static FieldInfo externalMaterial;
+        private static FieldInfo replacedCamera;
         private static FieldInfo bodyCam;
         private static MethodInfo updateScreen;
         private static PropertyInfo betterMonitors;
+        private static PropertyInfo forceInvalid;
+        private static PropertyInfo blanked;
+        private static MethodInfo screenPowered;
+        private static bool quitting;
         private static ManualLogSource telemetry;
         private static readonly ConditionalWeakTable<object, FeedTarget> feeds = new ConditionalWeakTable<object, FeedTarget>();
 
         private sealed class FeedTarget
         {
             internal PlayerControllerB Player;
-            internal Transform Eyes;
-            internal Transform Camera;
-            internal Camera Lens;
-            internal PropertyInfo ForceInvalid;
-            internal bool ForceResolved;
+            internal bool AtEyes;
+            internal Renderer LargeMonitor;
+            internal int LargeSlot;
+            internal float NextMonitorCheck;
             internal int LastKind = -1;
             internal ulong LastSlot;
             internal bool LastInside, LastPose;
@@ -54,18 +65,33 @@ namespace CEGACompany
             MethodInfo watch = AccessTools.Method(sync, "UpdateBodyCamTarget", Type.EmptyTypes);
             MethodInfo place = AccessTools.Method(ship, "LateInitialization");
             cameraTransform = AccessTools.Field(component, "CameraTransform");
+            cameraLens = AccessTools.Field(component, "Camera");
+            attachmentPoint = AccessTools.Field(component, "currentAttachmentPoint");
+            currentPlayer = AccessTools.Field(component, "currentPlayer");
+            allBodyCams = AccessTools.Field(component, "AllBodyCams");
             renderersToHide = AccessTools.Field(component, "currentRenderersToHide");
             monitorRenderer = AccessTools.Field(component, "MonitorRenderer");
             monitorMaterialIndex = AccessTools.Field(component, "MonitorMaterialIndex");
             monitorDisabledMaterial = AccessTools.Field(component, "MonitorDisabledMaterial");
+            monitorOnMaterial = AccessTools.Field(component, "MonitorOnMaterial");
+            monitorOffMaterial = AccessTools.Field(component, "MonitorOffMaterial");
+            monitorNoTargetMaterial = AccessTools.Field(component, "MonitorNoTargetMaterial");
             updateScreen = AccessTools.Method(component, "UpdateScreenMaterial");
             mainBodyCam = AccessTools.Field(ship, "MainBodyCam");
             externalCamera = AccessTools.Field(ship, "ExternalCameraRenderer");
-            mapRenderer = AccessTools.Field(sync, "MapRenderer");
+            externalMaterial = AccessTools.Field(ship, "ExternalCameraMaterial");
+            replacedCamera = AccessTools.Field(ship, "CameraReplacedByBodyCam");
             bodyCam = AccessTools.Field(sync, "BodyCam");
+            forceInvalid = AccessTools.Property(component, "ForceTargetInvalid");
+            blanked = AccessTools.Property(component, "IsBlanked");
+            screenPowered = AccessTools.Method(component, "IsScreenPowered", Type.EmptyTypes);
             if (frame == null || watch == null || place == null || cameraTransform == null || renderersToHide == null
                 || monitorRenderer == null || monitorMaterialIndex == null || monitorDisabledMaterial == null
-                || updateScreen == null || mainBodyCam == null || externalCamera == null || mapRenderer == null || bodyCam == null)
+                || updateScreen == null || mainBodyCam == null || externalCamera == null || bodyCam == null
+                || cameraLens == null || attachmentPoint == null || currentPlayer == null || allBodyCams == null
+                || monitorOnMaterial == null || monitorOffMaterial == null || monitorNoTargetMaterial == null
+                || replacedCamera == null || forceInvalid == null || blanked == null || screenPowered == null
+                || externalMaterial == null)
                 throw new MissingMemberException("OpenBodyCams 3.0.13 body cam API was not found.");
             betterMonitors = compatibility == null ? null : AccessTools.Property(compatibility, "BetterMonitorsEnabled");
             Harmony harmony = new Harmony("cega.company.bodycam");
@@ -78,19 +104,26 @@ namespace CEGACompany
             ForgetAntennaUpgrade();
             MethodInfo tick = AccessTools.Method(sync, "Update", Type.EmptyTypes);
             if (tick != null) harmony.Patch(tick, postfix: new HarmonyMethod(typeof(BodyCam), "KeepFeedInFacility"));
+            MethodInfo toggle = AccessTools.Method(typeof(ManualCameraRenderer), "SwitchScreenOn", new[] { typeof(bool) });
+            if (toggle != null) harmony.Patch(toggle, postfix: new HarmonyMethod(typeof(BodyCam), "RestoreAfterShipScreenToggle"));
             harmony.Patch(frame, postfix: new HarmonyMethod(typeof(BodyCam), "ShowPlayerEyes"));
             harmony.Patch(frame, postfix: new HarmonyMethod(typeof(BodyCam), "FrameMimicLikePlayer"));
+            harmony.Patch(AccessTools.Method(component, "OnDestroy", Type.EmptyTypes),
+                prefix: new HarmonyMethod(typeof(BodyCam), "DetachRenderTarget"));
             Logger.LogInfo("Body cam stays on the large right monitor and shows the selected player's own view, including inside the facility.");
         }
 
         private static void UseLargeRightMonitor()
         {
-            PlaceFeedOnLargeRight();
+            Behaviour receiver = mainBodyCam.GetValue(null) as Behaviour;
+            if (quitting || receiver == null) return;
+            CheckMainMonitor(receiver, FeedFor(receiver));
             TurnReceiverOn();
         }
 
         private static bool StoredAntennaKeepsTheView()
         {
+            if (quitting || mainBodyCam.GetValue(null) as Behaviour == null) return true;
             TurnReceiverOn();
             return false;
         }
@@ -139,35 +172,72 @@ namespace CEGACompany
             if (telemetry != null) telemetry.LogInfo("CEGA telemetry: bodycam receiver=on");
         }
 
-        private static void PlaceFeedOnLargeRight()
+        private static void CheckMainMonitor(Behaviour cam, FeedTarget feed)
         {
             if (betterMonitors != null && (bool)betterMonitors.GetValue(null, null)) return;
-            object cam = mainBodyCam.GetValue(null);
-            object external = externalCamera.GetValue(null);
-            if (cam == null || external == null) return;
+            if (feed.LargeMonitor != null)
+            {
+                Material[] materials = feed.LargeMonitor.sharedMaterials;
+                if (feed.LargeSlot >= materials.Length) return;
+                Material on = monitorOnMaterial.GetValue(cam) as Material;
+                Camera lens = cameraLens.GetValue(cam) as Camera;
+                if (on != null && lens != null && lens.targetTexture != null && on.mainTexture != lens.targetTexture)
+                    on.mainTexture = lens.targetTexture;
+                Material expected = on;
+                if (!(bool)screenPowered.Invoke(cam, null))
+                    expected = monitorOffMaterial.GetValue(cam) as Material;
+                else if ((bool)blanked.GetValue(cam, null))
+                {
+                    Material noTarget = monitorNoTargetMaterial.GetValue(cam) as Material;
+                    if (noTarget != null) expected = noTarget;
+                }
+                if (expected == null || materials[feed.LargeSlot] == expected) return;
+                monitorRenderer.SetValue(cam, feed.LargeMonitor);
+                monitorMaterialIndex.SetValue(cam, feed.LargeSlot);
+                updateScreen.Invoke(cam, null);
+                if (feed.LargeMonitor.sharedMaterials[feed.LargeSlot] == expected)
+                    telemetry.LogInfo("CEGA telemetry: bodycam monitor material restored.");
+                return;
+            }
+            ManualCameraRenderer external = externalCamera.GetValue(null) as ManualCameraRenderer;
+            if (external == null) return;
             Renderer small = monitorRenderer.GetValue(cam) as Renderer;
             int smallIndex = (int)monitorMaterialIndex.GetValue(cam);
-            MeshRenderer large = AccessTools.Field(external.GetType(), "mesh").GetValue(external) as MeshRenderer;
-            Camera outside = AccessTools.Field(external.GetType(), "cam").GetValue(external) as Camera;
-            if (small == null || large == null || outside == null || outside.targetTexture == null || small == large) return;
-            int largeIndex = MaterialIndex(large, outside.targetTexture);
-            if (smallIndex < 0 || largeIndex < 0) return;
-            Material[] smallMaterials = small.sharedMaterials;
+            Renderer large = external.mesh;
+            Camera outside = external.cam;
+            if (outside == null) outside = external.GetComponent<Camera>();
+            if (small == null || large == null) return;
             Material[] largeMaterials = large.sharedMaterials;
-            if (smallIndex >= smallMaterials.Length || largeIndex >= largeMaterials.Length) return;
+            int largeIndex = outside == null ? -1 : MaterialIndex(largeMaterials, outside.targetTexture);
+            Material original = externalMaterial.GetValue(null) as Material;
+            if (largeIndex < 0 && original != null) largeIndex = Array.IndexOf(largeMaterials, original);
+            if (largeIndex < 0 || largeIndex >= largeMaterials.Length) return;
             Material outsideMaterial = largeMaterials[largeIndex];
-            smallMaterials[smallIndex] = outsideMaterial;
-            small.sharedMaterials = smallMaterials;
+            Material[] smallMaterials = small == large ? largeMaterials : small.sharedMaterials;
+            if (BodyCamFeed.CopyOriginalFeed(smallMaterials, smallIndex, largeMaterials, largeIndex))
+                small.sharedMaterials = smallMaterials;
             monitorRenderer.SetValue(cam, large);
             monitorMaterialIndex.SetValue(cam, largeIndex);
             monitorDisabledMaterial.SetValue(cam, outsideMaterial);
+            replacedCamera.SetValue(null, external);
+            feed.LargeMonitor = large;
+            feed.LargeSlot = largeIndex;
             updateScreen.Invoke(cam, null);
             telemetry.LogInfo("CEGA telemetry: bodycam monitor=large-right");
         }
 
-        private static int MaterialIndex(Renderer renderer, Texture texture)
+        private static void RestoreAfterShipScreenToggle(ManualCameraRenderer __instance)
         {
-            Material[] materials = renderer.sharedMaterials;
+            if (quitting || !ReferenceEquals(__instance, replacedCamera.GetValue(null))) return;
+            Behaviour cam = mainBodyCam.GetValue(null) as Behaviour;
+            FeedTarget feed;
+            if (cam != null && feeds.TryGetValue(cam, out feed) && feed.LargeMonitor != null)
+                CheckMainMonitor(cam, feed);
+        }
+
+        private static int MaterialIndex(Material[] materials, Texture texture)
+        {
+            if (texture == null) return -1;
             for (int index = 0; index < materials.Length; index++)
             {
                 Material material = materials[index];
@@ -184,35 +254,27 @@ namespace CEGACompany
 
         private static void KeepFeedInFacility(object __instance)
         {
-            if (__instance == null || bodyCam == null) return;
-            object cam = bodyCam.GetValue(__instance);
+            if (quitting || __instance == null) return;
+            Behaviour cam = bodyCam.GetValue(__instance) as Behaviour;
             if (cam == null) return;
             FeedTarget feed = FeedFor(cam);
-            if (!ShouldClearInvalid(feed.Player))
+            if (ReferenceEquals(cam, mainBodyCam.GetValue(null)) && Time.unscaledTime >= feed.NextMonitorCheck)
             {
-                ReportFeed(feed);
-                return;
+                feed.NextMonitorCheck = Time.unscaledTime + 0.5f;
+                if (!cam.enabled) TurnReceiverOn();
+                CheckMainMonitor(cam, feed);
             }
-            if (!feed.ForceResolved)
-            {
-                feed.ForceInvalid = cam.GetType().GetProperty("ForceTargetInvalid", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-                feed.ForceResolved = true;
-            }
-            if (feed.ForceInvalid != null && feed.ForceInvalid.CanWrite) feed.ForceInvalid.SetValue(cam, false, null);
+            feed.Player = currentPlayer.GetValue(cam) as PlayerControllerB;
+            if (ShouldClearInvalid(feed.Player) && (bool)forceInvalid.GetValue(cam, null))
+                forceInvalid.SetValue(cam, false, null);
             AttachToEyes(cam, feed);
             ReportFeed(feed);
         }
 
         private static void ShowPlayerEyes(object __instance, PlayerControllerB player)
         {
-            if (__instance == null) return;
+            if (quitting || __instance == null) return;
             FeedTarget feed = FeedFor(__instance);
-            if (!ReferenceEquals(feed.Player, player))
-            {
-                feed.Eyes = null;
-                feed.Camera = null;
-                feed.Lens = null;
-            }
             feed.Player = player;
             AttachToEyes(__instance, feed);
             ReportFeed(feed);
@@ -224,7 +286,7 @@ namespace CEGACompany
             int kind = player == null ? 0 : !player.isPlayerDead ? 1 : player.redirectToEnemy is MaskedPlayerEnemy ? 2 : 3;
             ulong slot = player == null ? 0 : player.playerClientId;
             bool inside = player != null && player.isInsideFactory;
-            bool pose = feed.Camera != null && feed.Eyes != null && feed.Camera.parent == feed.Eyes;
+            bool pose = feed.AtEyes;
             if (kind == feed.LastKind && slot == feed.LastSlot && inside == feed.LastInside && pose == feed.LastPose) return;
             feed.LastKind = kind;
             feed.LastSlot = slot;
@@ -254,26 +316,39 @@ namespace CEGACompany
 
         private static void AttachToEyes(object component, FeedTarget feed)
         {
-            PlayerControllerB player = feed == null ? null : feed.Player;
-            if (component == null || player == null || player.isPlayerDead || player.gameplayCamera == null) return;
-            if (feed.Camera == null) feed.Camera = cameraTransform.GetValue(component) as Transform;
-            Transform camera = feed.Camera;
+            feed.AtEyes = false;
+            PlayerControllerB player = feed.Player;
+            if (player == null || player.isPlayerDead || player.gameplayCamera == null) return;
+            Transform camera = cameraTransform.GetValue(component) as Transform;
             if (camera == null) return;
             Transform eyes = player.gameplayCamera.transform;
-            if (!ReferenceEquals(feed.Eyes, eyes))
-            {
-                feed.Eyes = eyes;
-                feed.Lens = null;
-            }
-            if (camera.parent != eyes) camera.SetParent(eyes, false);
+            // OpenBodyCams moves its own camera container to this transform before rendering.
+            if ((Transform)attachmentPoint.GetValue(component) != eyes) attachmentPoint.SetValue(component, eyes);
             camera.localPosition = Vector3.zero;
             camera.localRotation = Quaternion.identity;
-            if (feed.Lens == null)
-            {
-                feed.Lens = camera.GetComponent<Camera>();
-                if (feed.Lens == null) feed.Lens = camera.GetComponentInChildren<Camera>();
-            }
-            if (feed.Lens != null) feed.Lens.fieldOfView = player.gameplayCamera.fieldOfView;
+            Camera lens = cameraLens.GetValue(component) as Camera;
+            if (lens != null) lens.fieldOfView = player.gameplayCamera.fieldOfView;
+            feed.AtEyes = true;
+        }
+
+        private void OnApplicationQuit()
+        {
+            quitting = true;
+            Array cameras = allBodyCams == null ? null : allBodyCams.GetValue(null) as Array;
+            if (cameras == null) return;
+            foreach (object camera in cameras) DetachRenderTarget(camera);
+        }
+
+        private static void DetachRenderTarget(object __instance)
+        {
+            if (__instance as Behaviour == null) return;
+            Camera lens = cameraLens.GetValue(__instance) as Camera;
+            if (lens == null || lens.targetTexture == null) return;
+            RenderTexture texture = lens.targetTexture;
+            lens.enabled = false;
+            lens.targetTexture = null;
+            Material screen = monitorOnMaterial.GetValue(__instance) as Material;
+            if (screen != null && screen.mainTexture == texture) screen.mainTexture = null;
         }
 
         private static MethodInfo FindGetter(string propertyName)
