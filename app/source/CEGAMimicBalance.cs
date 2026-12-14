@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.mimicbalance", "CEGA Mimic Balance", "1.3.0")]
+    [BepInPlugin("cega.company.mimicbalance", "CEGA Mimic Balance", "1.4.0")]
     [BepInDependency("me.swipez.melonloader.morecompany", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("ALAN_TEAM.SkinwalkersCompat", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("Slayer6409.NightOfTheLivingMimic", BepInDependency.DependencyFlags.HardDependency)]
@@ -17,6 +17,7 @@ namespace CEGACompany
         private static ConfigEntry<bool> addNaturalMasked;
         private static ConfigEntry<int> maskedWeight;
         private static ConfigEntry<int> naturalLimit;
+        internal static int CarryChancePercent = 60;
         private static FieldInfo aiField;
         private static FieldInfo nextVoiceField;
         private Harmony harmony;
@@ -28,6 +29,8 @@ namespace CEGACompany
             addNaturalMasked = Config.Bind("Spawns", "AllowMaskedOnAllHostileMoons", true, "Add a small Masked spawn weight to moons that spawn indoor enemies. Applied on every peer to keep enemy indices aligned.");
             maskedWeight = Config.Bind("Spawns", "MinimumMaskedWeight", 12, new ConfigDescription("Minimum relative spawn weight, NOT a percentage. Other enemies keep their weights.", new AcceptableValueRange<int>(1, 100)));
             naturalLimit = Config.Bind("Spawns", "NaturalMaskedLimit", 2, new ConfigDescription("Vanilla natural-spawn cap. Does not cap death-conversion spawns.", new AcceptableValueRange<int>(1, 6)));
+            ConfigEntry<int> carryChance = Config.Bind("Loot", "CarryChancePercent", 60, new ConfigDescription("Chance that a mimic appears already holding vanilla scrap. Dropped scrap is worth at most 12.", new AcceptableValueRange<int>(0, 100)));
+            CarryChancePercent = carryChance.Value;
             Type behaviour = AccessTools.TypeByName("SkinwalkersCompat.SkinwalkerBehaviour");
             if (behaviour == null) throw new MissingMemberException("SkinwalkersCompat behaviour was not found.");
             aiField = AccessTools.Field(behaviour, "ai");
@@ -52,6 +55,9 @@ namespace CEGACompany
                 Type motion = typeof(MimicBalance).Assembly.GetType("CEGACompany.PlayerMotionPatch");
                 if (motion == null) throw new MissingMemberException("Player motion was not compiled into the mimic balance plugin.");
                 motion.GetMethod("Install", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, new object[] { harmony });
+                Type carried = typeof(MimicBalance).Assembly.GetType("CEGACompany.CarriedLootPatch");
+                if (carried == null) throw new MissingMemberException("Carried loot was not compiled into the mimic balance plugin.");
+                carried.GetMethod("Install", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, new object[] { harmony });
             }
             catch
             {

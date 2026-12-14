@@ -27,3 +27,8 @@ $motion=Join-Path $fixture 'PlayerMotion.exe'
 if ($LASTEXITCODE -ne 0) { throw 'Player motion fixture compilation failed.' }
 & $motion
 if ($LASTEXITCODE -ne 0) { throw 'Player motion fixture failed.' }
+$loot=Join-Path $fixture 'CarriedLoot.exe'
+& $compiler /nologo /target:exe ('/out:'+$loot) (Join-Path $ReleaseRoot 'source/CEGACarriedLoot.cs') (Join-Path $PSScriptRoot 'CarriedLoot.Harness.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Carried loot fixture compilation failed.' }
+& $loot
+if ($LASTEXITCODE -ne 0) { throw 'Carried loot fixture failed.' }
