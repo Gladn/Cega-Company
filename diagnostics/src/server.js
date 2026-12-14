@@ -21,7 +21,7 @@ export function createServer(options) {
     try {
       const url = new URL(req.url, 'http://diagnostics.local')
       if (req.method === 'GET' && url.pathname === '/api/v1/health') return send(res, 200, { ok: true })
-      if (!allow(hits, req.socket.remoteAddress || 'unknown')) return send(res, 429, { error: 'rate_limited' })
+      if (!allow(hits, clientAddress(req, options.trustForwarded === true))) return send(res, 429, { error: 'rate_limited' })
       if (req.method === 'GET' && url.pathname === '/api/v1/admin/sessions') {
         if (!authorized(req, adminToken)) return send(res, 401, { error: 'unauthorized' })
         return send(res, 200, { sessions: store.listSessions(50) })
@@ -139,6 +139,15 @@ function authorized(req, expected) {
   return given.length === want.length && timingSafeEqual(given, want)
 }
 
+function clientAddress(req, trustForwarded) {
+  const peer = req.socket.remoteAddress || 'unknown'
+  if (!trustForwarded) return peer
+  const local = peer === '127.0.0.1' || peer === '::1' || peer === '::ffff:127.0.0.1'
+  const forwarded = String(req.headers['cf-connecting-ip'] || '').trim()
+  if (local && /^[0-9a-fA-F:.]+$/.test(forwarded) && forwarded.length <= 64) return forwarded
+  return peer
+}
+
 function allow(hits, ip) {
   const now = Date.now()
   const row = hits.get(ip)
@@ -203,7 +212,7 @@ if (invoked === import.meta.url) {
   purge()
   const timer = setInterval(purge, 60 * 60 * 1000)
   timer.unref()
-  const server = createServer({ writeToken, adminToken, store })
+  const server = createServer({ writeToken, adminToken, store, trustForwarded: true })
   server.listen(Number(process.env.PORT || 8787), '0.0.0.0')
 }
 
