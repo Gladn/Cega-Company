@@ -38,6 +38,12 @@ $lookup = [Func[string,string]] {
 }
 $objective = $format.GetMethod('TranslateObjective', $binding).Invoke($null, @('Cut the wires · SERIAL · 3:07', $lookup))
 Assert-True ($objective -ceq 'Перережьте провода · СЕРИЙНЫЙ НОМЕР · 3:07') 'Contract objective lost its timer or serial label.'
+$notes = $format.GetMethod('NormalizePerformanceNotes', $binding)
+$cleaned = [string]$notes.Invoke($null, @("Notes:`nNotes: `$127 scrap delivered Passed GO and collected `$200."))
+Assert-True ($cleaned -ceq "Примечания:`nСдано лома: 127`nОценка GO, собрано 200 кр.") 'Repeated notes header stayed on the performance report.'
+$title = $format.GetMethod('TranslateReportTitle', $binding)
+$reportTitle = [Func[string,string]] { param($phrase) if ($phrase -ceq 'PAYLOAD HAUL') { 'ПЕРЕВОЗКА ГРУЗА' } elseif ($phrase -ceq 'FAILURE') { 'ПРОВАЛ' } else { $phrase } }
+Assert-True ([string]$title.Invoke($null, @('PAYLOAD HAUL · FAILURE', $reportTitle)) -ceq 'ПЕРЕВОЗКА ГРУЗА · ПРОВАЛ') 'Contract report title was not translated.'
 $terminal = $format.GetMethod('TranslateTerminal', $binding)
 $list = $terminal.Invoke($null, @("CONTRACTS`nContract: Extraction — 21 Offense`n", $lookup))
 Assert-True ($list.Contains('Контракт: Эвакуация — 21 Offense')) 'Contract list changed or failed to translate the assignment.'
@@ -48,6 +54,9 @@ foreach($sample in @(@('Grab : [E]','Взять : [E]'),@('3 days left','Дне�
     @('Use door : [F]','Открыть/закрыть дверь : [F]'), @('Drop V-type engine : [G]','Бросить V-type engine : [G]'),
     @('Swing Axe : [LMB]','Взмах : [LMB]'), @('File 2?','Файл 2?'), @('Press [V] to talk','Говорить: [V]'),
     @('Glad joined the ship.','Glad на борту.'),
+    @('-$20 CREDITS','-20 кр.'), @('$127 scrap delivered','Сдано лома: 127'),
+    @('> $206 scrap delivered.','Сдано лома: 206'), @('Passed GO and collected $200.','Оценка GO, собрано 200 кр.'),
+    @('Notes: $127 scrap delivered Passed GO and collected $200.','Сдано лома: 127. Оценка GO, собрано 200 кр.'),
     @('Celestial body: 41 Experimentation','Луна: 41 Experimentation'),
     @("PROFIT`nQUOTA:`n10 /`nQUOTA: 30","КВОТА:`n10 /`n30"),
     @('<color=#ffff00>226 EXP</color>','<color=#ffff00>226 ОПЫТ</color>'), @('+160 CREDITS','+160 кр.'))) {

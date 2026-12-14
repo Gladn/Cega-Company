@@ -56,6 +56,11 @@ $rules=@(
     @('(?i)^(?:PROFIT[ \t]+QUOTA|PROFIT\r?\nQUOTA):(?<break>\r?\n)[ \t]*(?<earned>[^\r\n/]+?)[ \t]*/(?<gap>[ \t]*(?:\r?\n[ \t]*)?)(?:QUOTA:[ \t]*)?(?<target>[^\r\n]+)$','КВОТА:${break}${earned} /${gap}${target}'),
     @('(?i)^// Vanilla EXP:[ \t]*(\d+)$','// Опыт в игре: $1'),
     @('(?i)^(<color\x3D[^>]+>)?(\d+) EXP(</color>)?$','$1$2 ОПЫТ$3'),
+    @('(?i)^([+-])\$(\d+)[ \t]+credits$','$1$2 кр.'),
+    @('(?i)^>?\s*\$?(\d[\d,]*) scrap delivered\.?$','Сдано лома: $1'),
+    @('(?i)^>?\s*\$?(\d[\d,]*) scrap found\.?$','Найдено лома: $1'),
+    @('(?i)^Passed\s+(\S+)\s+and collected\s+\$?(\d[\d,]*)\.?$','Оценка $1, собрано $2 кр.'),
+    @('(?i)^Notes:\s*\$?(\d[\d,]*)\s+scrap delivered\s+Passed\s+(\S+)\s+and collected\s+\$?(\d[\d,]*)\.?$','Сдано лома: $1. Оценка $2, собрано $3 кр.'),
     @('(?i)^([+-]\d+)[ \t]+credits$','$1 кр.')
 )
 foreach ($rule in $rules) { [regex]::new($rule[0]) | Out-Null; $lines.Add('r:"'+$rule[0]+'"='+$rule[1]) }
