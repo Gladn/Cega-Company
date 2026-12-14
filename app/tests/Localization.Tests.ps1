@@ -19,7 +19,9 @@ foreach($line in $dictionary) {
 }
 Assert-True ($literalCount -eq $report.literalEntries -and $regexCount -eq $report.regexRules) 'Compiled dictionary count mismatch.'
 foreach ($label in @('> Host', '> Join a crew', '> Join LAN session', '> Settings', '> Credits', '> Quit', '> LethalConfig',
-        'Launch mode:', 'Launch mode', '> Online', '> LAN', '(Recommended)')) {
+        'Launch mode:', 'Launch mode', '> Online', '> LAN', '(Recommended)', '> Resume', '> Invite friends', 'Full-Timer',
+        'Weather: Clear', 'Population: Abandoned', 'Conditions: Arid. Thick haze, worsened by industrial artifacts.',
+        'POPULATION: Abandoned\nCONDITIONS: Arid. Thick haze, worsened by industrial artifacts.\nFAUNA: Dominated by a few species.')) {
     Assert-True ($keys.Contains($label)) "Missing menu label: $label"
 }
 $font = (Resolve-Path (Join-Path $bep 'plugins/CEGARussianFont/CEGARussianFont.dll')).ProviderPath
@@ -39,7 +41,11 @@ Assert-True ($list.Contains('Контракт: Эвакуация — 21 Offense
 $rich = $terminal.Invoke($null, @("CONTRACT: <color=#00D7E6>[Defusal]</color>`nlookup <serial>", $lookup))
 Assert-True ($rich.Contains('<color=#00D7E6>[Обезвреживание]</color>') -and $rich.EndsWith('lookup <serial>')) 'Contract tags or command syntax changed.'
 foreach($sample in @(@('Grab : [E]','Взять : [E]'),@('3 days left','Дней осталось: 3'),@('Risk level: S','Уровень опасности: S'),@('Spectating: Alice','Наблюдение: Alice'),
-    @('Trap and contain 3 specimens','Поймайте особей: 3'), @('Load $15/$90 scrap into the chamber','Загрузите лут в камеру: $15 / $90'))) {
+    @('Trap and contain 3 specimens','Поймайте особей: 3'), @('Load $15/$90 scrap into the chamber','Загрузите лут в камеру: $15 / $90'),
+    @('Use door : [F]','Открыть/закрыть дверь : [F]'), @('Glad joined the ship.','Glad на борту.'),
+    @('Celestial body: 41 Experimentation','Луна: 41 Experimentation'),
+    @("PROFIT`nQUOTA:`n10 /`nQUOTA: 30","КВОТА:`n10 /`n30"),
+    @('<color=#ffff00>226 EXP</color>','<color=#ffff00>226 ОПЫТ</color>'), @('+160 CREDITS','+160 кр.'))) {
     $matched=$false
     foreach($line in $dictionary | Where-Object { $_.StartsWith('r:"') }) {
         $split=$line.IndexOf('=');$pattern=$line.Substring(3,$split-4)
@@ -53,6 +59,10 @@ foreach($sample in @(@('Grab : [E]','Взять : [E]'),@('3 days left','Дне�
 $iniAssembly=Get-ChildItem (Join-Path $bep 'plugins/RTLC-XUnity_AutoTranslator') -Recurse -Filter ExIni.dll | Select-Object -First 1
 [Reflection.Assembly]::LoadFile($iniAssembly.FullName)|Out-Null
 $ini=[ExIni.IniFile]::FromFile((Join-Path $bep 'config/AutoTranslatorConfig.ini'))
+[Reflection.Assembly]::LoadFile((Resolve-Path (Join-Path $bep 'core/BepInEx.dll')).ProviderPath)|Out-Null
+$camera=[BepInEx.Configuration.ConfigFile]::new((Join-Path $bep 'config/Zaggy1024.OpenBodyCams.cfg'), $false)
+$cameraEntries=$camera.GetType().GetProperty('OrphanedEntries', [Reflection.BindingFlags]'Instance,NonPublic').GetValue($camera)
+Assert-True ($cameraEntries[[BepInEx.Configuration.ConfigDefinition]::new('Overlay','BuyAntennaText')] -ceq '<color="yellow">Камера ${price}') 'Body camera label lost the original price placeholder.'
 Assert-True ($ini['Service']['Endpoint'].Value -ceq '' -and $ini['Service']['FallbackEndpoint'].Value -ceq '') 'Online translation endpoint enabled.'
 Assert-True ($ini['Behaviour']['TextGetterCompatibilityMode'].Value -eq 'True') 'Original-text getter compatibility is disabled.'
 Assert-True ($ini['Behaviour']['UseStaticTranslations'].Value -eq 'False') 'Foreign built-in static dictionary enabled.'

@@ -33,6 +33,7 @@ $rules=@(
     @('(?i)^Use\s*:\s*(\[[^\]]+\])$','Использовать : $1'),
     @('(?i)^Open door\s*:\s*(\[[^\]]+\])$','Открыть дверь : $1'),
     @('(?i)^Close door\s*:\s*(\[[^\]]+\])$','Закрыть дверь : $1'),
+    @('(?i)^Use door\s*:\s*(\[[^\]]+\])$','Открыть/закрыть дверь : $1'),
     @('(?i)^Spectating:\s*(.+)$','Наблюдение: $1'),
     @('(?i)^(\d+) days? left$','Дней осталось: $1'),
     @('(?i)^Days left:\s*(\d+)$','Дней осталось: $1'),
@@ -44,7 +45,14 @@ $rules=@(
     @('(?i)^Reward:\s*(.+)$','Награда: $1'),
     @('(?i)^Penalty:\s*(.+)$','Штраф: $1'),
     @('(?i)^Trap and contain (\d+) specimens$','Поймайте особей: $1'),
-    @('(?i)^Load \$(\d+)/\$(\d+) scrap into the chamber$','Загрузите лут в камеру: $$$1 / $$$2')
+    @('(?i)^Load \$(\d+)/\$(\d+) scrap into the chamber$','Загрузите лут в камеру: $$$1 / $$$2'),
+    @('(?i)^Entering the atmosphere\s*(?:\.{3}|…)$','Вход в атмосферу...'),
+    @('(?i)^Celestial body:[ \t]*(.+)$','Луна: $1'),
+    @('(?i)^(.+?) joined the ship\.$','$1 на борту.'),
+    @('(?i)^(?:PROFIT[ \t]+QUOTA|PROFIT\r?\nQUOTA):(?<break>\r?\n)[ \t]*(?<earned>[^\r\n/]+?)[ \t]*/(?<gap>[ \t]*(?:\r?\n[ \t]*)?)(?:QUOTA:[ \t]*)?(?<target>[^\r\n]+)$','КВОТА:${break}${earned} /${gap}${target}'),
+    @('(?i)^// Vanilla EXP:[ \t]*(\d+)$','// Опыт в игре: $1'),
+    @('(?i)^(<color\x3D[^>]+>)?(\d+) EXP(</color>)?$','$1$2 ОПЫТ$3'),
+    @('(?i)^([+-]\d+)[ \t]+credits$','$1 кр.')
 )
 foreach ($rule in $rules) { [regex]::new($rule[0]) | Out-Null; $lines.Add('r:"'+$rule[0]+'"='+$rule[1]) }
 # Split line-oriented UI blocks into exact dictionary lookups. Bounded by engine recursion.
