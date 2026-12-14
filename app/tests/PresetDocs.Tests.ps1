@@ -45,4 +45,10 @@ foreach ($path in $current) {
 }
 $version = Get-Content -LiteralPath (Join-Path $ReleaseRoot 'version.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 Assert-True ($version.assetName -eq 'CegaCompany.zip') 'Release manifest asset is not CegaCompany.zip.'
+$names = Get-Content -LiteralPath (Join-Path $ReleaseRoot 'extras/BepInEx/config/ShaosilGaming.GeneralImprovements.cfg') -Raw -Encoding UTF8
+foreach ($phrase in @('HidePlayerNames = true', 'MaskedEntitiesShowPlayerNames = false')) {
+    Assert-True ($names.Contains($phrase)) "GeneralImprovements preset is missing: $phrase"
+    Assert-True ($configuration.Contains($phrase)) "CONFIGURATION.md is missing: $phrase"
+}
+Assert-True ($modList.Contains('HidePlayerNames = true')) 'Mod list does not say player names are hidden.'
 Write-Host 'PASS: GoodItemScan preset matches the description, settings and mod list; current documents do not mention a Lite archive.'

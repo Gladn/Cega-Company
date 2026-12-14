@@ -5,7 +5,7 @@
 | Область | Настройки сборки |
 | --- | --- |
 | Голоса существ | SkinwalkersCompat использует записи игроков. CEGA задаёт паузы попыток речи 20–45 секунд для мимиков и 30–70 секунд для других существ. Между успешными репликами на клиенте проходит минимум 10 секунд. Записи выравниваются по громкости с ограничением пиков. Звук идёт от монстра и линейно затухает с 2 до 30 м. Переключатель `Voices/NormalizeRecordings` находится в `cega.company.mimicbalance.cfg`. |
-| Мимики | CEGA скрывает маски и светящиеся глаза. Предел естественных мимиков — два. NightOfTheLivingMimic пытается превратить погибшего один раз через 45 секунд с шансом 20%. |
+| Мимики | CEGA скрывает маски и светящиеся глаза. Предел естественных мимиков — два. NightOfTheLivingMimic пытается превратить погибшего один раз через 45 секунд с шансом 20%. После высадки ники над игроками скрыты: HidePlayerNames = true. У мимиков MaskedEntitiesShowPlayerNames = false. |
 | Сканер | Пресет GoodItemScan: Scan Node Delay = 0, Hold To Scan = true, Use Cache = true, Scan Nodes Hard Limit = 60, Update Scan Node Text = false, Scan Node Update Timer = 0.6, SCRAP Appear Animation Speed = 1.0, SCRAP Disappear Animation Speed = 1.0, Total Add Wait Multiplier = 20. Счётчик общей суммы исключён из автоперевода. |
 | Камера | OpenBodyCams работает от лица игрока в 320 пикселей по ширине, до 20 кадров/с, с дальностью 25 м. Дополнительный рендер отключается, если цель на корабле. |
 | Графика | Ширина рендера ResolutionAdjust — 1920. HDLCPatch задаёт текстуры и LOD High, туман Medium и сглаживание SMAA. |

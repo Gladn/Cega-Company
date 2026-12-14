@@ -22,7 +22,7 @@
     },
     "ShaosilGaming-GeneralImprovements": {
       "name": "GeneralImprovements",
-      "description": "Удобства, исправления ошибок и настраиваемые улучшения интерфейса и игры."
+      "description": "Удобства и исправления интерфейса. После высадки ники над игроками скрыты: HidePlayerNames = true, чтобы их нельзя было отличить от мимиков."
     },
     "mattymatty-LobbyControl": {
       "name": "LobbyControl",
