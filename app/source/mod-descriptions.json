@@ -1,5 +1,21 @@
 {
   "packages": {
+    "mr_hat-BasedItemSaving": {
+      "name": "BasedItemSaving",
+      "description": "Восстанавливает положение и поворот предметов после загрузки, в том числе на мебели. Использует систему сохранений DawnLib."
+    },
+    "explodingMods-LethalMoonUnlocks": {
+      "name": "LethalMoonUnlocks",
+      "description": "Открывает новые направления по мере выполнения квот. Открытые платные маршруты сохраняют стоимость."
+    },
+    "darmuh-LethalConstellations": {
+      "name": "LethalConstellations",
+      "description": "Группирует луны в Frontier, Outposts и DeepSpace. Доступные направления показывает терминальная команда constellations."
+    },
+    "MikuOreo-LCStatsTracker": {
+      "name": "LCStatsTracker",
+      "description": "Собирает статистику игрового дня, включая общий лут, события и причины смерти. Предоставляет отчёт в JSON."
+    },
     "notnotnotswipez-MoreCompany": {
       "name": "MoreCompany",
       "description": "Увеличивает число игроков в лобби, добавляет косметику. В сборке логотип заменён на CEGA COMPANY отдельным плагином."
@@ -358,6 +374,12 @@
     }
   },
   "localPlugins": [
+    {
+      "name": "CEGA Session Stats",
+      "version": "1.0.0",
+      "file": "extras/BepInEx/plugins/CEGASessionStats/CEGASessionStats.dll",
+      "description": "Сохраняет отчёты LCStatsTracker по дням в отдельных папках сессий хоста. Запись идёт в локальную папку пользователя."
+    },
     {
       "name": "CEGA COMPANY — логотип",
       "version": "1.0.1",

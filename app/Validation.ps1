@@ -222,11 +222,16 @@ function Assert-CegaBuild([string]$BepRoot, [string[]]$PackageIds) {
             if ($member.FullName -match 'MenuManager::DisplayMenuNotification|HUDManager::loadingDarkenScreen') { throw "Unrepaired Casino v81 API: $member" }
         }
     } finally { $casino.Dispose() }
-    foreach ($id in @('HQ_Team-abandonedcompanyassetsfork-0.17.2','HQ_Team-LethalThingsReloaded-0.11.9','HQ_Team-FearOverhauledFORK-1.1.3','mr_hat-HatLib-0.0.7')) {
+    foreach ($id in @('HQ_Team-abandonedcompanyassetsfork-0.17.2','HQ_Team-LethalThingsReloaded-0.11.9','HQ_Team-FearOverhauledFORK-1.1.3','mr_hat-HatLib-0.0.8')) {
         if ($PackageIds -notcontains $id) { throw "Cega 1.02 content missing: $id" }
     }
     foreach ($pair in @(@('HQ_Team-abandonedcompanyassetsfork','AbandonedCompanyAssets.dll'),@('HQ_Team-LethalThingsReloaded','LethalThings.dll'),@('HQ_Team-FearOverhauledFORK','FearOverhauled.dll'),@('mr_hat-HatLib','HatLib.dll'))) {
         if (!(Get-ChildItem -LiteralPath (Join-Path $BepRoot ('plugins\'+$pair[0])) -Recurse -File -Filter $pair[1])) { throw "Cega 1.02 DLL missing: $($pair[1])" }
+    }
+    foreach ($pair in @(@('mr_hat-BasedItemSaving','BasedItemSaving.dll'),@('explodingMods-LethalMoonUnlocks','LethalMoonUnlocks.dll'),
+            @('darmuh-LethalConstellations','LethalConstellations.dll'),@('darmuh-OpenLib','OpenLib.dll'),
+            @('MikuOreo-LCStatsTracker','OreoM.StatsTracker.dll'),@('CEGASessionStats','CEGASessionStats.dll'))) {
+        if (!(Get-ChildItem -LiteralPath (Join-Path $BepRoot ('plugins\'+$pair[0])) -Recurse -File -Filter $pair[1])) { throw "Missing progression or stats plugin: $($pair[1])" }
     }
     foreach ($pair in @(@('HQ_Team-abandonedcompanyassetsfork','acaregistry.duskmod'),@('HQ_Team-LethalThingsReloaded','lethalthingsregistry.duskmod'))) {
         $folder=Join-Path $BepRoot ('plugins\'+$pair[0])

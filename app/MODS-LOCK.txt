@@ -22,6 +22,8 @@ chuxiaaaa-LoadingInfo-1.1.4
 coderCleric-Poltergeist-1.2.12
 CptDristyler-InsanityModV81-1.0.8
 DaanSmoki-ReviveDesyncPatch-1.0.0
+darmuh-LethalConstellations-0.3.3
+darmuh-OpenLib-0.4.1
 DeathWrench-FPSSpectate-1.0.4
 Dev1A3-LethalFixes-1.3.3
 DiFFoZ-BepInEx_Faster_Load_AssetBundles_Patcher-1.2.0
@@ -35,6 +37,7 @@ etherealemil-UsualScrap-2.1.1
 Evaisa-FixPluginTypesSerialization-1.1.4
 Evaisa-HookGenPatcher-0.0.5
 Evaisa-LethalLib-1.2.0
+explodingMods-LethalMoonUnlocks-2.4.8
 FlipMods-BetterStamina-1.5.7
 FlipMods-ObjectVolumeController-1.0.4
 FlipMods-TooManyEmotes-2.3.17
@@ -76,10 +79,12 @@ MaxWasUnavailable-LethalModDataLib-1.2.2
 mborsh-Wider_Ship_Mod-1.4.3
 MelanieMelicious-MelanieMelicious_2_sToRy_ShIp__works_w_Wider_Ship_Mod-2.2.17
 MelanieMelicious-MelanieMelicious_Utility_Furniture_Pack-2.0.6
+MikuOreo-LCStatsTracker-1.3.1
 MintyMods-HDLCPatch-1.4.1
 MonoDetour-MonoDetour_BepInEx_5-0.7.0
 MonoDetour-MonoDetour-0.7.0
-mr_hat-HatLib-0.0.7
+mr_hat-BasedItemSaving-1.2.1
+mr_hat-HatLib-0.0.8
 mrgrm7-LethalCasino-1.1.3
 mrov-MrovLib-0.4.3
 mrov-WeatherRegistry-0.8.8

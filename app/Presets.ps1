@@ -1,5 +1,10 @@
 ﻿function Apply-CegaPresets([string]$BepRoot) {
     $files = @(
+        'config\com.github.teamxiaolan.dawnlib.cfg',
+        'config\com.xmods.lethalmoonunlocks.cfg',
+        'config\com.github.darmuh.LethalConstellations.cfg',
+        'config\LethalConstellations_Generated.cfg',
+        'plugins\CEGASessionStats\CEGASessionStats.dll',
         'config\mborsh.WiderShipMod.cfg',
         'config\MelanieMelicious.2StoryShip.cfg',
         'config\TestAccount666.ShipWindows.cfg',
