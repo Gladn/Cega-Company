@@ -18,7 +18,8 @@ try {
     $camera=Get-Method ($base.MainModule.GetType('StartOfRound')) 'SwitchCamera'
     Assert-Count $camera '*StormyWeather::SwitchCamera(UnityEngine.Camera)' 1
     Assert-Count $camera '*UnityEngine.Behaviour::set_enabled(System.Boolean)' 2
-    foreach($target in @(@('EnemyVent','SyncVentSpawnTimeClientRpc'),@('HUDManager','CanPlayerScan'),@('MeteorShowers','MeteorUpdate'),@('MeteorShowers','Update'),@('UnlockableSuit','SwitchSuitClientRpc'))) { Get-Method ($base.MainModule.GetType($target[0])) $target[1] | Out-Null }
+    foreach($target in @(@('EnemyVent','SyncVentSpawnTimeClientRpc'),@('HUDManager','Awake'),@('HUDManager','CanPlayerScan'),@('MeteorShowers','MeteorUpdate'),@('MeteorShowers','Update'),@('UnlockableSuit','SwitchSuitClientRpc'))) { Get-Method ($base.MainModule.GetType($target[0])) $target[1] | Out-Null }
+    if(!@($base.MainModule.GetType('HUDManager').Fields|Where-Object Name -eq 'totalValueText').Count){throw 'Missing HUDManager.totalValueText field.'}
     $net=Open-Assembly (Join-Path $managed 'Unity.Netcode.Runtime.dll')
     $stage=$net.MainModule.GetType('Unity.Netcode.NetworkBehaviour').Fields|Where-Object Name -eq '__rpc_exec_stage'
     $enum=$net.MainModule.GetType($stage.FieldType.FullName)

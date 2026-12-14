@@ -25,7 +25,10 @@ foreach ($label in @('> Host', '> Join a crew', '> Join LAN session', '> Setting
     Assert-True ($keys.Contains($label)) "Missing menu label: $label"
 }
 $font = (Resolve-Path (Join-Path $bep 'plugins/CEGARussianFont/CEGARussianFont.dll')).ProviderPath
-$format = [Reflection.Assembly]::LoadFile($font).GetType('CEGACompany.ContractTextFormatting', $true)
+$fontAssembly = [Reflection.Assembly]::LoadFile($font)
+$scanGuardType = $fontAssembly.GetType('CEGACompany.ScanTextGuard', $true)
+Assert-True ($null -ne $scanGuardType.GetMethod('IgnoreTotalValueText', [Reflection.BindingFlags]'Static,NonPublic')) 'Scan total value translator guard is missing.'
+$format = $fontAssembly.GetType('CEGACompany.ContractTextFormatting', $true)
 $binding = [Reflection.BindingFlags]'Static,NonPublic'
 $lookup = [Func[string,string]] {
     param($phrase)

@@ -12,7 +12,7 @@ using UnityEngine.TextCore.LowLevel;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.russianfont", "CEGA Russian Font", "1.0.2")]
+    [BepInPlugin("cega.company.russianfont", "CEGA Russian Font", "1.0.3")]
     [BepInDependency("gravydevsupreme.xunity.autotranslator", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("com.y4ngz.company", BepInDependency.DependencyFlags.SoftDependency)]
     public sealed class RussianFont : BaseUnityPlugin
@@ -26,9 +26,12 @@ namespace CEGACompany
         private Material material;
         private List<TMP_FontAsset> registeredFonts;
         private Harmony contracts;
+        private Harmony scanGuard;
 
         private void Awake()
         {
+            scanGuard = new Harmony("cega.company.scantextguard");
+            ScanTextGuard.Install(scanGuard, Logger);
             if (!BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey("com.y4ngz.company")) return;
             contracts = new Harmony("cega.company.contracttext");
             ContractText.Install(contracts, Logger);
@@ -131,6 +134,7 @@ namespace CEGACompany
 
         private void OnDestroy()
         {
+            if (scanGuard != null) scanGuard.UnpatchSelf();
             if (contracts != null) contracts.UnpatchSelf();
             DisposeFont();
         }
