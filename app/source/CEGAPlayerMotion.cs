@@ -7,6 +7,7 @@ namespace CEGACompany
         public const float CrouchDivisor = 1.5f;
         public const float TurnDegreesPerSecond = 720f;
         public const float GlanceSeconds = 0.75f;
+        public const float AttackPace = 1.15f;
 
         public static float Speed(bool crouching, bool running, float walkSpeed)
         {
@@ -34,6 +35,12 @@ namespace CEGACompany
                 case 3: return Speed(false, false, walkSpeed);
                 default: return Speed(false, false, walkSpeed);
             }
+        }
+
+        public static float Pace(float speed, bool charging)
+        {
+            if (speed <= 0f || !charging) return speed;
+            return speed * AttackPace;
         }
 
         public static bool FaceTravel(float speedSqr, bool specialAnimation)

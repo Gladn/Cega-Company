@@ -110,7 +110,8 @@ namespace CEGACompany
                 if (!___running && !___crouching && __instance.agent.speed < 0.05f) return;
                 gait = ___crouching ? 1 : ___running ? 2 : 3;
             }
-            __instance.agent.speed = PlayerMotion.AppliedSpeed(gait, CrewWalk());
+            float speed = PlayerMotion.AppliedSpeed(gait, CrewWalk());
+            __instance.agent.speed = PlayerMotion.Pace(speed, PlayerActPatch.Lunging(__instance));
         }
 
         [HarmonyPriority(Priority.Last)]

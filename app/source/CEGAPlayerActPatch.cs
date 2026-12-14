@@ -87,6 +87,14 @@ namespace CEGACompany
             act.Started = true;
         }
 
+        internal static bool Lunging(MaskedPlayerEnemy enemy)
+        {
+            if (enemy == null || !enemy.IsServer) return false;
+            Act act;
+            if (!acts.TryGetValue(enemy, out act)) return false;
+            return PlayerAct.Charge(act.Temper, act.Started && act.Ended, Living(enemy.targetPlayer));
+        }
+
         private static bool Acting(MaskedPlayerEnemy enemy)
         {
             if (enemy == null || !enemy.IsServer) return false;

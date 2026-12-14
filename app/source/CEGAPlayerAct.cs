@@ -61,6 +61,11 @@ namespace CEGACompany
             return dot >= LookDot;
         }
 
+        public static bool Charge(Kind kind, bool committed, bool livingTarget)
+        {
+            return kind == Kind.Impatient && committed && livingTarget;
+        }
+
         public static bool Release(Kind kind, float elapsed, bool watched, float unseenFor)
         {
             if (elapsed < Grace(kind) || watched) return false;
