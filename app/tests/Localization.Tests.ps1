@@ -52,7 +52,7 @@ Assert-True ($rich.Contains('<color=#00D7E6>[Обезвреживание]</colo
 foreach($sample in @(@('Grab : [E]','Взять : [E]'),@('3 days left','Дней осталось: 3'),@('Risk level: S','Уровень опасности: S'),@('Spectating: Alice','Наблюдение: Alice'),
     @('Trap and contain 3 specimens','Поймайте особей: 3'), @('Load $15/$90 scrap into the chamber','Загрузите лут в камеру: $15 / $90'),
     @('Use door : [F]','Открыть/закрыть дверь : [F]'), @('Drop V-type engine : [G]','Бросить V-type engine : [G]'),
-    @('Swing Axe : [LMB]','Взмах : [LMB]'), @('File 2?','Файл 2?'), @('Press [V] to talk','Говорить: [V]'),
+    @('Swing Axe : [LMB]','Взмах : [LMB]'), @('File 2?','Файл 2?'), @('Press [V] to talk','Говорить: [V]'), @('Press " to talk.','Говорить: "'), @('Glad started the ship.','Glad запустил корабль.'), @('DETONATION : 01:00','ДЕТОНАЦИЯ : 01:00'), @('Price: $35','Цена: $35'), @('Wall13','Стена 13'), @('Quota Discovery granted constellation: DeepSpace','За квоту открыто созвездие: DeepSpace'), @('> Route to System $0 Frontier','> Маршрут в систему $0 Frontier'),
     @('Glad joined the ship.','Glad на борту.'),
     @('-$20 CREDITS','-20 кр.'), @('$127 scrap delivered','Сдано лома: 127'),
     @('> $206 scrap delivered.','Сдано лома: 206'), @('Passed GO and collected $200.','Оценка GO, собрано 200 кр.'),
@@ -70,6 +70,24 @@ foreach($sample in @(@('Grab : [E]','Взять : [E]'),@('3 days left','Дне�
     }
     Assert-True $matched 'Dynamic translation sample did not match.'
 }
+$interface = $fontAssembly.GetType('CEGACompany.InterfaceTextFormatting', $true)
+$translateBlock = $interface.GetMethod('TranslateBlock', [Reflection.BindingFlags]'Static,NonPublic')
+$phraseLookup = [Func[string,string]] {
+    param($phrase)
+    if ($phrase -ceq 'Glad joined the ship.') { return 'Glad на борту.' }
+    if ($phrase -ceq 'Shovel') { return 'Лопата' }
+    if ($phrase -ceq 'Swing') { return 'Взмах' }
+    if ($phrase -ceq 'Price: $35') { return 'Цена: $35' }
+    return $phrase
+}
+$colored = [string]$translateBlock.Invoke($null, @('<color=#7069ff>Glad joined the ship.</color>', $phraseLookup))
+Assert-True ($colored -ceq '<color=#7069ff>Glad на борту.</color>') 'Colored chat line was not translated.'
+$storeRow = [string]$translateBlock.Invoke($null, @('* Shovel // Price: $35', $phraseLookup))
+Assert-True ($storeRow -ceq '* Лопата (Shovel) // Цена: $35') "Store row lost the buy keyword: $storeRow"
+$swingLine = [string]$translateBlock.Invoke($null, @('Swing shovel : [LMB]', $phraseLookup))
+Assert-True ($swingLine -ceq 'Взмах Лопата : [LMB]') "Held item prompt was not translated: $swingLine"
+$typed = [string]$translateBlock.Invoke($null, @('buy shovel', $phraseLookup))
+Assert-True ($typed -ceq 'buy shovel') 'A typed terminal command was translated.'
 $iniAssembly=Get-ChildItem (Join-Path $bep 'plugins/RTLC-XUnity_AutoTranslator') -Recurse -Filter ExIni.dll | Select-Object -First 1
 [Reflection.Assembly]::LoadFile($iniAssembly.FullName)|Out-Null
 $ini=[ExIni.IniFile]::FromFile((Join-Path $bep 'config/AutoTranslatorConfig.ini'))
