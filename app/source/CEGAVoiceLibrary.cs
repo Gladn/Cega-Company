@@ -36,6 +36,7 @@ namespace CEGACompany
         private static bool enabled;
         private static bool sessionOnly;
         private static bool localOnly;
+        private static bool recoveredIndex;
         private static AudioClip playing;
         private static int maxAge = 30;
         private static DateTime nextPrune;
@@ -65,18 +66,22 @@ namespace CEGACompany
         internal static string ReadLocalPeerFile()
         {
             string directory = DefaultDirectory();
-            string saved = ReadPeer(Path.Combine(directory, "peer-id"));
+            string peerPath = Path.Combine(directory, "peer-id");
+            string saved = ReadPeer(peerPath);
             if (saved.Length > 0) return saved;
+            if (File.Exists(Path.Combine(directory, "index.tsv")) ||
+                File.Exists(Path.Combine(directory, "index.tsv.bak"))) return "";
             string root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             string diagnostics = ReadPeer(Path.Combine(root, "CEGA Company", "Diagnostics", "peer-id"));
             string chosen = diagnostics.Length > 0 ? diagnostics : ("peer-" + Guid.NewGuid().ToString("N"));
             try
             {
                 Directory.CreateDirectory(directory);
-                File.WriteAllText(Path.Combine(directory, "peer-id"), chosen, new UTF8Encoding(false));
+                using (var stream = new FileStream(peerPath, FileMode.CreateNew, FileAccess.Write))
+                using (var writer = new StreamWriter(stream, new UTF8Encoding(false))) writer.Write(chosen);
+                return chosen;
             }
-            catch (Exception) { }
-            return chosen;
+            catch (Exception) { return ReadPeer(peerPath); }
         }
 
         internal static void Open(bool allow, bool persist, bool deleteOnDisable, int maxAgeDays, string directory, string peer)
@@ -97,6 +102,11 @@ namespace CEGACompany
                 return;
             }
             if (!persist) return;
+            if (!ValidPeer(peer))
+            {
+                if (Notice != null) Notice("Voice library was kept on disk because its local owner ID is unavailable.");
+                return;
+            }
             UseFolder(directory, peer);
             localOnly = true;
             maxAge = maxAgeDays;
@@ -128,6 +138,12 @@ namespace CEGACompany
             enabled = false;
         }
 
+        internal static void ReportCapture(int saved)
+        {
+            if (Notice != null) Notice("Voice library: saved " + saved + " local phrase(s); " +
+                Count + "/" + Capacity + (sessionOnly ? " in memory." : " on disk."));
+        }
+
         internal static void UseFolder(string path, string peer)
         {
             enabled = true;
@@ -147,6 +163,9 @@ namespace CEGACompany
             catch (Exception)
             {
                 phrases.Clear();
+                folder = null;
+                clipsFolder = null;
+                if (Notice != null) Notice("Voice library could not read its archive. Existing files were kept.");
             }
         }
 
@@ -161,6 +180,7 @@ namespace CEGACompany
                 string index = Path.Combine(directory, "index.tsv");
                 if (File.Exists(index)) File.Delete(index);
                 if (File.Exists(index + ".tmp")) File.Delete(index + ".tmp");
+                if (File.Exists(index + ".bak")) File.Delete(index + ".bak");
                 LastStatus = "deleted";
                 return true;
             }
@@ -353,7 +373,6 @@ namespace CEGACompany
             string fingerprint = Fingerprint(pcm, frequency);
             for (int i = 0; i < phrases.Count; i++)
                 if (phrases[i].Fingerprint == fingerprint) return false;
-            while (phrases.Count >= Capacity) RemoveOldest();
             Phrase phrase = new Phrase();
             phrase.Id = Guid.NewGuid().ToString("N");
             phrase.PeerId = peerId;
@@ -361,22 +380,39 @@ namespace CEGACompany
             phrase.CreatedUtc = createdUtc;
             phrase.Frequency = frequency;
             phrase.Pcm = pcm;
+            int oldest = phrases.Count >= Capacity ? OldestIndex() : -1;
+            Phrase evicted = oldest < 0 ? null : phrases[oldest];
+            string path = folder == null ? null : Path.Combine(clipsFolder, phrase.Id + ".wav");
             try
             {
+                if (path != null) WriteWav(path, pcm, frequency);
+                if (evicted != null) phrases.RemoveAt(oldest);
                 phrases.Add(phrase);
-                if (folder == null) return true;
-                WriteWav(Path.Combine(clipsFolder, phrase.Id + ".wav"), pcm, frequency);
-                Save();
-                return true;
             }
             catch (Exception)
             {
-                phrases.Remove(phrase);
+                if (path != null)
+                    try { File.Delete(path); } catch (Exception) { }
+                ReportWriteFailure();
                 return false;
             }
+            if (path != null && !Save())
+            {
+                phrases.Remove(phrase);
+                if (evicted != null) phrases.Insert(oldest, evicted);
+                try { File.Delete(path); } catch (Exception) { }
+                return false;
+            }
+            if (evicted != null)
+            {
+                if (path != null)
+                    try { File.Delete(Path.Combine(clipsFolder, evicted.Id + ".wav")); } catch (Exception) { }
+                if (evicted.Id == lastPlayedId) lastPlayedId = null;
+            }
+            return true;
         }
 
-        private static void RemoveOldest()
+        private static int OldestIndex()
         {
             int oldest = 0;
             for (int i = 1; i < phrases.Count; i++)
@@ -385,10 +421,7 @@ namespace CEGACompany
                     (phrases[i].CreatedUtc == phrases[oldest].CreatedUtc && string.CompareOrdinal(phrases[i].Id, phrases[oldest].Id) < 0))
                     oldest = i;
             }
-            try { File.Delete(Path.Combine(clipsFolder, phrases[oldest].Id + ".wav")); }
-            catch (Exception) { }
-            if (phrases[oldest].Id == lastPlayedId) lastPlayedId = null;
-            phrases.RemoveAt(oldest);
+            return oldest;
         }
 
         private static List<float[]> Slice(float[] mono, int frequency)
@@ -562,9 +595,25 @@ namespace CEGACompany
         private static void Load()
         {
             string index = Path.Combine(folder, "index.tsv");
-            if (!File.Exists(index)) return;
-            string[] lines = File.ReadAllText(index, Encoding.UTF8).Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries);
-            if (lines.Length == 0 || lines[0].Trim() != "1") return;
+            recoveredIndex = false;
+            if (TryLoad(index)) return;
+            if (TryLoad(index + ".bak"))
+            {
+                recoveredIndex = true;
+                if (Notice != null) Notice("Voice library loaded its last readable backup index.");
+                return;
+            }
+            if (File.Exists(index) || File.Exists(index + ".bak"))
+                throw new IOException("The voice library index could not be read.");
+        }
+
+        private static bool TryLoad(string index)
+        {
+            if (!File.Exists(index)) return false;
+            string[] lines;
+            try { lines = File.ReadAllText(index, Encoding.UTF8).Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries); }
+            catch (IOException) { return false; }
+            if (lines.Length == 0 || lines[0].Trim() != "1") return false;
             List<Phrase> loaded = new List<Phrase>();
             string loadedActive = null;
             string loadedLast = null;
@@ -576,10 +625,11 @@ namespace CEGACompany
                 else if (line.StartsWith("P\t", StringComparison.Ordinal))
                 {
                     string[] parts = line.Split('\t');
-                    if (parts.Length != 8) continue;
+                    Guid id;
+                    if (parts.Length != 8 || !Guid.TryParseExact(parts[1], "N", out id)) return false;
                     Phrase phrase = new Phrase();
                     phrase.Id = parts[1];
-                    if (!long.TryParse(parts[2], out phrase.CreatedUtc) || !long.TryParse(parts[3], out phrase.LastPlayedUtc) || !int.TryParse(parts[4], out phrase.PlayCount) || !int.TryParse(parts[7], out phrase.Frequency)) continue;
+                    if (!long.TryParse(parts[2], out phrase.CreatedUtc) || !long.TryParse(parts[3], out phrase.LastPlayedUtc) || !int.TryParse(parts[4], out phrase.PlayCount) || !int.TryParse(parts[7], out phrase.Frequency)) return false;
                     phrase.PeerId = parts[5];
                     phrase.Fingerprint = parts[6];
                     if (!ValidPeer(phrase.PeerId)) continue;
@@ -593,12 +643,12 @@ namespace CEGACompany
             phrases.AddRange(loaded);
             activePeer = loadedActive;
             lastPlayedId = loadedLast;
-            Sweep();
+            return true;
         }
 
-        private static void Save()
+        private static bool Save()
         {
-            if (folder == null) return;
+            if (folder == null) return false;
             try
             {
                 StringBuilder body = new StringBuilder();
@@ -613,27 +663,23 @@ namespace CEGACompany
                 string index = Path.Combine(folder, "index.tsv");
                 string temp = index + ".tmp";
                 File.WriteAllText(temp, body.ToString(), new UTF8Encoding(false));
-                if (File.Exists(index)) File.Replace(temp, index, null);
+                if (File.Exists(index)) File.Replace(temp, index, recoveredIndex ? null : index + ".bak");
                 else File.Move(temp, index);
-                Sweep();
+                recoveredIndex = false;
+                return true;
             }
-            catch (Exception) { }
+            catch (Exception)
+            {
+                ReportWriteFailure();
+                return false;
+            }
         }
 
-        private static void Sweep()
+        private static void ReportWriteFailure()
         {
-            try
-            {
-                string[] files = Directory.GetFiles(clipsFolder, "*.wav");
-                for (int i = 0; i < files.Length; i++)
-                {
-                    string name = Path.GetFileNameWithoutExtension(files[i]);
-                    bool known = false;
-                    for (int p = 0; p < phrases.Count; p++) if (phrases[p].Id == name) { known = true; break; }
-                    if (!known) File.Delete(files[i]);
-                }
-            }
-            catch (Exception) { }
+            if (LastStatus == "write-failed") return;
+            LastStatus = "write-failed";
+            if (Notice != null) Notice("Voice library could not save a phrase or its index.");
         }
 
         private static void WriteWav(string path, float[] pcm, int frequency)

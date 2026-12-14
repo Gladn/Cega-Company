@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.mimicbalance", "CEGA Mimic Balance", "1.7.7")]
+    [BepInPlugin("cega.company.mimicbalance", "CEGA Mimic Balance", "1.7.8")]
     [BepInDependency("me.swipez.melonloader.morecompany", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("ALAN_TEAM.SkinwalkersCompat", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("Slayer6409.NightOfTheLivingMimic", BepInDependency.DependencyFlags.HardDependency)]
@@ -21,6 +21,7 @@ namespace CEGACompany
         private static FieldInfo aiField;
         private static FieldInfo nextVoiceField;
         private Harmony harmony;
+        private Harmony localCapture;
         private sealed class RevivalAttempt { public bool Tried; }
         private static readonly ConditionalWeakTable<object, RevivalAttempt> revivalAttempts = new ConditionalWeakTable<object, RevivalAttempt>();
 
@@ -72,6 +73,13 @@ namespace CEGACompany
                 harmony.UnpatchSelf();
                 throw;
             }
+            localCapture = new Harmony("cega.company.localvoicecapture");
+            try { LocalVoiceCapture.Install(localCapture); }
+            catch (Exception error)
+            {
+                localCapture.UnpatchSelf();
+                Logger.LogWarning("Could not archive outgoing game voice: " + error.Message);
+            }
             Logger.LogInfo("Balanced mimics ready; matching enemy tables are prepared on host and clients.");
         }
 
@@ -118,13 +126,24 @@ namespace CEGACompany
 
         private void Update()
         {
+            StartOfRound round = StartOfRound.Instance;
+            var comms = round == null ? null : round.voiceChatModule;
+            bool accept = VoiceProfile.LibraryEnabled && round != null && round.localPlayerController != null &&
+                comms != null && comms.IsNetworkInitialized && !comms.IsMuted;
+            LocalVoiceCapture.Drain(accept, false, System.Diagnostics.Stopwatch.GetTimestamp());
             VoiceLibrary.Maintain();
+        }
+
+        private void OnApplicationQuit()
+        {
+            LocalVoiceCapture.Drain(false, true, System.Diagnostics.Stopwatch.GetTimestamp());
         }
 
         private void OnDestroy()
         {
-            VoiceLibrary.Maintain();
+            LocalVoiceCapture.Drain(false, true, System.Diagnostics.Stopwatch.GetTimestamp());
             VoiceLibrary.Close();
+            if (localCapture != null) localCapture.UnpatchSelf();
             if (harmony != null) harmony.UnpatchSelf();
         }
     }
