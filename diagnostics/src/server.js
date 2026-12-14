@@ -42,13 +42,17 @@ export function createServer(options) {
       if (!authorized(req, writeToken)) return send(res, 401, { error: 'unauthorized' })
       const body = await readJson(req)
       const receivedAt = new Date().toISOString()
+      const clientIp = clientAddress(req, options.trustForwarded === true)
       if (req.method === 'POST' && url.pathname === '/api/v1/diagnostics/sessions') {
         const row = readSession(body, receivedAt)
+        row.clientIp = clientIp
         store.saveSession(row)
         return send(res, 201, { sessionId: row.sessionId })
       }
       if (req.method === 'POST' && url.pathname === '/api/v1/diagnostics/batches') {
-        const saved = store.saveBatch(readBatch(body, receivedAt), readEvents(body))
+        const row = readBatch(body, receivedAt)
+        row.clientIp = clientIp
+        const saved = store.saveBatch(row, readEvents(body))
         return send(res, 200, saved)
       }
       if (req.method === 'POST' && url.pathname === '/api/v1/diagnostics/reports') {
@@ -213,7 +217,7 @@ if (invoked === import.meta.url) {
   const writeToken = process.env.DIAGNOSTICS_WRITE_TOKEN || readSecretFile(process.env.DIAGNOSTICS_WRITE_TOKEN_FILE)
   const adminToken = process.env.DIAGNOSTICS_ADMIN_TOKEN || readSecretFile(process.env.DIAGNOSTICS_ADMIN_TOKEN_FILE)
   const store = openStore(process.env.DIAGNOSTICS_DB || '/data/diagnostics.sqlite')
-  const days = Number(process.env.DIAGNOSTICS_RETENTION_DAYS || 14)
+  const days = Number(process.env.DIAGNOSTICS_RETENTION_DAYS || 3)
   const purge = () => {
     const cutoff = new Date(Date.now() - days * 86400000).toISOString()
     store.purgeOlderThan(cutoff)

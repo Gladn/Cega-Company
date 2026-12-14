@@ -24,6 +24,10 @@ static class DiagnosticsHarness
         string body = File.ReadAllText(path);
         if (body.Contains("Alex") || !body.Contains("player") || !body.Contains("session-00123456")) Fail("batch contents");
         if (outbox.Flush() != null) Fail("empty flush");
+        outbox.UseRound(42);
+        if (outbox.SessionId != "round-42-" + outbox.PeerId.Substring(outbox.PeerId.Length - 12)) Fail("round id");
+        DiagnosticEvent state = new DiagnosticEvent { Level = "State", Source = "World", Message = "phase=orbit moon=Company seed=42 crew=Ada#1@10.0.0.8" };
+        if (!outbox.AddState(state) || outbox.AddState(state) || outbox.Pending != 1) Fail("state dedupe");
         Console.WriteLine(path);
     }
 

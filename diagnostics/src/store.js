@@ -1,5 +1,10 @@
 import { DatabaseSync } from 'node:sqlite'
 
+function ensureColumn(db, table, column) {
+  const columns = db.prepare('PRAGMA table_info(' + table + ')').all()
+  if (!columns.some((item) => item.name === column)) db.exec('ALTER TABLE ' + table + ' ADD COLUMN ' + column + ' TEXT')
+}
+
 export function openStore(path) {
   const db = new DatabaseSync(path)
   db.exec(`
@@ -48,30 +53,33 @@ export function openStore(path) {
     );
     CREATE INDEX IF NOT EXISTS events_received ON events (received_at);
   `)
-  const insertBatch = db.prepare(`INSERT INTO batches (batch_id, session_id, peer_id, received_at, event_count, dropped)
-    VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(batch_id) DO NOTHING`)
+  ensureColumn(db, 'sessions', 'client_ip')
+  ensureColumn(db, 'batches', 'client_ip')
+  const insertBatch = db.prepare(`INSERT INTO batches (batch_id, session_id, peer_id, received_at, event_count, dropped, client_ip)
+    VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(batch_id) DO NOTHING`)
   const insertEvent = db.prepare(`INSERT OR IGNORE INTO events (
       event_id, session_id, peer_id, batch_id, sequence, level, source, message, utc, role, phase, moon, seed, received_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-  const upsertSession = db.prepare(`INSERT INTO sessions (session_id, peer_id, role, product_version, lock_hash, created_at)
-    VALUES (?, ?, ?, ?, ?, ?)
+  const upsertSession = db.prepare(`INSERT INTO sessions (session_id, peer_id, role, product_version, lock_hash, created_at, client_ip)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(session_id) DO UPDATE SET
       peer_id = COALESCE(excluded.peer_id, sessions.peer_id),
       role = COALESCE(excluded.role, sessions.role),
       product_version = COALESCE(excluded.product_version, sessions.product_version),
-      lock_hash = COALESCE(excluded.lock_hash, sessions.lock_hash)`)
+      lock_hash = COALESCE(excluded.lock_hash, sessions.lock_hash),
+      client_ip = COALESCE(excluded.client_ip, sessions.client_ip)`)
   const insertReport = db.prepare(`INSERT INTO reports (report_id, session_id, run_id, day_id, received_at, body)
     VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(report_id) DO NOTHING`)
   return {
     saveSession(row) {
-      upsertSession.run(row.sessionId, row.peerId, row.role, row.productVersion, row.lockHash, row.receivedAt)
+      upsertSession.run(row.sessionId, row.peerId, row.role, row.productVersion, row.lockHash, row.receivedAt, row.clientIp || null)
     },
     saveBatch(row, events) {
       let stored = 0
       db.exec('BEGIN')
       try {
-        upsertSession.run(row.sessionId, row.peerId, null, null, null, row.receivedAt)
-        const batch = insertBatch.run(row.batchId, row.sessionId, row.peerId, row.receivedAt, events.length, row.dropped)
+        upsertSession.run(row.sessionId, row.peerId, null, null, null, row.receivedAt, row.clientIp || null)
+        const batch = insertBatch.run(row.batchId, row.sessionId, row.peerId, row.receivedAt, events.length, row.dropped, row.clientIp || null)
         if (batch.changes === 0) {
           db.exec('COMMIT')
           return { duplicate: true, stored: 0 }
@@ -95,7 +103,7 @@ export function openStore(path) {
       return { duplicate: result.changes === 0 }
     },
     listSessions(limit) {
-      return db.prepare(`SELECT session_id, peer_id, role, product_version, lock_hash, created_at
+      return db.prepare(`SELECT session_id, peer_id, role, product_version, lock_hash, created_at, client_ip
         FROM sessions ORDER BY created_at DESC LIMIT ?`).all(limit)
     },
     getSession(sessionId) {
@@ -107,12 +115,23 @@ export function openStore(path) {
         WHERE session_id = ? ORDER BY received_at DESC LIMIT 50`).all(sessionId)
       return { session, events, reports }
     },
-    purgeOlderThan(iso) {
+    purgeOlderThan(iso, keepSessions = 40) {
       const events = db.prepare('DELETE FROM events WHERE received_at < ?').run(iso)
       const batches = db.prepare('DELETE FROM batches WHERE received_at < ?').run(iso)
       const reports = db.prepare('DELETE FROM reports WHERE received_at < ?').run(iso)
       const sessions = db.prepare('DELETE FROM sessions WHERE created_at < ?').run(iso)
-      return { events: events.changes, batches: batches.changes, reports: reports.changes, sessions: sessions.changes }
+      const stale = db.prepare('SELECT session_id FROM sessions ORDER BY created_at DESC LIMIT -1 OFFSET ?').all(keepSessions)
+      const dropEvents = db.prepare('DELETE FROM events WHERE session_id = ?')
+      const dropBatches = db.prepare('DELETE FROM batches WHERE session_id = ?')
+      const dropReports = db.prepare('DELETE FROM reports WHERE session_id = ?')
+      const dropSession = db.prepare('DELETE FROM sessions WHERE session_id = ?')
+      for (const row of stale) {
+        dropEvents.run(row.session_id)
+        dropBatches.run(row.session_id)
+        dropReports.run(row.session_id)
+        dropSession.run(row.session_id)
+      }
+      return { events: events.changes, batches: batches.changes, reports: reports.changes, sessions: sessions.changes + stale.length }
     },
     close() { db.close() }
   }

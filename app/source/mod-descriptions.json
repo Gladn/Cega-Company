@@ -382,9 +382,9 @@
     },
     {
       "name": "CEGA Diagnostics",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "file": "extras/BepInEx/plugins/CEGADiagnostics/CEGADiagnostics.dll",
-      "description": "Отправляет технические ошибки на https://cega-company.glladn.xyz. Согласие в игре не спрашивается. Сбор выключается параметром Upload = false. Пока отправка не прошла, копия остаётся на этом компьютере."
+      "description": "Отправляет ошибки и состояние катки на https://cega-company.glladn.xyz: луна, квота, погода, состав, Steam и IP отправителя. Старые катки забываются через 3 дня. Сбор выключается параметром Upload = false."
     },
     {
       "name": "CEGA COMPANY — логотип",

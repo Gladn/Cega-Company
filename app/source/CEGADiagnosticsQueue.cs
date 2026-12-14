@@ -63,6 +63,7 @@ namespace CEGACompany
         readonly object gate = new object();
         int sequence;
         int dropped;
+        string lastState;
         internal string SessionId;
         internal string PeerId;
         internal string Role;
@@ -73,6 +74,25 @@ namespace CEGACompany
             this.directory = directory;
             SessionId = sessionId;
             PeerId = peerId;
+        }
+
+        internal void UseRound(int seed)
+        {
+            string tail = PeerId != null && PeerId.Length >= 12 ? PeerId.Substring(PeerId.Length - 12) : (PeerId ?? "peer");
+            string next = seed == 0 ? "menu-" + tail : "round-" + seed.ToString(CultureInfo.InvariantCulture) + "-" + tail;
+            if (next.Length > 80) next = next.Substring(0, 80);
+            SessionId = next;
+        }
+
+        internal bool AddState(DiagnosticEvent item)
+        {
+            lock (gate)
+            {
+                if (item == null || item.Message == lastState) return false;
+                lastState = item.Message;
+            }
+            Add(item);
+            return true;
         }
 
         internal void Add(DiagnosticEvent item)
@@ -156,10 +176,11 @@ namespace CEGACompany
             FileInfo[] files = new DirectoryInfo(directory).GetFiles("batch-*.json");
             long total = 0;
             Array.Sort(files, delegate(FileInfo left, FileInfo right) { return right.LastWriteTimeUtc.CompareTo(left.LastWriteTimeUtc); });
+            DateTime cutoff = DateTime.UtcNow.AddDays(-3);
             for (int i = 0; i < files.Length; i++)
             {
                 total += files[i].Length;
-                if (total > 50L * 1024L * 1024L) files[i].Delete();
+                if (total > 50L * 1024L * 1024L || files[i].LastWriteTimeUtc < cutoff) files[i].Delete();
             }
         }
 

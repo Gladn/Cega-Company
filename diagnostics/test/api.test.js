@@ -10,8 +10,8 @@ import { openStore } from '../src/store.js'
 const writeToken = 'write-token-0123456789'
 const adminToken = 'admin-token-0123456789'
 
-async function listen(store) {
-  const server = createServer({ writeToken, adminToken, store })
+async function listen(store, trustForwarded = false) {
+  const server = createServer({ writeToken, adminToken, store, trustForwarded })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   const { port } = server.address()
   return { server, base: `http://127.0.0.1:${port}` }
@@ -98,6 +98,26 @@ test('rejects oversized and invalid payloads and expires old rows', async () => 
     store.purgeOlderThan(new Date(Date.now() + 60000).toISOString())
     const gone = await call(base, 'GET', '/api/v1/admin/sessions/session-001', adminToken)
     assert.equal(gone.status, 404)
+  } finally {
+    server.close()
+    store.close()
+  }
+})
+
+test('stores the sender address and forgets old rounds', async () => {
+  const store = openStore(':memory:')
+  const { server, base } = await listen(store, true)
+  try {
+    const sent = await call(base, 'POST', '/api/v1/diagnostics/batches', writeToken, batch('batch-0099'), { 'cf-connecting-ip': '203.0.113.10' })
+    assert.equal(sent.status, 200)
+    const view = await call(base, 'GET', '/api/v1/admin/sessions/session-001', adminToken)
+    assert.equal(view.json.session.client_ip, '203.0.113.10')
+    for (let i = 0; i < 45; i++) {
+      store.saveSession({ sessionId: 'session-old-' + String(i).padStart(2, '0') + 'aaaa', peerId: 'peer-00001', role: 'host', productVersion: '1', lockHash: null, receivedAt: '2000-01-01T00:' + String(i).padStart(2, '0') + ':00.000Z', clientIp: '198.51.100.20' })
+    }
+    store.purgeOlderThan('1990-01-01T00:00:00.000Z', 40)
+    assert.equal((await call(base, 'GET', '/api/v1/admin/sessions/session-old-00aaaa', adminToken)).status, 404)
+    assert.equal((await call(base, 'GET', '/api/v1/admin/sessions/session-001', adminToken)).status, 200)
   } finally {
     server.close()
     store.close()

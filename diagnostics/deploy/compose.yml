@@ -9,7 +9,7 @@ services:
       DIAGNOSTICS_DB: /data/diagnostics.sqlite
       DIAGNOSTICS_WRITE_TOKEN_FILE: /run/secrets/write-token
       DIAGNOSTICS_ADMIN_TOKEN_FILE: /run/secrets/admin-token
-      DIAGNOSTICS_RETENTION_DAYS: 14
+      DIAGNOSTICS_RETENTION_DAYS: 3
     ports:
       - "127.0.0.1:8787:8787"
     volumes:
