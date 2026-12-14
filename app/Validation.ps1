@@ -8,6 +8,7 @@ function Resolve-CegaPackage([string]$Id) {
     if ($key -eq 'Beaniebe-Beanie_Lib' -and $version -lt [version]'1.1.0') { $version = [version]'1.1.0' }
     if ($key -eq 'Magic_Wesley-Wesleys_Shenanigans' -and $version -lt [version]'1.0.26') { $version = [version]'1.0.26' }
     if ($key -eq 'pacoito-itolib' -and $version -lt [version]'0.9.3') { $version = [version]'0.9.3' }
+    if ($key -eq 'Sparble-FacelessStalker') { throw "Original Faceless Stalker is blocked in Cega: $Id. Use AuroraBytes-FacelessStalker_Fork." }
     if ($key -in @('qwbarch-Mirage','qwbarch-MirageCore','qwbarch-MirageRevive','CptDristyler-MirageReviveV81','RugbugRedfern-Skinwalkers','LynxDev-OptimizedSkinwalkers','Coppertiel-MaskedEnemyOverhaulFork','ZetaArcade-SimpleMimicRevive')) {
         throw "Conflicting or alternative mimic stack blocked in Cega: $Id"
     }
@@ -144,6 +145,14 @@ function Assert-CegaBuild([string]$BepRoot, [string[]]$PackageIds) {
     if ($insanity -notmatch '(?m)^ParanoiaSpawnWeight[ \t]*=[ \t]*5[ \t]*\r?$') { throw 'Paranoia weather weight must be 5.' }
     $inventory = Get-Content -LiteralPath (Join-Path $BepRoot 'config\org.lethalcompanymodding.shipinventoryupdated.cfg') -Raw
     if ($inventory -notmatch '(?m)^MaxItemCount[ \t]*=[ \t]*100[ \t]*\r?$') { throw 'Ship inventory capacity must be 100.' }
+    if ($PackageIds -notcontains 'AuroraBytes-FacelessStalker_Fork-1.2.5') { throw 'Faceless Stalker Fork is missing.' }
+    $stalkerPlugin = Join-Path $BepRoot 'plugins\AuroraBytes-FacelessStalker_Fork'
+    foreach ($name in @('SlendermanMod.dll','slendermanbundle')) {
+        if (!(Test-Path -LiteralPath (Join-Path $stalkerPlugin $name) -PathType Leaf)) { throw "Faceless Stalker file missing: $name" }
+    }
+    $stalker = Get-Content -LiteralPath (Join-Path $BepRoot 'config\sparble.slendermanmod.cfg') -Raw
+    if ($stalker -notmatch '(?m)^Natural Spawn Chances = 0\s*$') { throw 'Faceless Stalker must not spawn naturally.' }
+    if ($stalker -notmatch '(?m)^Page Spawning = All@1\s*$') { throw 'Faceless Stalker pages must stay at rarity 1.' }
     $abandoned = Get-Content -LiteralPath (Join-Path $BepRoot 'config\HQ_Team.abandonedcompanyassets.cfg') -Raw
     if ($abandoned -notmatch '(?m)^Abandoned Walkie-talkie \| Preset Moon Weights = lethal_company:all=\+5,') { throw 'Abandoned walkie spawn weight was not raised.' }
     if ($abandoned -notmatch '(?m)^Abandoned Flashlight \| Preset Moon Weights = lethal_company:all=\+8\s*$') { throw 'Abandoned flashlight spawn weight was not raised.' }
