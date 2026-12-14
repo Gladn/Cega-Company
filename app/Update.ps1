@@ -70,7 +70,7 @@ function Test-CegaReleaseFiles([string]$Root, [string]$Version, [string]$Reposit
     foreach ($entry in $manifest.files) {
         if ($seen.ContainsKey($entry.path)) { throw 'Duplicate release manifest file.' }
         $seen[$entry.path]=$true
-        if ($entry.path -match '(^|/)(package-cache|Cache|\.cega|\.git)(/|$)' -or $entry.path -match '\.(mp3|ogg|wav|zip)$') { throw 'Unexpected cache/audio in Lite release.' }
+        if ($entry.path -match '(^|/)(package-cache|Cache|\.cega|\.git)(/|$)' -or $entry.path -match '\.(mp3|ogg|wav|zip)$') { throw 'Unexpected cache/audio in release.' }
         $path = Get-CegaChildPath $Root $entry.path
         if ($entry.sha256 -notmatch '^[A-Fa-f0-9]{64}$' -or (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ine $entry.sha256) { throw "Release file checksum mismatch: $($entry.path)" }
     }

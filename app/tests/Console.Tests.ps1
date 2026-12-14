@@ -78,6 +78,8 @@ $nextPayload=Get-CegaPayloadRoot $nextSource
 Write-CegaJson (Join-Path $nextPayload 'version.json') $version
 $nextArtifacts=Join-Path $fixture 'next-artifacts'
 & (Join-Path $nextPayload 'source/New-Release.ps1') -ReleaseRoot $nextSource -OutputDirectory $nextArtifacts -UpdatedDate '2026-12-13'
+$archiveFiles=@((Get-ChildItem -LiteralPath $nextArtifacts -Force).Name | Sort-Object)
+Assert-True (($archiveFiles -join '|') -eq 'CegaCompany.zip|CegaCompany.zip.sha256') 'Packaging generated extra release assets.'
 $fakeZip=Join-Path $nextArtifacts 'CegaCompany.zip'
 $fake=[pscustomobject]@{Version=$nextVersion;Tag=('v'+$nextVersion);ZipUrl='https://github.com/Gladn/Cega-Company/releases/download/v1.02/CegaCompany.zip';HashUrl='https://github.com/Gladn/Cega-Company/releases/download/v1.02/CegaCompany.zip.sha256';Digest='sha256:'+(Get-FileHash $fakeZip).Hash.ToLowerInvariant()}
 $script:installCalls=0; $script:failInstall=$false; $script:corruptHash=$false

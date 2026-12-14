@@ -1,4 +1,4 @@
-﻿param([string]$Artifacts,[string]$FixtureParent=$env:TEMP,[string]$LegacyRoot)
+﻿param([string]$Artifacts,[string]$FixtureParent=$env:TEMP)
 $ErrorActionPreference='Stop'
 $repo=Split-Path -Parent $PSScriptRoot
 if (!$Artifacts) { $Artifacts=Join-Path (Split-Path -Parent $repo) 'dist' }
@@ -26,16 +26,4 @@ New-Item -ItemType Directory -Path (Join-Path $game 'Lethal Company_Data') | Out
 Set-Content -LiteralPath (Join-Path $game 'Lethal Company.exe') 'fixture only'
 $info=@('1','0') | & $env:ComSpec /d /c ('"'+(Join-Path $expanded 'START.cmd')+'" -SkipStartupCheck -GamePath "'+$game+'"') 2>&1
 Assert-True ($LASTEXITCODE -eq 0 -and ($info -join ' ').Contains((Join-Path $expanded 'Lethal_Company_Mods.md'))) 'Information points to the wrong document folder.'
-$legacy=Join-Path $fixture 'legacy'
-Expand-CegaRelease (Join-Path $Artifacts 'CegaCompany-Lite.zip') $legacy
-Test-CegaReleaseFiles $legacy (Get-CegaVersion $repo).version 'Gladn/Cega-Company' | Out-Null
-foreach($name in $guides) {
-    Assert-True (Test-Path -LiteralPath (Join-Path $legacy $name) -PathType Leaf) "Missing documentation in the Lite archive: $name"
-}
-if ($LegacyRoot) {
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command ('. '''+(Join-Path $LegacyRoot 'Update.ps1')+'''; Test-CegaReleaseFiles '''+$legacy+''' '''+(Get-CegaVersion $repo).version+''' ''Gladn/Cega-Company'' | Out-Null')
-    Assert-True ($LASTEXITCODE -eq 0) 'Legacy updater rejected its compatibility package.'
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $legacy 'CegaCompany.ps1') -Action Check -SkipStartupCheck
-    Assert-True ($LASTEXITCODE -eq 0) 'Legacy compatibility entry failed.'
-}
-Write-Host 'PASS: physical four-entry root, app manifest and scripts, fresh START.cmd, information paths and legacy compatibility package.'
+Write-Host 'PASS: physical four-entry root, app manifest and scripts, fresh START.cmd and information paths.'

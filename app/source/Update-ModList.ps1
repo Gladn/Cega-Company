@@ -25,7 +25,7 @@ $localPlugins = @($catalog.localPlugins)
 $dependencies = @($ids | Where-Object { $rootIds -notcontains $_ })
 Add-Line '# CEGA COMPANY / Lethal Company — список модов'
 Add-Line
-Add-Line "Версия сборки: **$releaseVersion Lite**. Обновлено: **$UpdatedDate**."
+Add-Line "Версия сборки: **$releaseVersion**. Обновлено: **$UpdatedDate**."
 Add-Line
 Add-Line "Основных пакетов: **$($rootIds.Count)**. Дополнительных пакетов и библиотек: **$($dependencies.Count)**. Всего пакетов Thunderstore: **$($ids.Count)**. Локальных плагинов CEGA: **$($localPlugins.Count)**. Музыкальный пакет является источником аудиоконтента для отдельного фонового плеера."
 Add-Line

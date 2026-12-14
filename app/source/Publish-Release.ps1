@@ -19,12 +19,11 @@ try {
     if ($dirty.Count) { throw 'Packaging regenerated tracked files. Review and commit them, then publish again.' }
     $tag='v'+$config.version
     $notes=Join-Path $artifactDirectory 'release-notes.md'
-    [IO.File]::WriteAllText($notes,"Cega Company $($config.version)`n`nКонсольный установщик: установка, удаление и обновление через GitHub Releases. Состав модов и инструкция включены в Lite ZIP. Кеша и скачанной музыки в архиве нет.`n",[Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText($notes,"Cega Company $($config.version)`n`nКонсольный установщик: установка, удаление и обновление через GitHub Releases. Список модов и инструкция входят в CegaCompany.zip.`n",[Text.UTF8Encoding]::new($false))
     $zip=Join-Path $artifactDirectory $config.assetName
     & git push origin HEAD
     if ($LASTEXITCODE -ne 0) { throw 'Cannot publish the release commit to origin.' }
-    $legacy=Join-Path $artifactDirectory 'CegaCompany-Lite.zip'
-    & gh release create $tag $zip ($zip+'.sha256') $legacy ($legacy+'.sha256') --repo $config.repository --target $commit --title ('Cega Company '+$config.version) --notes-file $notes --latest
+    & gh release create $tag $zip ($zip+'.sha256') --repo $config.repository --target $commit --title ('Cega Company '+$config.version) --notes-file $notes --latest
     if ($LASTEXITCODE -ne 0) { throw 'GitHub release publication failed.' }
     Write-Host 'ГОТОВО: релиз опубликован.' -ForegroundColor Green
 } finally { Pop-Location }
