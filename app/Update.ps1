@@ -366,8 +366,8 @@ function Get-CegaRollbackRelease([string]$ApplicationHome, [string]$CurrentRoot)
     if ($original -ine $currentFull -and (Test-Path -LiteralPath (Join-Path $original 'version.json') -PathType Leaf)) {
         try {
             $info = Get-CegaVersion $original
-            $home = Get-CegaPublicHome $ApplicationHome
-            $candidates += [pscustomobject]@{ ReleaseRoot = $home; VersionText = [string]$info.version; Relative = $null; When = (Get-Item -LiteralPath $original).LastWriteTimeUtc }
+            $releaseRoot = Get-CegaPublicHome $ApplicationHome
+            $candidates += [pscustomobject]@{ ReleaseRoot = $releaseRoot; VersionText = [string]$info.version; Relative = $null; When = (Get-Item -LiteralPath $original).LastWriteTimeUtc }
         } catch { }
     }
     $currentVersion = [version]$current.version
