@@ -332,7 +332,7 @@ function Assert-CegaBuild([string]$BepRoot, [string[]]$PackageIds) {
         if (!(Get-ChildItem -LiteralPath $contracts -Recurse -File -Filter $asset)) { throw "Contracted asset missing: $asset" }
     }
     $contractConfig=Get-Content -LiteralPath (Join-Path $BepRoot 'config\com.y4ngz.company.cfg') -Raw
-    foreach ($setting in @('Reward Effects By Risk = D=credits:60;C=credits:60;B=credits:80;A=credits:100;S=credits:120','Penalty Effects By Risk = D=credits:20;C=credits:20;B=credits:30;A=credits:40;S=credits:50','Suppress LGU Contract Shop = true','[Quota]','Enabled = false')) {
+    foreach ($setting in @('Reward Effects By Risk = D=credits:60;C=credits:60;B=credits:80;A=credits:100;S=credits:120','Penalty Effects By Risk = none','Suppress LGU Contract Shop = true','[Quota]','Enabled = false')) {
         if (!$contractConfig.Contains($setting)) { throw "Contracted preset missing: $setting" }
     }
     foreach ($id in @('FlipMods-TooManyEmotes-2.3.17','baggers-Ship_Comms-1.1.8','coderCleric-Poltergeist-1.2.12','SCREAMFORME-Poltergeist_Possession-1.0.0')) {
