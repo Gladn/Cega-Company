@@ -299,7 +299,7 @@ function Assert-CegaBuild([string]$BepRoot, [string[]]$PackageIds) {
     $possession=Get-Content -LiteralPath (Join-Path $BepRoot 'config\poltergeist.addon.possession.cfg') -Raw
     if (!$possession.Contains(',MaskedPlayerEnemy') -or !$possession.Contains('DrainPerSecond = 1')) { throw 'Possession/Masked AI compatibility setting missing.' }
     $emotes=Get-Content -LiteralPath (Join-Path $BepRoot 'config\FlipMods.TooManyEmotes.cfg') -Raw
-    if (!$emotes.Contains('DisableBoomboxRequirement = true') -or !$emotes.Contains('OverrideStopAndStareDuration = false')) { throw 'Emote audio/Masked compatibility preset missing.' }
+    if (!$emotes.Contains('DisableBoomboxRequirement = true') -or !$emotes.Contains('EnableMaskedEnemiesEmoting = true') -or !$emotes.Contains('EmoteChanceOnEncounter = 0.08') -or !$emotes.Contains('AlwaysEmoteOnFirstEncounter = false') -or !$emotes.Contains('OverrideStopAndStareDuration = true')) { throw 'Emote audio/Masked compatibility preset missing.' }
     foreach ($pair in @(@('FlipMods-TooManyEmotes','emotes_0'),@('FlipMods-TooManyEmotes','radial_menu'),@('FlipMods-TooManyEmotes','compressed_audio'),@('coderCleric-Poltergeist','poltergeist'))) {
         if (!(Get-ChildItem -LiteralPath (Join-Path $BepRoot ('plugins\'+$pair[0])) -Recurse -File -Filter $pair[1])) { throw "Emote/ghost assets missing: $($pair[1])" }
     }

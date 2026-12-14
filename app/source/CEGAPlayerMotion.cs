@@ -6,6 +6,7 @@ namespace CEGACompany
         public const float SprintMultiplier = 2.25f;
         public const float CrouchDivisor = 1.5f;
         public const float TurnDegreesPerSecond = 720f;
+        public const float GlanceSeconds = 0.75f;
 
         public static float Speed(bool crouching, bool running, float walkSpeed)
         {
@@ -38,6 +39,11 @@ namespace CEGACompany
         public static bool FaceTravel(float speedSqr, bool specialAnimation)
         {
             return !specialAnimation && speedSqr >= 0.16f;
+        }
+
+        public static bool FreshStare(float timer)
+        {
+            return timer >= 2f && timer <= 5.05f;
         }
     }
 }

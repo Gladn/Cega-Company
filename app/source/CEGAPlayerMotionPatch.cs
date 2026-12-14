@@ -15,11 +15,18 @@ namespace CEGACompany
         private static FieldInfo crouchField;
         private static FieldInfo runningField;
         private static FieldInfo crouchingField;
+        private static FieldInfo stareField;
         private static readonly ConditionalWeakTable<MaskedPlayerEnemy, GaitMark> gaits = new ConditionalWeakTable<MaskedPlayerEnemy, GaitMark>();
+        private static readonly ConditionalWeakTable<MaskedPlayerEnemy, GlanceMark> glances = new ConditionalWeakTable<MaskedPlayerEnemy, GlanceMark>();
 
         private sealed class GaitMark
         {
             public int Gait = -1;
+        }
+
+        private sealed class GlanceMark
+        {
+            public bool Shortened;
         }
 
         internal static void Install(Harmony harmony)
@@ -29,10 +36,12 @@ namespace CEGACompany
             MethodInfo hands = AccessTools.Method(typeof(MaskedPlayerEnemy), "SetHandsOutServerRpc");
             runningField = AccessTools.Field(typeof(MaskedPlayerEnemy), "running");
             crouchingField = AccessTools.Field(typeof(MaskedPlayerEnemy), "crouching");
+            stareField = AccessTools.Field(typeof(MaskedPlayerEnemy), "stopAndStareTimer");
             if (update == null || late == null) throw new MissingMethodException("MaskedPlayerEnemy movement methods were not found.");
-            if (runningField == null || crouchingField == null) throw new MissingFieldException("MaskedPlayerEnemy gait fields were not found.");
+            if (runningField == null || crouchingField == null || stareField == null) throw new MissingFieldException("MaskedPlayerEnemy gait fields were not found.");
             if (hands == null || hands.GetParameters().Length != 1 || hands.GetParameters()[0].ParameterType != typeof(bool))
                 throw new MissingMethodException("MaskedPlayerEnemy.SetHandsOutServerRpc(bool) was not found.");
+            harmony.Patch(update, postfix: new HarmonyMethod(typeof(PlayerMotionPatch), "Glance"));
             harmony.Patch(update, postfix: new HarmonyMethod(typeof(PlayerMotionPatch), "MatchPlayer"));
             harmony.Patch(late, postfix: new HarmonyMethod(typeof(PlayerMotionPatch), "FaceTravel"));
             harmony.Patch(hands, prefix: new HarmonyMethod(typeof(PlayerMotionPatch), "KeepHandsDown"));
@@ -69,6 +78,22 @@ namespace CEGACompany
             }
             bool running = (bool)runningField.GetValue(enemy);
             gaits.GetValue(enemy, delegate(MaskedPlayerEnemy key) { return new GaitMark(); }).Gait = PlayerMotion.Gait(agent.speed, crouched, running);
+        }
+
+        [HarmonyPriority(Priority.First)]
+        private static void Glance(MaskedPlayerEnemy __instance)
+        {
+            if (__instance == null || __instance.isEnemyDead || __instance.inSpecialAnimation) return;
+            float timer = (float)stareField.GetValue(__instance);
+            GlanceMark mark = glances.GetValue(__instance, delegate(MaskedPlayerEnemy key) { return new GlanceMark(); });
+            if (timer <= 0f)
+            {
+                mark.Shortened = false;
+                return;
+            }
+            if (mark.Shortened || !PlayerMotion.FreshStare(timer)) return;
+            stareField.SetValue(__instance, PlayerMotion.GlanceSeconds);
+            mark.Shortened = true;
         }
 
         [HarmonyPriority(Priority.Last)]
