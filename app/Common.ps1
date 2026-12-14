@@ -2,7 +2,7 @@
     $Root=Get-CegaPayloadRoot $Root
     $info = Get-Content -LiteralPath (Join-Path $Root 'version.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($info.product -ne 'Cega Company' -or $info.schemaVersion -ne 1 -or $info.version -notmatch '^\d+\.\d{2,}(\.\d+)?$') { throw 'Invalid Cega Company version.json.' }
-    if ($info.repository -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' -or $info.assetName -notin @('CegaCompany.zip','CegaCompany-Lite.zip')) { throw 'Invalid GitHub release configuration.' }
+    if ($info.repository -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' -or $info.assetName -ne 'CegaCompany.zip') { throw 'Invalid GitHub release configuration.' }
     return $info
 }
 

@@ -30,7 +30,7 @@
     },
     "TestAccount666-GoodItemScan": {
       "name": "GoodItemScan",
-      "description": "Быстрый скан лута: без задержки добавления, обновление 0.6, удержание кнопки, скорость анимации 1.0 и быстрый счётчик суммы. До 60 меток; кеш компонентов включён, без лишней ежекадровой перезаписи текста меток."
+      "description": "Быстрый скан лута. Пресет: Scan Node Delay = 0, Hold To Scan = true, Use Cache = true, Scan Nodes Hard Limit = 60, Update Scan Node Text = false, Scan Node Update Timer = 0.6, SCRAP Appear Animation Speed = 1.0, SCRAP Disappear Animation Speed = 1.0, Total Add Wait Multiplier = 20. Счётчик общей суммы исключён из автоперевода."
     },
     "EliteMasterEric-Coroner": {
       "name": "Coroner",
@@ -242,7 +242,7 @@
     },
     "DiFFoZ-BepInEx_Faster_Load_AssetBundles_Patcher": {
       "name": "BepInEx Faster Load AssetBundles Patcher",
-      "description": "Preloader-патчер распаковывает AssetBundle в Cache/AssetBundles рядом с игрой и повторно использует их при загрузке. Рабочий кеш создаётся после установки и не входит в Lite ZIP."
+      "description": "Preloader-патчер распаковывает AssetBundle в Cache/AssetBundles рядом с игрой и повторно использует их при загрузке. Рабочий кеш создаётся после установки и не входит в CegaCompany.zip."
     },
     "Scoops-LethalSponge": {
       "name": "LethalSponge",
