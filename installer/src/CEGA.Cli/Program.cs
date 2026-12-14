@@ -4,12 +4,17 @@ using CEGA.Core;
 using Microsoft.Win32;
 
 var json = args.Any(arg => arg == "--json");
+if (!KnownArguments(args))
+{
+    Fail(json, "Команды: info, verify. Ключи: --root, --game, --json.");
+    return 2;
+}
 var rootArg = Option(args, "--root");
 var gameArg = Option(args, "--game");
 var command = args.FirstOrDefault(arg => !arg.StartsWith("--", StringComparison.Ordinal));
 if (command is not ("info" or "verify"))
 {
-    Console.Error.WriteLine("Команды: info, verify. Ключи: --root, --game, --json.");
+    Fail(json, "Команды: info, verify. Ключи: --root, --game, --json.");
     return 2;
 }
 
@@ -31,28 +36,39 @@ try
     {
         gameProblem = error.Message;
     }
-    var release = Integrity.Release(root);
-    var installed = Integrity.Game(game);
+    var release = command == "verify" ? Integrity.Release(root) : new CheckResult { Ok = true, Problems = [] };
+    var installed = command == "verify" ? Integrity.Game(game) : new CheckResult { Ok = true, Problems = [] };
     watch.Stop();
     if (json)
     {
-        Console.WriteLine(JsonSerializer.Serialize(new
-        {
-            installer = "0.1.0",
-            product = catalog.Version,
-            game,
-            installed = Integrity.InstalledVersion(game),
-            packages = catalog.CountLockPackages(),
-            localPlugins = catalog.CountLocalPlugins(),
-            releaseOk = release.Ok,
-            gameOk = installed.Ok,
-            problems = release.Problems.Concat(installed.Problems).ToArray(),
-            elapsedMs = watch.ElapsedMilliseconds
-        }));
+        Console.WriteLine(JsonSerializer.Serialize(command == "info"
+            ? (object)new
+            {
+                installer = "0.2.0",
+                product = catalog.Version,
+                game,
+                installed = Integrity.InstalledVersion(game),
+                packages = catalog.CountLockPackages(),
+                localPlugins = catalog.CountLocalPlugins(),
+                elapsedMs = watch.ElapsedMilliseconds
+            }
+            : new
+            {
+                installer = "0.2.0",
+                product = catalog.Version,
+                game,
+                installed = Integrity.InstalledVersion(game),
+                packages = catalog.CountLockPackages(),
+                localPlugins = catalog.CountLocalPlugins(),
+                releaseOk = release.Ok,
+                gameOk = installed.Ok,
+                problems = release.Problems.Concat(installed.Problems).ToArray(),
+                elapsedMs = watch.ElapsedMilliseconds
+            }));
     }
     else if (command == "info")
     {
-        Console.WriteLine("Установщик C#: 0.1.0");
+        Console.WriteLine("Установщик C#: 0.2.0");
         Console.WriteLine("Cega Company: " + catalog.Version);
         Console.WriteLine("Установленная сборка: " + Integrity.InstalledVersion(game));
         Console.WriteLine(game == null ? "Папка игры: не найдена." : "Папка игры: " + game);
@@ -72,10 +88,28 @@ try
     }
     return command == "info" || (release.Ok && installed.Ok) ? 0 : 1;
 }
-catch (InvalidDataException error)
+catch (Exception error)
 {
-    Console.Error.WriteLine(error.Message);
-    return 2;
+    Fail(json, error.Message);
+    return error is InvalidDataException or InvalidOperationException ? 2 : 3;
+}
+
+static void Fail(bool json, string message)
+{
+    if (json) Console.Error.WriteLine(JsonSerializer.Serialize(new { error = message }));
+    else Console.Error.WriteLine(message);
+}
+
+static bool KnownArguments(string[] values)
+{
+    for (var i = 0; i < values.Length; i++)
+    {
+        if (values[i] is not ("--json" or "--root" or "--game") && values[i].StartsWith("--", StringComparison.Ordinal))
+            return false;
+        if (values[i] is "--root" or "--game" && (i + 1 >= values.Length || values[i + 1].StartsWith("--", StringComparison.Ordinal)))
+            return false;
+    }
+    return true;
 }
 
 static string? Option(string[] values, string name)
@@ -107,5 +141,19 @@ static IEnumerable<string> SteamRoots()
             }
         }
     }
+    try
+    {
+        foreach (var process in Process.GetProcessesByName("steam"))
+        {
+            try
+            {
+                var file = process.MainModule?.FileName;
+                if (!string.IsNullOrEmpty(file)) roots.Add(Path.GetDirectoryName(file)!);
+            }
+            catch (Exception) { }
+        }
+    }
+    catch (Exception) { }
+    roots.AddRange(GameLocator.SteamFolders(DriveInfo.GetDrives().Where(drive => drive.IsReady).Select(drive => drive.RootDirectory.FullName)));
     return roots;
 }

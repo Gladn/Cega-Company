@@ -97,7 +97,7 @@ namespace CEGACompany
             string tail = PeerId != null && PeerId.Length >= 12 ? PeerId.Substring(PeerId.Length - 12) : (PeerId ?? "peer");
             string next = seed == 0 ? "menu-" + tail : "round-" + seed.ToString(CultureInfo.InvariantCulture) + "-" + tail;
             if (next.Length > 80) next = next.Substring(0, 80);
-            SessionId = next;
+            PublishSession(next);
         }
 
         internal void UseSession(string sessionId)
@@ -109,7 +109,21 @@ namespace CEGACompany
                 bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-';
                 if (!ok) return;
             }
+            PublishSession(sessionId);
+        }
+
+        void PublishSession(string sessionId)
+        {
             SessionId = sessionId;
+            try
+            {
+                Directory.CreateDirectory(directory);
+                string path = Path.Combine(directory, "session-id");
+                string current = File.Exists(path) ? File.ReadAllText(path).Trim() : "";
+                if (!string.Equals(current, sessionId, StringComparison.Ordinal))
+                    File.WriteAllText(path, sessionId, new UTF8Encoding(false));
+            }
+            catch (Exception) { }
         }
 
         internal bool AddState(DiagnosticEvent item)
@@ -127,11 +141,6 @@ namespace CEGACompany
         {
             lock (gate)
             {
-                if (pending.Count >= 2000)
-                {
-                    dropped++;
-                    return;
-                }
                 item.Message = DiagnosticsText.Clean(item.Message);
                 item.Source = DiagnosticsText.Clean(item.Source);
                 if (string.IsNullOrEmpty(item.SessionId)) item.SessionId = SessionId;
@@ -173,6 +182,7 @@ namespace CEGACompany
 
         internal string Flush()
         {
+            DiagnosticEvent[] live;
             DiagnosticEvent[] batch;
             int lost;
             lock (gate)
@@ -181,11 +191,15 @@ namespace CEGACompany
                 string session = pending[0].SessionId;
                 int take = 0;
                 for (int i = 0; i < pending.Count && take < 150; i++) if (pending[i].SessionId == session) take++;
+                live = new DiagnosticEvent[take];
                 batch = new DiagnosticEvent[take];
                 int filled = 0;
                 for (int i = 0; i < pending.Count && filled < take; i++)
                 {
-                    if (pending[i].SessionId == session) batch[filled++] = pending[i];
+                    if (pending[i].SessionId != session) continue;
+                    live[filled] = pending[i];
+                    batch[filled] = CopyEvent(pending[i]);
+                    filled++;
                 }
                 lost = dropped;
             }
@@ -201,7 +215,12 @@ namespace CEGACompany
                 File.Move(temporary, path);
                 lock (gate)
                 {
-                    for (int i = 0; i < batch.Length; i++) pending.Remove(batch[i]);
+                    for (int i = 0; i < batch.Length; i++)
+                    {
+                        if (!pending.Contains(live[i])) continue;
+                        if (live[i].Repeats <= batch[i].Repeats) pending.Remove(live[i]);
+                        else live[i].Repeats -= batch[i].Repeats;
+                    }
                     dropped = 0;
                 }
                 Trim();
@@ -281,9 +300,39 @@ namespace CEGACompany
             return json.ToString();
         }
 
+        static DiagnosticEvent CopyEvent(DiagnosticEvent item)
+        {
+            return new DiagnosticEvent
+            {
+                EventId = item.EventId,
+                SessionId = item.SessionId,
+                Sequence = item.Sequence,
+                Repeats = item.Repeats,
+                Level = item.Level,
+                Source = item.Source,
+                Message = item.Message,
+                Utc = item.Utc,
+                Role = item.Role,
+                Phase = item.Phase,
+                Moon = item.Moon,
+                Seed = item.Seed
+            };
+        }
+
         void Trim()
         {
-            FileInfo[] files = new DirectoryInfo(directory).GetFiles("batch-*.json");
+            if (!Directory.Exists(directory)) return;
+            FileInfo[] all = new DirectoryInfo(directory).GetFiles();
+            var kept = new List<FileInfo>();
+            for (int i = 0; i < all.Length; i++)
+            {
+                string name = all[i].Name;
+                if (name.StartsWith("batch-", StringComparison.OrdinalIgnoreCase)
+                    || name.StartsWith("report-", StringComparison.OrdinalIgnoreCase)
+                    || name.EndsWith(".rejected", StringComparison.OrdinalIgnoreCase))
+                    kept.Add(all[i]);
+            }
+            FileInfo[] files = kept.ToArray();
             long total = 0;
             Array.Sort(files, delegate(FileInfo left, FileInfo right) { return right.LastWriteTimeUtc.CompareTo(left.LastWriteTimeUtc); });
             DateTime cutoff = DateTime.UtcNow.AddDays(-3);

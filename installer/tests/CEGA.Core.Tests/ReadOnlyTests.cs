@@ -76,6 +76,40 @@ public class ReadOnlyTests
         Assert.True(Integrity.Release(pack).Ok);
         File.WriteAllText(payload, "changed");
         Assert.Contains("Изменён файл: README.md", Integrity.Release(pack).Problems);
+
+        File.WriteAllText(Path.Combine(pack, "release-manifest.json"), JsonSerializer.Serialize(new
+        {
+            product = "Cega Company",
+            schemaVersion = 1,
+            version = "1.41",
+            files = Array.Empty<object>()
+        }));
+        Assert.Contains("Манифест не содержит файлов.", Integrity.Release(pack).Problems);
+        File.WriteAllText(Path.Combine(pack, "release-manifest.json"), JsonSerializer.Serialize(new
+        {
+            product = "Cega Company",
+            schemaVersion = 1,
+            version = "1.41",
+            files = new[]
+            {
+                new { path = "README.md", sha256 = digest },
+                new { path = "readme.md", sha256 = digest }
+            }
+        }));
+        Assert.Contains("Повтор пути: readme.md", Integrity.Release(pack).Problems);
+    }
+
+    [Fact]
+    public void FindsASteamFolderOnADriveAndRejectsAnEmptyManifestRoot()
+    {
+        var drive = Temp();
+        var steam = Path.Combine(drive, "Steam");
+        Directory.CreateDirectory(steam);
+        Assert.Contains(steam, GameLocator.SteamFolders([drive]));
+        var pack = Temp();
+        File.WriteAllText(Path.Combine(pack, "version.json"), Version("1.41"));
+        File.WriteAllText(Path.Combine(pack, "release-manifest.json"), "{\"product\":\"Cega Company\",\"schemaVersion\":1,\"version\":\"1.41\"}");
+        Assert.Contains("Манифест не содержит файлов.", Integrity.Release(pack).Problems);
     }
 
     [Fact]
