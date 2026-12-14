@@ -12,7 +12,9 @@ $OutputDirectory=[IO.Path]::GetFullPath($OutputDirectory)
 New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
 & (Join-Path $payload 'source/Build-Translations.ps1') -ReleaseRoot $payload
 & (Join-Path $payload 'source/Update-ModList.ps1') -ReleaseRoot $payload -UpdatedDate $UpdatedDate
-$runtime=@('CegaCompany.ps1','version.json','Common.ps1','Update.ps1','Remove.ps1','AutoInstall.ps1','Build.ps1','Validation.ps1','Presets.ps1','Compatibility.ps1','MODS.md','CHANGELOG.md','CONFIGURATION.md','COMPATIBILITY.md','KNOWN-ISSUES.md','TESTING.md','LOCALIZATION.md','mods.txt','MODS-LOCK.txt','extras','source')
+$runtime=@('CegaCompany.ps1','version.json','Common.ps1','Update.ps1','Remove.ps1','AutoInstall.ps1','Build.ps1','Validation.ps1','Presets.ps1','Compatibility.ps1','MODS.md','CHANGELOG.md','CONFIGURATION.md','COMPATIBILITY.md','KNOWN-ISSUES.md','TESTING.md','LOCALIZATION.md','THIRD_PARTY_NOTICES.md','mods.txt','MODS-LOCK.txt','extras','source')
+$license=Join-Path $documents 'LICENSE'
+if (!(Test-Path -LiteralPath $license -PathType Leaf)) { $license=Join-Path $payload 'LICENSE' }
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $stage=Get-CegaChildPath $OutputDirectory ('stage-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $stage | Out-Null
@@ -20,6 +22,7 @@ try {
     $target=Join-Path $stage 'app'
     New-Item -ItemType Directory -Path $target | Out-Null
     foreach ($name in $runtime) { Copy-Item -LiteralPath (Join-Path $payload $name) -Destination (Join-Path $target $name) -Recurse -Force -ErrorAction Stop }
+    Copy-Item -LiteralPath $license -Destination (Join-Path $target 'LICENSE') -ErrorAction Stop
     foreach ($name in @('START.cmd','README.md','Lethal_Company_Mods.md')) { Copy-Item -LiteralPath (Join-Path $documents $name) -Destination (Join-Path $stage $name) -Force -ErrorAction Stop }
     $config=Get-CegaVersion $target
     $asset='CegaCompany.zip'

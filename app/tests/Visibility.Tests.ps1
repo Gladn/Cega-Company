@@ -14,7 +14,7 @@ Assert-True (($names -join '|') -eq 'app|Lethal_Company_Mods.md|README.md|START.
 foreach($name in @('Common.ps1','CegaCompany.ps1','version.json','release-manifest.json','Build.ps1')) {
     Assert-True (Test-Path -LiteralPath (Join-Path $expanded ('app/'+$name))) "Missing app file: $name"
 }
-$guides=@('MODS.md','CHANGELOG.md','CONFIGURATION.md','COMPATIBILITY.md','KNOWN-ISSUES.md','TESTING.md','LOCALIZATION.md')
+$guides=@('MODS.md','CHANGELOG.md','CONFIGURATION.md','COMPATIBILITY.md','KNOWN-ISSUES.md','TESTING.md','LOCALIZATION.md','LICENSE','THIRD_PARTY_NOTICES.md')
 foreach($name in $guides) {
     Assert-True (Test-Path -LiteralPath (Join-Path $expanded ('app/'+$name)) -PathType Leaf) "Missing documentation in the main archive: $name"
 }
