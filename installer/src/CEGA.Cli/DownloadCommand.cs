@@ -44,7 +44,6 @@ static class DownloadCommand
                 foreach (var line in File.ReadAllLines(list))
                     if (!string.IsNullOrWhiteSpace(line)) packages.Add(line.Trim());
             }
-            var started = DateTime.UtcNow;
             var batch = await new PackageDownloader().FetchAsync(new DownloadRequest
             {
                 CacheDirectory = cache,
@@ -52,21 +51,7 @@ static class DownloadCommand
                 Packages = packages,
                 Concurrency = concurrency,
                 ParentHoldsInstallLock = parentLock,
-                Progress = progress =>
-                {
-                    var elapsed = Math.Max(0.001, (DateTime.UtcNow - started).TotalSeconds);
-                    var rate = progress.Bytes / elapsed;
-                    Console.Error.WriteLine(JsonSerializer.Serialize(new
-                    {
-                        @event = "progress",
-                        finished = progress.Finished,
-                        total = progress.Total,
-                        bytes = progress.Bytes,
-                        bytesPerSecond = (long)rate,
-                        id = progress.CurrentId,
-                        phase = progress.Phase
-                    }));
-                }
+                Progress = WriteProgress
             }, null, cancel.Token);
             Write(json, batch);
             return batch.Results.Any(item => item.Status == "failed") ? 1 : 0;
@@ -86,6 +71,20 @@ static class DownloadCommand
             Fail(json, error.Message);
             return 3;
         }
+    }
+
+    static readonly object ProgressGate = new();
+
+    static void WriteProgress(DownloadProgress progress)
+    {
+        var label = progress.Phase == "downloaded" ? "скачан"
+            : progress.Phase == "cached" ? "уже в кеше"
+            : progress.Phase == "reused" ? "из старого кеша"
+            : progress.Phase == "failed" ? "ошибка"
+            : progress.Phase;
+        var line = progress.Finished + "/" + progress.Total + "  " + label + "  " + progress.CurrentId;
+        if (!string.IsNullOrEmpty(progress.Error)) line += ": " + progress.Error;
+        lock (ProgressGate) Console.Error.WriteLine(line);
     }
 
     static void Write(bool json, DownloadBatch batch)

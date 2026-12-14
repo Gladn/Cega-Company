@@ -255,7 +255,18 @@ function Invoke-CegaPackageDownload([string[]]$PackageIds) {
         $arguments = @('download', '--cache', $cache, '--list', $list, '--json', '--parent-lock')
         foreach ($readCache in $readCaches) { $arguments += @('--read-cache', $readCache) }
         $output = & $cli @arguments
-        if ($LASTEXITCODE -ne 0) { throw "C# download failed with exit $LASTEXITCODE. A second downloader will not continue." }
+        if ($LASTEXITCODE -ne 0) {
+            $reasons = @()
+            try {
+                $text = if ($output -is [array]) { $output -join "`n" } else { [string]$output }
+                $parsed = $text | ConvertFrom-Json
+                foreach ($item in @($parsed.results)) {
+                    if ($item.status -eq 'failed') { $reasons += ([string]$item.id + ': ' + [string]$item.error) }
+                }
+            } catch {}
+            if ($reasons.Count) { throw ("Не скачались пакеты:`n" + ($reasons -join "`n")) }
+            throw "C# download failed with exit $LASTEXITCODE. A second downloader will not continue."
+        }
         $batch = $output | ConvertFrom-Json
         if ($batch.engine -ne 'C#') { throw 'C# download returned an unexpected response.' }
         foreach ($item in @($batch.results)) {
