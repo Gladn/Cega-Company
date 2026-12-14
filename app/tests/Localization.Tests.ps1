@@ -57,6 +57,10 @@ foreach($sample in @(@('Grab : [E]','Взять : [E]'),@('3 days left','Дне�
     @('-$20 CREDITS','-20 кр.'), @('$127 scrap delivered','Сдано лома: 127'),
     @('> $206 scrap delivered.','Сдано лома: 206'), @('Passed GO and collected $200.','Оценка GO, собрано 200 кр.'),
     @('Notes: $127 scrap delivered Passed GO and collected $200.','Сдано лома: 127. Оценка GO, собрано 200 кр.'),
+    @('GRADE: F','ОЦЕНКА: F'),
+    @('Show Poltergeist Controls; [H]','Управление полтергейстом: [H]'),
+    @('Hide Poltergeist Controls: [H]','Скрыть управление: [H]'),
+    @('Manifest; [J] (Cost: 10)','Проявиться: [J] (Цена: 10)'),
     @('Celestial body: 41 Experimentation','Луна: 41 Experimentation'),
     @("PROFIT`nQUOTA:`n10 /`nQUOTA: 30","КВОТА:`n10 /`n30"),
     @('<color=#ffff00>226 EXP</color>','<color=#ffff00>226 ОПЫТ</color>'), @('+160 CREDITS','+160 кр.'))) {
@@ -78,6 +82,9 @@ $phraseLookup = [Func[string,string]] {
     if ($phrase -ceq 'Shovel') { return 'Лопата' }
     if ($phrase -ceq 'Swing') { return 'Взмах' }
     if ($phrase -ceq 'Price: $35') { return 'Цена: $35' }
+    if ($phrase -ceq '#1 Scavenger') { return 'Лучший сборщик' }
+    if ($phrase -ceq 'Got caught using a mechanical keyboard.') { return 'Попался на механической клавиатуре.' }
+    if ($phrase -ceq 'Cause of Death:') { return 'Причина смерти:' }
     return $phrase
 }
 $colored = [string]$translateBlock.Invoke($null, @('<color=#7069ff>Glad joined the ship.</color>', $phraseLookup))
@@ -88,6 +95,11 @@ $swingLine = [string]$translateBlock.Invoke($null, @('Swing shovel : [LMB]', $ph
 Assert-True ($swingLine -ceq 'Взмах Лопата : [LMB]') "Held item prompt was not translated: $swingLine"
 $typed = [string]$translateBlock.Invoke($null, @('buy shovel', $phraseLookup))
 Assert-True ($typed -ceq 'buy shovel') 'A typed terminal command was translated.'
+$deathNote = [string]$translateBlock.Invoke($null, @("Cause of Death:`n* Got caught using a mechanical keyboard.`n<color=#36ff36><size=85%>* #1 Scavenger</size></color>", $phraseLookup))
+Assert-True ($deathNote -ceq "Причина смерти:`n* Попался на механической клавиатуре.`n<color=#36ff36><size=85%>* Лучший сборщик</size></color>") "Expedition notes were not translated: $deathNote"
+foreach ($stamp in @('ALL SCRAP LOST','NO SURVIVORS','CAUSE OF DEATH:','#1 Scavenger','GRADE:')) {
+    Assert-True ($keys.Contains($stamp)) "Missing expedition label: $stamp"
+}
 $iniAssembly=Get-ChildItem (Join-Path $bep 'plugins/RTLC-XUnity_AutoTranslator') -Recurse -Filter ExIni.dll | Select-Object -First 1
 [Reflection.Assembly]::LoadFile($iniAssembly.FullName)|Out-Null
 $ini=[ExIni.IniFile]::FromFile((Join-Path $bep 'config/AutoTranslatorConfig.ini'))
