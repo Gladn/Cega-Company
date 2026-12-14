@@ -201,11 +201,11 @@ function Initialize-CegaRuntime {
     $specPath = Join-Path $base 'source\runtime.json'
     if (!(Test-Path -LiteralPath $specPath -PathType Leaf)) { return $false }
     $spec = Get-Content -LiteralPath $specPath -Raw -Encoding UTF8 | ConvertFrom-Json
-    $home = Join-Path $env:LOCALAPPDATA ("CEGA Company\Runtime\" + $spec.version)
-    $marker = Join-Path $home '.cega-runtime-ok'
-    $dotnet = Join-Path $home 'dotnet.exe'
+    $runtimeDirectory = Join-Path $env:LOCALAPPDATA ("CEGA Company\Runtime\" + $spec.version)
+    $marker = Join-Path $runtimeDirectory '.cega-runtime-ok'
+    $dotnet = Join-Path $runtimeDirectory 'dotnet.exe'
     if ((Test-Path -LiteralPath $dotnet -PathType Leaf) -and (Test-Path -LiteralPath $marker -PathType Leaf) -and ((Get-Content -LiteralPath $marker -Raw).Trim() -eq $spec.sha512)) {
-        $env:DOTNET_ROOT = $home
+        $env:DOTNET_ROOT = $runtimeDirectory
         return $true
     }
     $temp = Join-Path ([IO.Path]::GetTempPath()) ("cega-runtime-" + [guid]::NewGuid().ToString('N') + '.zip')
@@ -226,11 +226,11 @@ function Initialize-CegaRuntime {
         }
         New-Item -ItemType Directory -Force -Path $stage | Out-Null
         [IO.Compression.ZipFile]::ExtractToDirectory($temp, $stage)
-        if (Test-Path -LiteralPath $home) { Remove-Item -LiteralPath $home -Recurse -Force }
-        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $home) | Out-Null
-        Move-Item -LiteralPath $stage -Destination $home
+        if (Test-Path -LiteralPath $runtimeDirectory) { Remove-Item -LiteralPath $runtimeDirectory -Recurse -Force }
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $runtimeDirectory) | Out-Null
+        Move-Item -LiteralPath $stage -Destination $runtimeDirectory
         Set-Content -LiteralPath $marker -Value $spec.sha512 -Encoding ASCII
-        $env:DOTNET_ROOT = $home
+        $env:DOTNET_ROOT = $runtimeDirectory
         return $true
     } catch {
         Write-Host ("Runtime не получен: " + $_.Exception.Message)
