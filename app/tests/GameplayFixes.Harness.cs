@@ -38,7 +38,7 @@ namespace Unity.Netcode {
 }
 namespace GameNetcodeStuff {
  public class PlayerControllerB:NetworkBehaviour {
-  public bool isPlayerDead,isPlayerControlled=true;
+  public bool isPlayerDead,isPlayerControlled=true,isInsideFactory,isInHangarShipRoom;
   public Component deadBody;
   public AudioSource currentVoiceChatAudioSource;
   public Renderer thisPlayerModel,thisPlayerModelLOD1,thisPlayerModelLOD2,thisPlayerModelArms;
@@ -59,7 +59,7 @@ public class EnemyType:Object {public string enemyName;public int MaxCount;}
 public class SpawnableEnemyWithRarity {public EnemyType enemyType;public int rarity;public SpawnableEnemyWithRarity(){}public SpawnableEnemyWithRarity(EnemyType e,int r){enemyType=e;rarity=r;} }
 public class SelectableLevel:Object {public bool spawnEnemiesAndScrap=true;public List<SpawnableEnemyWithRarity> Enemies=new List<SpawnableEnemyWithRarity>();}
 public class RoundManager:NetworkBehaviour {public static RoundManager Instance;public SelectableLevel currentLevel;public GameObject mapPropsContainer;public GameObject[] insideAINodes;public void GenerateNewFloor(){} }
-public class StartOfRound:NetworkBehaviour {public static StartOfRound Instance;public bool inShipPhase,shipHasLanded;public int collidersRoomMaskDefaultAndPlayers;public PlayerControllerB[] allPlayerScripts;public PlayerControllerB localPlayerController;public Camera spectateCamera;public UnlockableList unlockablesList;public GameObject audioListener;}
+public class StartOfRound:NetworkBehaviour {public static StartOfRound Instance;public bool inShipPhase,shipHasLanded;public int collidersRoomMaskDefaultAndPlayers;public PlayerControllerB[] allPlayerScripts;public PlayerControllerB localPlayerController;public Camera spectateCamera;public UnlockableList unlockablesList;public GameObject audioListener;public Dissonance.DissonanceComms voiceChatModule;}
 public class UnlockableList {public List<object> unlockables=new List<object>();}
 public class GameNetworkManager:Object {public static GameNetworkManager Instance;public PlayerControllerB localPlayerController;}
 public class TimeOfDay:Object {public static TimeOfDay Instance;}

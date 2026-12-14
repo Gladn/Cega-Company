@@ -13,6 +13,17 @@ using Unity.Netcode;
 using LethalLevelLoader;
 
 namespace BepInEx.Logging { public class ManualLogSource { public List<string> Warnings=new List<string>();public void LogInfo(object x){} public void LogDebug(object x){} public void LogWarning(object x){Warnings.Add(x.ToString());} public void LogError(object x){} } }
+namespace Dissonance {
+ public class VoicePlayerState {
+  public bool IsSpeaking, IsLocalPlayer, IsLocallyMuted;
+  public float Volume = 1f;
+ }
+ public class DissonanceComms : UnityEngine.Component {
+  public bool IsNetworkInitialized = true, IsMuted, IsDeafened;
+  public float RemoteVoiceVolume = 1f;
+  public readonly List<VoicePlayerState> Players = new List<VoicePlayerState>();
+ }
+}
 namespace BepInEx.Configuration {
  public class ConfigEntry<T> { public T Value; public ConfigEntry(T x){Value=x;} }
  public class ConfigDescription { public ConfigDescription(string x, object y){} }
@@ -82,15 +93,29 @@ namespace UnityEngine {
   public static Vector3 operator -(Vector3 a,Vector3 b){return new Vector3{x=a.x-b.x,y=a.y-b.y,z=a.z-b.z};}
   public static Vector3 operator *(Vector3 a,float b){return new Vector3{x=a.x*b,y=a.y*b,z=a.z*b};}
  }
- public class AudioClip:Object {}
+ public enum AudioClipLoadType { DecompressOnLoad, CompressedInMemory, Streaming }
+ public enum AudioDataLoadState { Loaded, Unloaded }
+ public class AudioClip:Object {
+  public float[] pcm = new float[0];
+  public int channels = 1, frequency = 48000;
+  public int samples { get { return pcm.Length / channels; } }
+  public AudioClipLoadType loadType;
+  public AudioDataLoadState loadState;
+  public bool GetData(float[] buffer, int offset) {
+   for (int i = 0; i < buffer.Length; i++) buffer[i] = pcm[(offset * channels + i) % pcm.Length];
+   return true;
+  }
+ }
  public class AudioSource:Behaviour {
-  public bool playOnAwake,loop,ignoreListenerPause; public float spatialBlend,volume,pitch,minDistance,maxDistance; public AudioRolloffMode rolloffMode;public object outputAudioMixerGroup;public AudioClip clip; bool playing;
+  public bool playOnAwake,loop,ignoreListenerPause; public float spatialBlend,volume,pitch,minDistance,maxDistance,dopplerLevel,lastOneShotScale; public AudioRolloffMode rolloffMode;public object outputAudioMixerGroup;public AudioClip clip; bool playing;
   public bool isPlaying {get{if(destroyed)throw new NullReferenceException("Destroyed AudioSource");return playing;}}
   public void Play(){playing=true;} public void Stop(){playing=false;} public void Pause(){playing=false;} public void UnPause(){playing=true;}
+  public void PlayOneShot(AudioClip sample){PlayOneShot(sample,1f);}
+  public void PlayOneShot(AudioClip sample,float scale){lastOneShotScale=scale;}
  }
  public class AudioListener:Component {public static bool pause;public bool isActiveAndEnabled=true;}
  public static class Time {public static float unscaledTime,unscaledDeltaTime,time,realtimeSinceStartup;}
- public static class Mathf {public static float MoveTowards(float a,float b,float c){return b;}public static float Lerp(float a,float b,float t){return a+(b-a)*Math.Max(0,Math.Min(1,t));}}
+ public static class Mathf {public static float MoveTowards(float a,float b,float c){return Math.Abs(b-a)<=c ? b : a+Math.Sign(b-a)*c;}public static float Lerp(float a,float b,float t){return a+(b-a)*Math.Max(0,Math.Min(1,t));}}
  public class WaitForSecondsRealtime {public WaitForSecondsRealtime(float x){} }
  public enum AudioType {MPEG}
  public static class Resources {public static List<MenuManager> menus=new List<MenuManager>();public static List<EnemyType> enemies=new List<EnemyType>();public static T[] FindObjectsOfTypeAll<T>(){return typeof(T)==typeof(EnemyType)?(T[])(object)enemies.ToArray():(T[])(object)menus.ToArray();}}
@@ -117,6 +142,40 @@ class Harness {
  static MethodInfo Method(Type t,string n){return t.GetMethod(n,BindingFlags.Instance|BindingFlags.Static|BindingFlags.Public|BindingFlags.NonPublic);}
  static void Assert(bool ok,string why){if(!ok)throw new Exception(why);}
  static AudioSource Source(BackgroundMusic p){return (AudioSource)typeof(BackgroundMusic).GetField("source",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(p);}
+ static void CheckBackgroundMix(BackgroundMusic plugin) {
+  var player = new GameNetcodeStuff.PlayerControllerB();
+  var comms = new Dissonance.DissonanceComms();
+  var speaker = new Dissonance.VoicePlayerState { IsSpeaking = true };
+  comms.Players.Add(speaker);
+  var round = new StartOfRound { localPlayerController = player, voiceChatModule = comms };
+  var target = Method(typeof(BackgroundMusic), "TargetVolume");
+  var update = Method(typeof(BackgroundMusic), "UpdateVoiceGain");
+  var args = new object[] { round };
+  Func<float> level = () => (float)target.Invoke(plugin, args);
+  Assert(Math.Abs(level() - 0.12f) < 0.001f, "Ship/background reference volume changed");
+  player.isInsideFactory = true;
+  Assert(Math.Abs(level() - 0.06f) < 0.001f, "Facility background was not reduced");
+  player.isInHangarShipRoom = true;
+  Assert(Math.Abs(level() - 0.12f) < 0.001f, "Facility volume leaked onto ship");
+  player.isInHangarShipRoom = false;
+  Time.unscaledDeltaTime = 0.05f;
+  Time.unscaledTime = 5f; update.Invoke(plugin,args);
+  float talking = level();
+  Assert(talking < 0.06f && talking > 0.018f, "Voice duck attack jumped or did not start");
+  speaker.IsSpeaking = false;
+  Time.unscaledTime = 5.12f; update.Invoke(plugin,args);
+  Assert(level() < talking, "Short pause cut the voice hold");
+  Time.unscaledTime = 5.5f; update.Invoke(plugin,args);
+  Assert(level() > 0.03f && level() < talking, "Voice release was not slower than attack");
+  var speaking = Method(typeof(BackgroundMusic), "HasVoiceChatActivity");
+  speaker.IsSpeaking = true; speaker.IsLocallyMuted = true;
+  Assert(!(bool)speaking.Invoke(null,new object[]{comms}), "Muted remote speaker triggered ducking");
+  speaker.IsLocalPlayer = true; comms.IsMuted = false;
+  Assert((bool)speaking.Invoke(null,new object[]{comms}), "Local voice transmission did not trigger ducking");
+  comms.IsMuted = true;
+  Assert(!(bool)speaking.Invoke(null,new object[]{comms}), "Muted local mic triggered ducking");
+  Console.WriteLine("PASS: location mix, voice attack/hold/release and muted speakers.");
+ }
  static void CheckPatchIsolation() {
   var config = new BepInEx.Configuration.ConfigFile();
   var log = new BepInEx.Logging.ManualLogSource();
@@ -152,6 +211,7 @@ class Harness {
   Assert(playlist.MoveNext()&&Source(plugin).isPlaying,"Destroyed source during load was not recovered");
   var old=Source(plugin);Object.Destroy(old);Assert(playlist.MoveNext()&&Source(plugin)!=old&&Source(plugin).isPlaying,"Destroyed playing source was not recovered");
   Object.Destroy(Source(plugin));Method(typeof(BackgroundMusic),"Update").Invoke(plugin,null);Assert(playlist.MoveNext()&&Source(plugin).isPlaying,"Update recovery failed to restore current clip");
+  CheckBackgroundMix(plugin);
   foreach (Type feature in new[] { typeof(SaveMenuFix), typeof(ItemMatchingFix), typeof(PrefabRegistrationFix) }) feature.GetField("log",BindingFlags.Static|BindingFlags.NonPublic).SetValue(null,new BepInEx.Logging.ManualLogSource());
   var canvas=new GameObject("Canvas");var hidden=new GameObject("hidden"){active=false};canvas.transform.children["MenuContainer/LobbyHostSettings/FilesPanel/File1"]=hidden.transform;
   var menu=new MenuManager {gameObject=canvas};canvas.scene=new UnityEngine.SceneManagement.Scene {roots=new[]{canvas}};Resources.menus.Add(menu);

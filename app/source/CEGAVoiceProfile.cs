@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using BepInEx.Configuration;
 using BepInEx.Logging;
@@ -12,11 +13,16 @@ namespace CEGACompany
     internal static class VoiceProfile
     {
         private static ConfigEntry<float> maskedMin, maskedMax, otherMin, otherMax, sharedGap;
-        private static ConfigEntry<bool> hideMasks;
+        private static ConfigEntry<bool> hideMasks, normalizeRecordings;
         private static FieldInfo voiceField, enemyField;
         private static ManualLogSource log;
         private static float nextVoice;
         private static EnemyAI attempting;
+        private static bool normalizeSample;
+        private const float VoiceRange = 30f;
+        private const float ReferenceVolume = 0.8f;
+        private const float TargetRms = 0.11f;
+        private const float PeakLimit = 0.85f;
         private static readonly HashSet<string> reported = new HashSet<string>();
         private sealed class Emitter { public AudioSource Source; }
         private sealed class MaskVisuals { public readonly List<Renderer> Renderers = new List<Renderer>(); }
@@ -31,6 +37,7 @@ namespace CEGACompany
             otherMin = config.Bind("Voices", "OtherMinimumSeconds", 30f, "Minimum interval for other enabled creatures.");
             otherMax = config.Bind("Voices", "OtherMaximumSeconds", 70f, "Maximum interval for other enabled creatures.");
             sharedGap = config.Bind("Voices", "SharedMinimumGapSeconds", 10f, "Minimum gap between successful voice samples on this client.");
+            normalizeRecordings = config.Bind("Voices", "NormalizeRecordings", true, "Match the level of recorded player voices during creature playback.");
             hideMasks = config.Bind("Appearance", "HideMaskedMasks", true, "Hide only Masked mask renderers and glowing eyes, keeping the body and AI.");
         }
 
@@ -43,7 +50,10 @@ namespace CEGACompany
                 if (m.Name == "TryGetSample" && m.GetParameters().Length == 2) sample = m;
             if (voiceField == null || enemyField == null || sample == null) throw new MissingMethodException("Skinwalkers voice profile targets changed.");
             harmony.Patch(AccessTools.Method(behaviour, "Initialize"), postfix: new HarmonyMethod(typeof(VoiceProfile), "AttachVoice"));
-            harmony.Patch(AccessTools.Method(behaviour, "AttemptPlaySound"), prefix: new HarmonyMethod(typeof(VoiceProfile), "BeforeAttempt"), postfix: new HarmonyMethod(typeof(VoiceProfile), "AfterAttempt"));
+            harmony.Patch(AccessTools.Method(behaviour, "AttemptPlaySound"),
+                prefix: new HarmonyMethod(typeof(VoiceProfile), "BeforeAttempt"),
+                postfix: new HarmonyMethod(typeof(VoiceProfile), "AfterAttempt"),
+                transpiler: new HarmonyMethod(typeof(VoiceProfile), "MatchPlaybackLevel"));
             harmony.Patch(sample, postfix: new HarmonyMethod(typeof(VoiceProfile), "SampleTaken"));
             foreach (string method in new string[] { "Update", "SetMaskType", "SetMaskGlow", "SetVisibilityOfMaskedEnemy" })
                 harmony.Patch(AccessTools.Method(typeof(MaskedPlayerEnemy), method), postfix: new HarmonyMethod(typeof(VoiceProfile), "HideMaskVisuals"));
@@ -69,15 +79,19 @@ namespace CEGACompany
                 GameObject child = new GameObject("CEGA Creature Voice"); child.transform.SetParent(enemy.transform, false);
                 AudioSource source = child.AddComponent<AudioSource>();
                 source.playOnAwake = false; source.loop = false; source.spatialBlend = 1f;
-                source.rolloffMode = AudioRolloffMode.Linear; source.minDistance = 2f; source.maxDistance = 30f; source.volume = 0.8f;
-                if (enemy.creatureVoice != null) source.outputAudioMixerGroup = enemy.creatureVoice.outputAudioMixerGroup;
+                source.rolloffMode = AudioRolloffMode.Linear;
+                source.minDistance = 2f; source.maxDistance = VoiceRange;
+                source.dopplerLevel = 0f;
+                source.volume = ReferenceVolume;
                 emitter.Source = source;
             }
+            if (enemy.creatureVoice != null)
+                emitter.Source.outputAudioMixerGroup = enemy.creatureVoice.outputAudioMixerGroup;
             voiceField.SetValue(behaviour, emitter.Source);
         }
         private static bool BeforeAttempt(object __instance)
         {
-            attempting = null;
+            AfterAttempt();
             if (Time.time < nextVoice) return false;
             EnemyAI enemy = enemyField.GetValue(__instance) as EnemyAI;
             if (enemy == null) return false;
@@ -88,18 +102,77 @@ namespace CEGACompany
                 : round.localPlayerController.transform;
             // Do not consume the shared recording pool/cooldown for a creature
             // outside this emitter's audible range (upstream allows 100 metres).
-            if (listener == null || (enemy.transform.position - listener.position).sqrMagnitude > 900f) return false;
+            if (listener == null || (enemy.transform.position - listener.position).sqrMagnitude >= VoiceRange * VoiceRange) return false;
             EnsureVoice(__instance, enemy); attempting = enemy; return true;
         }
-        private static void AfterAttempt() { attempting = null; }
-        private static void SampleTaken(bool __result)
+        private static void AfterAttempt() { attempting = null; normalizeSample = false; }
+        private static void SampleTaken(bool __result, ref bool shouldDestroyAfterPlay)
         {
             if (!__result || attempting == null) return;
+            // Skinwalkers consumes recorded samples; custom sounds stay in its cache.
+            normalizeSample = normalizeRecordings.Value && shouldDestroyAfterPlay;
             float gap = sharedGap.Value;
             if (float.IsNaN(gap) || float.IsInfinity(gap)) gap = 10f;
             nextVoice = Time.time + Math.Max(0f, Math.Min(60f, gap));
             string name = attempting.GetType().FullName;
             if (reported.Add(name)) log.LogInfo("Player voice sample used by creature: " + name);
+        }
+
+        private static IEnumerable<CodeInstruction> MatchPlaybackLevel(IEnumerable<CodeInstruction> instructions)
+        {
+            MethodInfo original = AccessTools.Method(typeof(AudioSource), "PlayOneShot", new[] { typeof(AudioClip) });
+            MethodInfo replacement = AccessTools.Method(typeof(VoiceProfile), "PlayCreatureSample");
+            int calls = 0;
+            foreach (CodeInstruction instruction in instructions)
+            {
+                if (instruction.Calls(original))
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = replacement;
+                    calls++;
+                }
+                yield return instruction;
+            }
+            if (calls != 1) throw new InvalidProgramException("Expected one Skinwalkers voice playback call.");
+        }
+
+        private static void PlayCreatureSample(AudioSource source, AudioClip clip)
+        {
+            source.PlayOneShot(clip, normalizeSample ? RecordingGain(clip) : 1f);
+        }
+
+        private static float RecordingGain(AudioClip clip)
+        {
+            // Scan the recorded PCM once before playback. Do not alter the clip or its lifetime.
+            if (clip == null || clip.loadType != AudioClipLoadType.DecompressOnLoad ||
+                clip.loadState != AudioDataLoadState.Loaded || clip.channels < 1 || clip.channels > 2 ||
+                clip.samples <= 0 || clip.samples > 20L * clip.frequency) return 1f;
+
+            const int blockFrames = 1024;
+            float[] samples = new float[Math.Min(clip.samples, blockFrames) * clip.channels];
+            double speechEnergy = 0;
+            int speechSamples = 0;
+            float peak = 0f;
+            for (int offset = 0; offset < clip.samples; offset += blockFrames)
+            {
+                if (!clip.GetData(samples, offset)) return 1f;
+                int count = Math.Min(blockFrames, clip.samples - offset) * clip.channels;
+                double energy = 0;
+                for (int index = 0; index < count; index++)
+                {
+                    float value = samples[index];
+                    energy += value * value;
+                    peak = Math.Max(peak, Math.Abs(value));
+                }
+                // Ignore blocks quieter than -40 dBFS so pauses don't drive the gain up.
+                if (energy < count * 0.0001) continue;
+                speechEnergy += energy;
+                speechSamples += count;
+            }
+            if (speechSamples == 0 || float.IsNaN(peak)) return 1f;
+            double rms = Math.Sqrt(speechEnergy / speechSamples);
+            double gain = Math.Max(0.2, Math.Min(2.0, TargetRms / (ReferenceVolume * rms)));
+            return (float)Math.Min(gain, PeakLimit / (ReferenceVolume * peak));
         }
 
         private static void HideMaskVisuals(MaskedPlayerEnemy __instance)

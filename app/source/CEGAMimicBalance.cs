@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.mimicbalance", "CEGA Mimic Balance", "1.0.2")]
+    [BepInPlugin("cega.company.mimicbalance", "CEGA Mimic Balance", "1.1.0")]
     [BepInDependency("ALAN_TEAM.SkinwalkersCompat", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("Slayer6409.NightOfTheLivingMimic", BepInDependency.DependencyFlags.HardDependency)]
     public sealed class MimicBalance : BaseUnityPlugin

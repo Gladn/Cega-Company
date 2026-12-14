@@ -5,6 +5,7 @@ using System.IO;
 using System.Reflection;
 using BepInEx;
 using BepInEx.Configuration;
+using Dissonance;
 using HarmonyLib;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -13,12 +14,14 @@ using UnityEngine.SceneManagement;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.backgroundmusic", "CEGA Minecraft Background", "1.0.3")]
+    [BepInPlugin("cega.company.backgroundmusic", "CEGA Minecraft Background", "1.1.0")]
     public sealed class BackgroundMusic : BaseUnityPlugin
     {
         private ConfigEntry<bool> enabledMusic;
         private ConfigEntry<float> volume;
+        private ConfigEntry<float> facilityVolume;
         private ConfigEntry<bool> duckNearBoombox;
+        private ConfigEntry<bool> duckForVoiceChat;
         private ConfigEntry<Key> toggleKey;
         private ConfigEntry<Key> nextKey;
         private AudioSource source;
@@ -32,6 +35,9 @@ namespace CEGACompany
         private int lastTrack = -1;
         private bool skip;
         private bool duck;
+        private float voiceHoldUntil;
+        private float nextVoiceCheck;
+        private float voiceGain = 1f;
         private float nextEnvironmentCheck;
         private Type menuType;
         private FieldInfo menuSourceField;
@@ -48,8 +54,10 @@ namespace CEGACompany
         private void Awake()
         {
             enabledMusic = Config.Bind("Music", "Enabled", true, "Personal Minecraft background music in menus, on the ship and during expeditions.");
-            volume = Config.Bind("Music", "Volume", 0.12f, new ConfigDescription("Background volume (0-1).", new AcceptableValueRange<float>(0f, 1f)));
+            volume = Config.Bind("Music", "Volume", 0.12f, new ConfigDescription("Background volume in the menu, on the ship and outdoors (0-1).", new AcceptableValueRange<float>(0f, 1f)));
+            facilityVolume = Config.Bind("Music", "FacilityVolume", 0.06f, new ConfigDescription("Background volume inside the facility (0-1).", new AcceptableValueRange<float>(0f, 1f)));
             duckNearBoombox = Config.Bind("Music", "DuckNearBoombox", true, "Lower background music near a playing boombox.");
+            duckForVoiceChat = Config.Bind("Music", "DuckForVoiceChat", true, "Fade the background down while players speak in game.");
             toggleKey = Config.Bind("Controls", "ToggleKey", Key.F6, "Turn background music on/off.");
             nextKey = Config.Bind("Controls", "NextTrackKey", Key.F7, "Skip to another background track.");
             string folder = Path.Combine(Path.GetDirectoryName(typeof(BackgroundMusic).Assembly.Location), "Tracks");
@@ -111,8 +119,47 @@ namespace CEGACompany
                 else RestoreMenuLoop();
                 duck = enabledMusic.Value && duckNearBoombox.Value && NearbyBoomboxPlaying();
             }
-            float targetVolume = enabledMusic.Value ? volume.Value * (duck ? 0.1f : 1f) : 0f;
+            UpdateVoiceGain(round);
+            float targetVolume = TargetVolume(round);
             source.volume = Mathf.MoveTowards(source.volume, targetVolume, Time.unscaledDeltaTime * 0.3f);
+        }
+
+        private float TargetVolume(StartOfRound round)
+        {
+            if (!enabledMusic.Value) return 0f;
+            var playerController = round == null ? null : round.localPlayerController;
+            bool inside = round != null && !round.inShipPhase && playerController != null &&
+                !playerController.isPlayerDead && playerController.isInsideFactory && !playerController.isInHangarShipRoom;
+            float locationVolume = inside ? facilityVolume.Value : volume.Value;
+            return locationVolume * Math.Min(duck ? 0.1f : 1f, voiceGain);
+        }
+
+        private void UpdateVoiceGain(StartOfRound round)
+        {
+            float now = Time.unscaledTime;
+            if (!duckForVoiceChat.Value || round == null)
+                voiceHoldUntil = 0f;
+            else if (now >= nextVoiceCheck)
+            {
+                nextVoiceCheck = now + 0.1f;
+                if (HasVoiceChatActivity(round.voiceChatModule)) voiceHoldUntil = now + 0.4f;
+            }
+            bool voiceActive = now < voiceHoldUntil;
+            voiceGain = Mathf.MoveTowards(voiceGain, voiceActive ? 0.3f : 1f,
+                Time.unscaledDeltaTime * (voiceActive ? 5f : 0.9f));
+        }
+
+        private static bool HasVoiceChatActivity(DissonanceComms comms)
+        {
+            if (comms == null || !comms.IsNetworkInitialized) return false;
+            foreach (VoicePlayerState speaker in comms.Players)
+            {
+                if (!speaker.IsSpeaking) continue;
+                if (speaker.IsLocalPlayer ? !comms.IsMuted :
+                    !comms.IsDeafened && comms.RemoteVoiceVolume > 0f &&
+                    !speaker.IsLocallyMuted && speaker.Volume > 0f) return true;
+            }
+            return false;
         }
 
         private IEnumerator Playlist()
@@ -187,7 +234,7 @@ namespace CEGACompany
             source.playOnAwake = false;
             source.loop = false;
             source.spatialBlend = 0f;
-            source.volume = volume.Value;
+            source.volume = TargetVolume(StartOfRound.Instance);
             source.ignoreListenerPause = false;
             return true;
         }
@@ -255,6 +302,10 @@ namespace CEGACompany
             cachedListeners = new AudioListener[0];
             nextDiscovery = 0f;
             nextEnvironmentCheck = 0f;
+            nextVoiceCheck = 0f;
+            voiceHoldUntil = 0f;
+            voiceGain = 1f;
+            duck = false;
             var removed = new List<AudioSource>();
             foreach (var entry in mutedMenu) if (entry.Key == null) removed.Add(entry.Key);
             foreach (var key in removed) mutedMenu.Remove(key);
