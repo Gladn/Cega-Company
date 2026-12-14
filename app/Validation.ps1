@@ -104,6 +104,42 @@ function Assert-CegaBuild([string]$BepRoot, [string[]]$PackageIds) {
     }
     $weather = Get-Content -LiteralPath (Join-Path $BepRoot 'config\mrov.WeatherRegistry.cfg') -Raw
     if (!$weather.Contains('First Day Clear Weather = true') -or !$weather.Contains('[Modded Weather: MajoraMoon]')) { throw 'Weather preset missing.' }
+    if ($weather -notmatch '(?s)\[Modded Weather: Snowfall\].*?Default weight = 12') { throw 'Snowfall must keep its base weight of 12 in the shipped file.' }
+    if ($weather -notmatch '(?s)\[Modded Weather: Blizzard\].*?Default weight = 5') { throw 'Blizzard must keep its base weight of 5 in the shipped file.' }
+    foreach ($id in @('lukecripwalker-SnowDay-0.2.0','rkadery-ChristmasTreeDecor-1.0.1','ButteryStancakes-SnowyHolidayDropship-1.1.4')) {
+        if ($PackageIds -notcontains $id) { throw "Missing Christmas package: $id" }
+        $key = $id.Substring(0,$id.LastIndexOf('-'))
+        $folder = Join-Path (Join-Path $BepRoot 'plugins') $key
+        if (!(Get-ChildItem -LiteralPath $folder -Recurse -File -Filter '*.dll')) { throw "Missing Christmas plugin: $id" }
+    }
+    foreach ($id in $PackageIds) {
+        if ($id -match 'Very_Lethal_Christmas|NewShip') { throw "Christmas package is outside this stage: $id" }
+    }
+    foreach ($relative in @(
+        'plugins\CEGAChristmas\CEGAChristmas.dll',
+        'config\cega.company.christmas.cfg',
+        'config\daniel.lethalcompany.snowday.cfg',
+        'config\butterystancakes.lethalcompany.snowyholidaydropship.cfg',
+        'config\rkadery.ChristmasTreeDecor.cfg'
+    )) {
+        if (!(Test-Path -LiteralPath (Join-Path $BepRoot $relative) -PathType Leaf)) { throw "Cega Christmas file missing: $relative" }
+    }
+    $christmas = Get-Content -LiteralPath (Join-Path $BepRoot 'config\cega.company.christmas.cfg') -Raw
+    foreach ($line in @('Mode = Auto','Decorations = true','DecorativeSnow = true','WeatherBoost = true','HolidayDropship = true','HolidayMonsters = false','HolidaySuits = false')) {
+        if ($christmas -notmatch ('(?m)^'+[regex]::Escape($line)+'\s*$')) { throw "Christmas preset missing: $line" }
+    }
+    $snowDay = Get-Content -LiteralPath (Join-Path $BepRoot 'config\daniel.lethalcompany.snowday.cfg') -Raw
+    foreach ($line in @('Christmas = Off','Amount = Patchy','Suppress flakes in = Snowfall,Blizzard')) {
+        if ($snowDay -notmatch ('(?m)^'+[regex]::Escape($line)+'\s*$')) { throw "Snow Day preset missing: $line" }
+    }
+    $dropship = Get-Content -LiteralPath (Join-Path $BepRoot 'config\butterystancakes.lethalcompany.snowyholidaydropship.cfg') -Raw
+    foreach ($line in @('SnowyChance = 0','NormalChance = 0','LegacyChance = 0')) {
+        if ($dropship -notmatch ('(?m)^'+[regex]::Escape($line)+'\s*$')) { throw "Holiday dropship preset missing: $line" }
+    }
+    $tree = Get-Content -LiteralPath (Join-Path $BepRoot 'config\rkadery.ChristmasTreeDecor.cfg') -Raw
+    foreach ($line in @('Christmas Tree Price = 10','RedPresent Box Price = 10','Blue Present Box Price = 10','Yellow Present Box Price = 10','Tall Red Present Box Price = 10')) {
+        if ($tree -notmatch ('(?m)^'+[regex]::Escape($line)+'\s*$')) { throw "Christmas tree preset missing: $line" }
+    }
     $insanity = Get-Content -LiteralPath (Join-Path $BepRoot 'config\com.insanitymod.lethalcompany.cfg') -Raw
     if ($insanity -notmatch '(?m)^ParanoiaSpawnWeight[ \t]*=[ \t]*5[ \t]*\r?$') { throw 'Paranoia weather weight must be 5.' }
     $inventory = Get-Content -LiteralPath (Join-Path $BepRoot 'config\org.lethalcompanymodding.shipinventoryupdated.cfg') -Raw

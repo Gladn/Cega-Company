@@ -37,3 +37,8 @@ $act=Join-Path $fixture 'PlayerAct.exe'
 if ($LASTEXITCODE -ne 0) { throw 'Player act fixture compilation failed.' }
 & $act
 if ($LASTEXITCODE -ne 0) { throw 'Player act fixture failed.' }
+$christmas=Join-Path $fixture 'Christmas.exe'
+& $compiler /nologo /target:exe ('/out:'+$christmas) (Join-Path $ReleaseRoot 'source/CEGAChristmas.cs') (Join-Path $PSScriptRoot 'Christmas.Harness.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Christmas fixture compilation failed.' }
+& $christmas
+if ($LASTEXITCODE -ne 0) { throw 'Christmas fixture failed.' }

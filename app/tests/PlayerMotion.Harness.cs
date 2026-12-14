@@ -20,6 +20,9 @@ static class PlayerMotionHarness
         Assert(!PlayerMotion.FaceTravel(1f, true), "Kill animation was turned away from the player.");
         Assert(!PlayerMotion.FaceTravel(0.01f, false), "A standing mimic was turned to a stale velocity.");
         Assert(PlayerMotion.FreshStare(2f) && PlayerMotion.FreshStare(5f) && !PlayerMotion.FreshStare(0.75f) && !PlayerMotion.FreshStare(7f), "A fresh stare was confused with a glance or an emote.");
+        Assert(Math.Abs(PlayerMotion.Pace(11.25f, false) - 11.25f) < 0.001f, "A mimic that is still acting sped up.");
+        Assert(Math.Abs(PlayerMotion.Pace(11.25f, true) - (11.25f * 1.15f)) < 0.001f, "An attacking mimic kept the player's speed.");
+        Assert(Math.Abs(PlayerMotion.Pace(0f, true)) < 0.001f, "A stopped mimic was pushed into a charge.");
         Console.WriteLine("PASS: mimic gait matches player walk, crouch and sprint.");
     }
 }

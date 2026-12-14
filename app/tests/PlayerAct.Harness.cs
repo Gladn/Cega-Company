@@ -22,6 +22,10 @@ static class PlayerActHarness
         Assert(PlayerAct.Release(PlayerAct.Kind.Patient, 61f, false, 1.2f), "A minute together did not end on the next look-away.");
         Assert(PlayerAct.Looking(0.6f, 10f, false) && !PlayerAct.Looking(0.2f, 10f, false), "Looking at the mimic was not detected.");
         Assert(!PlayerAct.Looking(0.9f, 10f, true) && !PlayerAct.Looking(0.9f, 20f, false), "A corner or a distant glance still counted as being watched.");
+        Assert(PlayerAct.Charge(PlayerAct.Kind.Impatient, true, true), "An aggressive mimic kept the player's speed after committing.");
+        Assert(!PlayerAct.Charge(PlayerAct.Kind.Impatient, false, true), "An aggressive mimic sped up while still acting.");
+        Assert(!PlayerAct.Charge(PlayerAct.Kind.Patient, true, true) && !PlayerAct.Charge(PlayerAct.Kind.Stealthy, true, true), "A patient mimic charged with the aggressive one.");
+        Assert(!PlayerAct.Charge(PlayerAct.Kind.Impatient, true, false), "A charge continued without a living target.");
         Console.WriteLine("PASS: mimics hold the act while watched and break it by patience.");
     }
 }
