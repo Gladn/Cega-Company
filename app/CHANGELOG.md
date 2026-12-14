@@ -6,6 +6,13 @@
 
 Настройки, совместимость и открытые проблемы — в [CONFIGURATION](CONFIGURATION.md), [COMPATIBILITY](COMPATIBILITY.md) и [KNOWN-ISSUES](KNOWN-ISSUES.md).
 
+## [1.69] — 2026-12-14
+
+### Исправлено
+
+- Обновление снова докачивает пакеты, у которых manifest.json начинается с метки UTF-8. Раньше установка обрывалась на HookGenPatcher, Contracted, Faceless Stalker, Rolling Giant, Christmas Tree Decor, Y4NGZCore и Y4NGZInteractions.
+- Ход скачивания показывается обычными строками: сколько готово, скачан пакет, взят из кеша или в чём ошибка. Сырой JSON больше не засыпает консоль.
+
 ## [1.68] — 2026-12-14
 
 ### Изменено

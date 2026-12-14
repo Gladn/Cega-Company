@@ -109,6 +109,32 @@ public class DownloadTests
     }
 
     [Fact]
+    public async Task AcceptsAManifestWithAByteOrderMark()
+    {
+        var cache = Temp();
+        var batch = await new PackageDownloader().FetchAsync(new DownloadRequest
+        {
+            CacheDirectory = cache,
+            Packages = ["Author-Marked-1.0.0"],
+            Delay = _ => TimeSpan.Zero
+        }, new ScriptHandler(_ =>
+        {
+            var memory = new MemoryStream();
+            using (var zip = new ZipArchive(memory, ZipArchiveMode.Create, true))
+            using (var output = zip.CreateEntry("manifest.json").Open())
+            {
+                output.Write(new byte[] { 0xEF, 0xBB, 0xBF }, 0, 3);
+                var text = "{\"name\":\"Marked\",\"version_number\":\"1.0.0\"}"u8;
+                output.Write(text);
+            }
+            memory.Position = 0;
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(memory) };
+        }), CancellationToken.None);
+        Assert.Equal("downloaded", batch.Results[0].Status);
+        Assert.Null(batch.Results[0].Error);
+    }
+
+    [Fact]
     public async Task DoesNotRetryAMissingPackage()
     {
         var calls = 0;

@@ -8,7 +8,7 @@ namespace CEGA.Core;
 
 public sealed record PackageFetch(string Id, string Path, string Status, string Verification, string? Error, string? Sha256 = null);
 
-public sealed record DownloadProgress(int Finished, int Total, long Bytes, string CurrentId, string Phase);
+public sealed record DownloadProgress(int Finished, int Total, long Bytes, string CurrentId, string Phase, string? Error);
 
 public sealed class DownloadRequest
 {
@@ -126,7 +126,7 @@ public sealed class PackageDownloader
                             results[position] = fetch;
                             var done = Interlocked.Increment(ref finished);
                             if (fetch.Status == "downloaded") Interlocked.Add(ref bytes, new FileInfo(fetch.Path).Length);
-                            request.Progress?.Invoke(new DownloadProgress(done, packages.Count, Interlocked.Read(ref bytes), id, fetch.Status));
+                            request.Progress?.Invoke(new DownloadProgress(done, packages.Count, Interlocked.Read(ref bytes), id, fetch.Status, fetch.Error));
                         }
                         finally
                         {
@@ -281,6 +281,7 @@ public sealed class PackageDownloader
             if (memory != null) manifest = System.Text.Encoding.UTF8.GetString(memory.ToArray());
         }
         if (manifest == null) throw new InvalidDataException("Missing manifest: " + path);
+        if (manifest.Length > 0 && manifest[0] == '\uFEFF') manifest = manifest.Substring(1);
         using var document = JsonDocument.Parse(manifest);
         var root = document.RootElement;
         var packageName = root.TryGetProperty("name", out var nameValue) ? nameValue.GetString() : null;
