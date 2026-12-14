@@ -358,11 +358,7 @@
     },
     "mborsh-Wider_Ship_Mod": {
       "name": "Wider Ship Mod",
-      "description": "Расширяет корабль с обеих сторон при загрузке сцены. Дополнительное пространство доступно без покупки. Совместную геометрию определяет 2 Story Ship."
-    },
-    "MelanieMelicious-MelanieMelicious_2_sToRy_ShIp__works_w_Wider_Ship_Mod": {
-      "name": "2 Story Ship",
-      "description": "Добавляет второй этаж в момент загрузки корабля. Настроены сплошной пол и штатное освещение, третий этаж выключен."
+      "description": "Расширяет корабль с обеих сторон при загрузке сцены. Дополнительное пространство доступно без покупки."
     },
     "sfDesat-Celestial_Tint": {
       "name": "Celestial Tint",

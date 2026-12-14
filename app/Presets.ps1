@@ -11,7 +11,6 @@
         'plugins\CEGADiagnostics\CEGADiagnostics.dll',
         'config\cega.company.diagnostics.cfg',
         'config\mborsh.WiderShipMod.cfg',
-        'config\MelanieMelicious.2StoryShip.cfg',
         'config\TestAccount666.ShipWindows.cfg',
         'config\CelestialTint.cfg',
         'config\MelanieMelicious.furniturePack0.cfg',
