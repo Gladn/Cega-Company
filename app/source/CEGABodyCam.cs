@@ -10,7 +10,7 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.bodycam", "CEGA Body Cam", "1.1.2")]
+    [BepInPlugin("cega.company.bodycam", "CEGA Body Cam", "1.1.3")]
     [BepInDependency("Zaggy1024.OpenBodyCams", BepInDependency.DependencyFlags.HardDependency)]
     public sealed class BodyCam : BaseUnityPlugin
     {
@@ -70,8 +70,12 @@ namespace CEGACompany
             betterMonitors = compatibility == null ? null : AccessTools.Property(compatibility, "BetterMonitorsEnabled");
             Harmony harmony = new Harmony("cega.company.bodycam");
             harmony.Patch(place, postfix: new HarmonyMethod(typeof(BodyCam), "UseLargeRightMonitor"));
+            Type antenna = AccessTools.TypeByName("OpenBodyCams.EnableMainBodyCam");
+            MethodInfo stored = antenna == null ? null : AccessTools.Method(antenna, "OnDisable");
+            if (stored != null) harmony.Patch(stored, prefix: new HarmonyMethod(typeof(BodyCam), "StoredAntennaKeepsTheView"));
             MethodInfo available = FindGetter("BodyCamsAreAvailable");
             if (available != null) harmony.Patch(available, prefix: new HarmonyMethod(typeof(BodyCam), "BodyCamStaysAvailable"));
+            ForgetAntennaUpgrade();
             MethodInfo tick = AccessTools.Method(sync, "Update", Type.EmptyTypes);
             if (tick != null) harmony.Patch(tick, postfix: new HarmonyMethod(typeof(BodyCam), "KeepFeedInFacility"));
             harmony.Patch(frame, postfix: new HarmonyMethod(typeof(BodyCam), "ShowPlayerEyes"));
@@ -80,6 +84,62 @@ namespace CEGACompany
         }
 
         private static void UseLargeRightMonitor()
+        {
+            PlaceFeedOnLargeRight();
+            TurnReceiverOn();
+        }
+
+        private static bool StoredAntennaKeepsTheView()
+        {
+            TurnReceiverOn();
+            return false;
+        }
+
+        private static void ForgetAntennaUpgrade()
+        {
+            try
+            {
+                BaseUnityPlugin owner = null;
+                foreach (var pair in BepInEx.Bootstrap.Chainloader.PluginInfos)
+                {
+                    if (pair.Key == "Zaggy1024.OpenBodyCams") owner = pair.Value.Instance;
+                }
+                if (owner == null || owner.Config == null) return;
+                foreach (System.Collections.Generic.KeyValuePair<BepInEx.Configuration.ConfigDefinition, BepInEx.Configuration.ConfigEntryBase> item in owner.Config)
+                {
+                    BepInEx.Configuration.ConfigEntryBase entry = item.Value;
+                    if (entry == null || entry.Definition.Section != "ShipUpgrade" || entry.Definition.Key != "Enabled") continue;
+                    PropertyInfo value = entry.GetType().GetProperty("Value");
+                    if (value == null || value.PropertyType != typeof(bool) || !(bool)value.GetValue(entry, null)) return;
+                    value.SetValue(entry, false, null);
+                    telemetry.LogInfo("CEGA telemetry: bodycam antenna upgrade cleared");
+                    return;
+                }
+            }
+            catch (Exception error)
+            {
+                telemetry.LogWarning("Body cam could not clear the antenna upgrade: " + error.Message);
+            }
+        }
+
+        private static void TurnReceiverOn()
+        {
+            Type upgrades = AccessTools.TypeByName("OpenBodyCams.ShipUpgrades");
+            FieldInfo placed = upgrades == null ? null : AccessTools.Field(upgrades, "BodyCamUnlockableIsPlaced");
+            if (placed != null) placed.SetValue(null, true);
+            object cam = mainBodyCam == null ? null : mainBodyCam.GetValue(null);
+            Behaviour receiver = cam as Behaviour;
+            if (receiver == null)
+            {
+                if (telemetry != null) telemetry.LogWarning("Body cam receiver was not created.");
+                return;
+            }
+            if (!receiver.enabled) receiver.enabled = true;
+            if (updateScreen != null) updateScreen.Invoke(cam, null);
+            if (telemetry != null) telemetry.LogInfo("CEGA telemetry: bodycam receiver=on");
+        }
+
+        private static void PlaceFeedOnLargeRight()
         {
             if (betterMonitors != null && (bool)betterMonitors.GetValue(null, null)) return;
             object cam = mainBodyCam.GetValue(null);
