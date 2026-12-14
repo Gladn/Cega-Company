@@ -330,18 +330,23 @@ function Build {
     New-Item -ItemType Directory -Force -Path $game,$unpack | Out-Null
     try {
         # Extract all selected archives in one run, each to its own directory.
+        $packageSources = @{}
         foreach ($id in $ids) {
-            if ($script:extractedPackages.ContainsKey($id)) { continue }
+            if ($script:extractedPackages.ContainsKey($id)) {
+                $packageSources[$id] = $script:extractedPackages[$id]
+                continue
+            }
             $file = Get-Package $id
             $source = Join-Path $unpack $id
             Write-Host "Extracting $id"
             if (Test-Path -LiteralPath $file -PathType Container) { Copy-Tree $file $source }
             else { [IO.Compression.ZipFile]::ExtractToDirectory($file,$source) }
+            $packageSources[$id] = $source
         }
         foreach ($id in $ids) {
             $script:currentPackage = $id
             $key = $id.Substring(0,$id.LastIndexOf('-'))
-            $source = if ($script:extractedPackages.ContainsKey($id)) { $script:extractedPackages[$id] } else { Join-Path $unpack $id }
+            $source = $packageSources[$id]
             if ($key -eq 'BepInEx-BepInExPack') {
                 $pack = Join-Path $source 'BepInExPack'
                 if (!(Test-Path -LiteralPath $pack -PathType Container)) { throw 'Unexpected BepInExPack layout.' }
@@ -407,7 +412,7 @@ function Build {
         # Keep original package documentation and licenses separately.
         $docs = Join-Path $game 'ModPackageInfo'
         foreach ($id in $ids) {
-            $src = Join-Path $unpack $id
+            $src = $packageSources[$id]
             $dest = Join-Path $docs $id
             New-Item -ItemType Directory -Force -Path $dest | Out-Null
             Get-ChildItem -LiteralPath $src -File | Where-Object { $_.Name -match '^(manifest\.json|readme|changelog|licen[cs]e|copying|notice)' } | Copy-Item -Destination $dest
