@@ -46,7 +46,9 @@ fi
 export CEGA_DIAGNOSTICS_IMAGE="$image"
 "${compose[@]}" up -d --no-build --pull never --force-recreate
 for _ in {1..30}; do
-  if curl --fail --silent --max-time 3 http://127.0.0.1:8787/api/v1/health >/dev/null; then
+  if curl --fail --silent --max-time 3 http://127.0.0.1:8787/api/v1/health >/dev/null \
+    && curl --fail --silent --max-time 3 http://127.0.0.1:8787/api/v1/openapi.json | grep -q '/api/v1/health' \
+    && curl --fail --silent --max-time 3 http://127.0.0.1:8787/api/docs | grep -q 'swagger-ui'; then
     rm -rf -- "$docker_config"
     exit 0
   fi

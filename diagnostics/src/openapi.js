@@ -1,0 +1,130 @@
+export const openApi = {
+  openapi: '3.0.3',
+  info: {
+    title: 'CEGA Diagnostics',
+    version: '1',
+    description: 'Приём технических ошибок сборки. Health и эта схема открыты. Запись и чтение журналов требуют разные Bearer-токены. IP машины в схему не входит.'
+  },
+  servers: [{ url: '/' }],
+  components: {
+    securitySchemes: {
+      writeToken: { type: 'http', scheme: 'bearer', description: 'Токен записи игрового клиента.' },
+      adminToken: { type: 'http', scheme: 'bearer', description: 'Токен чтения журналов. Его нет в сборке.' }
+    },
+    schemas: {
+      Error: { type: 'object', properties: { error: { type: 'string' } } },
+      Id: { type: 'string', minLength: 8, maxLength: 80, pattern: '^[A-Za-z0-9-]+$' }
+    }
+  },
+  paths: {
+    '/api/v1/health': {
+      get: {
+        summary: 'Проверка живости',
+        security: [],
+        responses: { '200': { description: 'Сервис принимает запросы', content: { 'application/json': { schema: { type: 'object', properties: { ok: { type: 'boolean', example: true } } } } } } }
+      }
+    },
+    '/api/v1/diagnostics/sessions': {
+      post: {
+        summary: 'Создать или обновить сессию',
+        security: [{ writeToken: [] }],
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['sessionId'], properties: {
+          sessionId: { $ref: '#/components/schemas/Id' },
+          peerId: { $ref: '#/components/schemas/Id' },
+          role: { type: 'string' },
+          productVersion: { type: 'string' },
+          lockHash: { type: 'string' }
+        } } } } },
+        responses: {
+          '201': { description: 'Сессия сохранена' },
+          '401': { description: 'Нет токена записи' }
+        }
+      }
+    },
+    '/api/v1/diagnostics/batches': {
+      post: {
+        summary: 'Принять пакет ошибок',
+        description: 'Повтор того же batchId не создаёт второй пакет. Тело можно сжать gzip, заголовок Content-Encoding: gzip. Лимит тела 256 КБ, после распаковки 1 МБ, не больше 200 событий.',
+        security: [{ writeToken: [] }],
+        parameters: [{ name: 'Content-Encoding', in: 'header', schema: { type: 'string', enum: ['gzip'] } }],
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['batchId', 'sessionId', 'peerId', 'events'], properties: {
+          batchId: { $ref: '#/components/schemas/Id' },
+          sessionId: { $ref: '#/components/schemas/Id' },
+          peerId: { $ref: '#/components/schemas/Id' },
+          dropped: { type: 'integer' },
+          events: { type: 'array', maxItems: 200, items: { type: 'object', required: ['eventId'], properties: {
+            eventId: { $ref: '#/components/schemas/Id' },
+            sequence: { type: 'integer' },
+            level: { type: 'string' },
+            source: { type: 'string' },
+            message: { type: 'string' },
+            utc: { type: 'string' },
+            role: { type: 'string' },
+            phase: { type: 'string' },
+            moon: { type: 'string' },
+            seed: { type: 'integer' }
+          } } }
+        } } } } },
+        responses: {
+          '200': { description: 'Пакет сохранён или уже был принят', content: { 'application/json': { schema: { type: 'object', properties: { duplicate: { type: 'boolean' }, stored: { type: 'integer' } } } } } },
+          '401': { description: 'Нет токена записи' },
+          '413': { description: 'Слишком большое тело' },
+          '429': { description: 'Больше 60 запросов в минуту с одного адреса' }
+        }
+      }
+    },
+    '/api/v1/diagnostics/reports': {
+      post: {
+        summary: 'Принять дневной отчёт',
+        security: [{ writeToken: [] }],
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['reportId', 'runId', 'dayId'], properties: {
+          reportId: { $ref: '#/components/schemas/Id' },
+          sessionId: { $ref: '#/components/schemas/Id' },
+          runId: { $ref: '#/components/schemas/Id' },
+          dayId: { $ref: '#/components/schemas/Id' },
+          report: { type: 'object' }
+        } } } } },
+        responses: {
+          '200': { description: 'Отчёт сохранён или уже был принят', content: { 'application/json': { schema: { type: 'object', properties: { duplicate: { type: 'boolean' } } } } } },
+          '401': { description: 'Нет токена записи' }
+        }
+      }
+    },
+    '/api/v1/admin/sessions': {
+      get: {
+        summary: 'Последние сессии',
+        security: [{ adminToken: [] }],
+        responses: {
+          '200': { description: 'До 50 последних сессий' },
+          '401': { description: 'Нет токена чтения' }
+        }
+      }
+    },
+    '/api/v1/admin/sessions/{sessionId}': {
+      get: {
+        summary: 'Сессия, её ошибки и отчёты',
+        security: [{ adminToken: [] }],
+        parameters: [{ name: 'sessionId', in: 'path', required: true, schema: { $ref: '#/components/schemas/Id' } }],
+        responses: {
+          '200': { description: 'Сессия, до 200 последних ошибок и до 50 отчётов' },
+          '401': { description: 'Нет токена чтения' },
+          '404': { description: 'Сессия не найдена' }
+        }
+      }
+    }
+  }
+}
+
+export const docsPage = `<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>CEGA Diagnostics API</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.18.2/swagger-ui.css">
+</head>
+<body>
+  <div id="swagger"></div>
+  <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.18.2/swagger-ui-bundle.js"></script>
+  <script>SwaggerUIBundle({ url: "/api/v1/openapi.json", dom_id: "#swagger" })</script>
+</body>
+</html>`

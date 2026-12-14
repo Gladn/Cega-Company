@@ -38,8 +38,7 @@ jobs:
   publish:
     name: Build and publish the diagnostics image
     needs: verify
-    if: >-
-      github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.deploy)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -74,7 +73,7 @@ jobs:
   deploy:
     name: Deploy diagnostics
     needs: publish
-    if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.deploy)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: diagnostics

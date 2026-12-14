@@ -6,6 +6,12 @@
 
 Согласие в игре не запрашивается. Игрок может выключить сбор параметром `Diagnostics/Upload = false`.
 
+Схема и Swagger: `/api/v1/openapi.json` и `/api/docs`. Health остаётся на `/api/v1/health` и не требует токена.
+
+## CI
+
+Push в `main`, который меняет этот каталог или workflow, прогоняет тесты, публикует образ и выкладывает его. Pull request только тестируется. Ручной запуск с параметром `deploy` делает то же самое из `main`.
+
 ## Локальная проверка
 
 ```powershell
@@ -14,12 +20,10 @@ npm test
 
 Токены создаются на сервере при первой выкладке и лежат в `private/`, этот каталог не коммитится.
 
-## CI
-
-Workflow `Diagnostics` гоняет тесты при изменении этого каталога. Выкладка запускается вручную из `main` с параметром `deploy` и секретами окружения `diagnostics`:
+Секреты окружения `diagnostics`:
 
 - `CEGA_DIAGNOSTICS_DEPLOY_HOST`
 - `CEGA_DIAGNOSTICS_DEPLOY_KEY`
 - `CEGA_DIAGNOSTICS_DEPLOY_KNOWN_HOSTS`
 
-Ключ должен вызывать только `deploy/ci-deploy.sh`. Перед первой выкладкой на машину копируются `deploy/compose.yml` и этот скрипт в `/opt/cega-diagnostics`.
+Ключ вызывает только `deploy/ci-deploy.sh`. Корневой ключ в секреты не кладётся. На машине уже лежат `deploy/compose.yml`, `deploy/nginx.conf` и этот скрипт в `/opt/cega-diagnostics`.

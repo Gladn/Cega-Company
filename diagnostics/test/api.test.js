@@ -42,6 +42,16 @@ test('rejects anonymous writes and duplicate batches', async () => {
   const { server, base } = await listen(store)
   try {
     assert.equal((await call(base, 'GET', '/api/v1/health')).status, 200)
+    const spec = await call(base, 'GET', '/api/v1/openapi.json')
+    assert.equal(spec.status, 200)
+    for (const path of ['/api/v1/health', '/api/v1/diagnostics/sessions', '/api/v1/diagnostics/batches', '/api/v1/diagnostics/reports', '/api/v1/admin/sessions', '/api/v1/admin/sessions/{sessionId}']) {
+      assert.ok(spec.json.paths[path], path)
+    }
+    const docs = await fetch(base + '/api/docs')
+    const html = await docs.text()
+    assert.equal(docs.status, 200)
+    assert.match(html, /swagger-ui/)
+    assert.match(html, /\/api\/v1\/openapi\.json/)
     assert.equal((await call(base, 'POST', '/api/v1/diagnostics/batches', null, batch())).status, 401)
     const first = await call(base, 'POST', '/api/v1/diagnostics/batches', writeToken, batch())
     assert.equal(first.status, 200)

@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { openStore } from './store.js'
+import { docsPage, openApi } from './openapi.js'
 
 const MAX_BODY = 262144
 const MAX_INFLATED = 1048576
@@ -21,6 +22,8 @@ export function createServer(options) {
     try {
       const url = new URL(req.url, 'http://diagnostics.local')
       if (req.method === 'GET' && url.pathname === '/api/v1/health') return send(res, 200, { ok: true })
+      if (req.method === 'GET' && url.pathname === '/api/v1/openapi.json') return send(res, 200, openApi)
+      if (req.method === 'GET' && (url.pathname === '/api/docs' || url.pathname === '/api/docs/')) return sendText(res, 200, docsPage, 'text/html; charset=utf-8')
       if (!allow(hits, clientAddress(req, options.trustForwarded === true))) return send(res, 429, { error: 'rate_limited' })
       if (req.method === 'GET' && url.pathname === '/api/v1/admin/sessions') {
         if (!authorized(req, adminToken)) return send(res, 401, { error: 'unauthorized' })
@@ -183,8 +186,11 @@ async function readJson(req) {
 }
 
 function send(res, status, body) {
-  const payload = JSON.stringify(body)
-  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(payload) })
+  sendText(res, status, JSON.stringify(body), 'application/json; charset=utf-8')
+}
+
+function sendText(res, status, payload, type) {
+  res.writeHead(status, { 'content-type': type, 'content-length': Buffer.byteLength(payload) })
   res.end(payload)
 }
 
