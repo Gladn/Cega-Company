@@ -12,6 +12,7 @@ $base = $PSScriptRoot
 . (Join-Path $base 'Compatibility.ps1')
 . (Join-Path $base 'source/Repair-ManuLogger.ps1')
 . (Join-Path $base 'source/Repair-TextGetter.ps1')
+. (Join-Path $base 'source/Repair-OpenLib.ps1')
 if (Test-Path -LiteralPath (Join-Path $base 'Lethal Company.exe')) { Write-Host 'Run this builder outside the game directory.' -ForegroundColor Red; exit 1 }
 $cache = if ($DownloadCache) { [IO.Path]::GetFullPath($DownloadCache) } else { Join-Path $base 'package-cache' }
 $readCaches = @()
@@ -253,10 +254,20 @@ function Build {
         $menuTheme = '("EnabledSounds:menu_theme"\s*:\s*\{[^}]*?"default"\s*:\s*)true'
         if ($soundText -notmatch $menuTheme) { throw 'Unexpected LETHALRESONANCE menu theme setting.' }
         [IO.File]::WriteAllText($soundPack, ($soundText -replace $menuTheme, '${1}false'), [Text.UTF8Encoding]::new($false))
+        if (!($ids -match '-FacilityMeltdown-')) {
+            $meltdown=Join-Path (Split-Path -Parent $soundPack) 'replacers/meltdown.json'
+            $preset=Get-Content -LiteralPath $meltdown -Raw | ConvertFrom-Json
+            $mappings=@('#FacilityMeltdown:warning_voice','#FacilityMeltdown:music')
+            $remaining=@($preset.replacements | Where-Object { $_.matches -notin $mappings })
+            if ($preset.replacements.Count - $remaining.Count -ne 2) { throw 'Unexpected LETHALRESONANCE FacilityMeltdown mappings.' }
+            $preset.replacements=$remaining
+            [IO.File]::WriteAllText($meltdown,($preset | ConvertTo-Json -Depth 40),[Text.UTF8Encoding]::new($false))
+        }
         Disable-CegaOnlineTranslators (Join-Path $game 'BepInEx')
         Repair-CegaCasinoApi (Join-Path $game 'BepInEx')
         Repair-CegaManuLogger (Join-Path $game 'BepInEx')
         Repair-CegaTextGetter (Join-Path $game 'BepInEx')
+        Repair-CegaOpenLibTerminal (Join-Path $game 'BepInEx')
         Assert-CegaBuild (Join-Path $game 'BepInEx') $ids
         $ids | Set-Content -LiteralPath (Join-Path $game 'MODS-LOCK.txt') -Encoding UTF8
         # Keep original package documentation and licenses separately.

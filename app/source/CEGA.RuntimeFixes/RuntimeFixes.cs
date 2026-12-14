@@ -2,7 +2,7 @@ using BepInEx;
 
 namespace CEGACompany
 {
-    [BepInPlugin(PluginId, "CEGA Runtime Fixes", "1.3.4")]
+    [BepInPlugin(PluginId, "CEGA Runtime Fixes", "1.3.5")]
     [BepInDependency("LCBetterSaves", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("rectorado.JKConfig", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("imabatby.lethallevelloader", BepInDependency.DependencyFlags.SoftDependency)]
@@ -34,6 +34,9 @@ namespace CEGACompany
                 "Retire meteors whose scene objects were destroyed.", MeteorFix.Install);
             patches.Register("Ship", "ScannerReadiness",
                 "Skip scans while the local player is unavailable.", ScanFix.Install);
+            patches.Register("Ship", "ScannerCartCollider",
+                "Add a trigger to payload cart scan nodes and identify scan collider results.",
+                harmony => ScanColliderFix.Install(harmony, Logger));
             patches.Register("Ship", "SuitSync",
                 "Defer suit sync while the player or suit data is unavailable.", harmony => SuitSyncFix.Install(harmony, this), SuitSyncFix.Shutdown);
             patches.Register("Inventory", "PickupParenting",

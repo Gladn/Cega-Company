@@ -12,7 +12,7 @@ using UnityEngine.TextCore.LowLevel;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.russianfont", "CEGA Russian Font", "1.0.5")]
+    [BepInPlugin("cega.company.russianfont", "CEGA Russian Font", "1.0.6")]
     [BepInDependency("gravydevsupreme.xunity.autotranslator", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("com.y4ngz.company", BepInDependency.DependencyFlags.SoftDependency)]
     public sealed class RussianFont : BaseUnityPlugin
@@ -27,9 +27,17 @@ namespace CEGACompany
         private List<TMP_FontAsset> registeredFonts;
         private Harmony contracts;
         private Harmony scanGuard;
+        private Harmony atlasDiagnostics;
 
         private void Awake()
         {
+            atlasDiagnostics = new Harmony("cega.company.fontatlasdiagnostics");
+            try { FontAtlasDiagnostics.Install(atlasDiagnostics, Logger); }
+            catch (Exception error)
+            {
+                atlasDiagnostics.UnpatchSelf();
+                Logger.LogWarning("Could not instrument the TextMeshPro atlas warning: " + error.Message);
+            }
             scanGuard = new Harmony("cega.company.scantextguard");
             ScanTextGuard.Install(scanGuard, Logger);
             if (!BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey("com.y4ngz.company")) return;
@@ -134,6 +142,7 @@ namespace CEGACompany
 
         private void OnDestroy()
         {
+            if (atlasDiagnostics != null) atlasDiagnostics.UnpatchSelf();
             if (scanGuard != null) scanGuard.UnpatchSelf();
             if (contracts != null) contracts.UnpatchSelf();
             DisposeFont();

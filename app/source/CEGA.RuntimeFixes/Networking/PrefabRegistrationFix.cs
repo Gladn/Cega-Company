@@ -21,6 +21,7 @@ namespace CEGACompany
         private static int registrationSequence;
         private static int zeroHashEntries;
         private static int conflictEntries;
+        private static int zeroRetargeted, zeroRejected, pairRetargeted, pairRejected;
         private static string lastMapKey;
 
         internal static void Install(Harmony harmony, ManualLogSource logger)
@@ -33,6 +34,7 @@ namespace CEGACompany
             registrationSequence = 0;
             zeroHashEntries = 0;
             conflictEntries = 0;
+            zeroRetargeted = zeroRejected = pairRetargeted = pairRejected = 0;
             lastMapKey = null;
             PatchTarget.Apply(harmony, typeof(PrefabRegistrationFix),
                 PatchTarget.RequireMethod(typeof(NetworkPrefabs), "AddPrefabRegistration"), "SkipIdenticalPrefab");
@@ -59,11 +61,13 @@ namespace CEGACompany
                 uint stable = FreeHash(__instance, __0, StableHash(__0.Prefab));
                 if (stable == 0 || !AssignHash(__0, stable))
                 {
+                    zeroRejected++;
                     if (reported.Add("unchanged:" + __0.Prefab.name) && log != null)
                         log.LogWarning("Could not retarget network hash for " + __0.Prefab.name + "; left unchanged so registration is not split.");
                     return true;
                 }
                 hash = stable;
+                zeroRetargeted++;
                 if (reported.Add("stable:" + __0.Prefab.name + ":" + stable) && log != null)
                     log.LogWarning("Assigned stable network hash " + stable + " to " + __0.Prefab.name +
                         " | scene=" + ResolveSceneName(__0.Prefab) + " | caller=" + ResolveCaller() +
@@ -96,6 +100,8 @@ namespace CEGACompany
                 poisonedHashes.Add(hash);
                 conflictEntries++;
                 retargeted = ApplyCohort(__instance, hash, existing, __0);
+                if (retargeted) pairRetargeted++;
+                else pairRejected++;
                 if (!retargeted && log != null)
                     log.LogWarning(lastRestoreFailed
                         ? "Critical: network hash restore failed for " + existingName + " / " + incomingName + " (" + hash + ")."
@@ -155,6 +161,15 @@ namespace CEGACompany
             int count = list != null ? list.Count : 0;
             mapHash = ComputeNetworkMapHash(list);
             ulong canonical = ComputeCanonicalMapHash(list);
+            int activeZeros = 0, activeDuplicates = 0;
+            var hashes = new HashSet<uint>();
+            if (list != null) foreach (NetworkPrefab prefab in list)
+            {
+                if (prefab == null || prefab.Prefab == null) continue;
+                uint hash = ReadHash(prefab);
+                if (hash == 0) activeZeros++;
+                else if (!hashes.Add(hash)) activeDuplicates++;
+            }
             string planetLabel = string.IsNullOrEmpty(planet) ? "unknown" : planet;
             string phaseLabel = string.IsNullOrEmpty(phase) ? "unknown" : phase;
             return "NetworkPrefab map snapshot: phase=" + phaseLabel +
@@ -163,7 +178,21 @@ namespace CEGACompany
                 " | scene=" + (string.IsNullOrEmpty(scene) ? "<none>" : scene) +
                 " | prefabs=" + count + " | mapHash=" + mapHash.ToString("X16") +
                 " | canonicalHash=" + canonical.ToString("X16") +
-                " | zeroHashes=" + zeroHashEntries + " | collisions=" + conflictEntries;
+                " | zeroHashes=" + zeroHashEntries + " | collisions=" + conflictEntries +
+                " | zerosFixed=" + zeroRetargeted + " | zerosFailed=" + zeroRejected +
+                " | pairsFixed=" + pairRetargeted + " | pairsFailed=" + pairRejected +
+                " | activeZeros=" + activeZeros + " | activeDuplicates=" + activeDuplicates;
+        }
+
+        internal static string CaptureForDiagnostics(StartOfRound round, string phase)
+        {
+            if (log == null || round == null) return null;
+            NetworkManager manager = NetworkManager.Singleton;
+            if (manager == null || !manager.IsListening || manager.NetworkConfig == null) return null;
+            ulong hash;
+            string planet = round.currentLevel == null ? null : round.currentLevel.PlanetName;
+            return BuildNetworkMapSummary(manager.NetworkConfig.Prefabs, round.randomMapSeed, round.currentLevelID,
+                manager.IsServer, planet, ResolveSceneName(round.gameObject), phase, out hash);
         }
 
         private static int IndexOfPrefab(NetworkPrefabs prefabs, NetworkPrefab existing)

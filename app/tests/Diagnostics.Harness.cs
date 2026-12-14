@@ -9,6 +9,9 @@ static class DiagnosticsHarness
         string root = args[0];
         if (!DiagnosticsText.Keep("ErrorsOnly", 2) || DiagnosticsText.Keep("ErrorsOnly", 16)) Fail("error filter");
         if (!DiagnosticsText.Want("ErrorsOnly", 16, "NetworkPrefab map snapshot: phase=landing") || DiagnosticsText.Want("Off", 2, "NetworkPrefab map snapshot")) Fail("prefab snapshot");
+        if (!DiagnosticsText.Want("ErrorsOnly", 16, "CEGA telemetry: bodycam target=mimic") ||
+            DiagnosticsText.Want("Off", 16, "CEGA telemetry: bodycam target=mimic") ||
+            DiagnosticsText.Want("ErrorsOnly", 16, "ordinary Info log")) Fail("targeted gameplay telemetry");
         if (DiagnosticsText.Clean("https://example/x?token=secret&x=1").Contains("secret")) Fail("url secret");
         if (!DiagnosticsText.Keep("DiagnosticSession", 4) || DiagnosticsText.Keep("Off", 2)) Fail("mode filter");
         string cleaned = DiagnosticsText.Clean(@"C:\Users\Alex\secret Bearer abcdefghijklmnop");

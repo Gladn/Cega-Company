@@ -55,7 +55,9 @@ namespace CEGACompany
         internal static bool Want(string mode, int level, string message)
         {
             if (string.Equals(mode, "Off", StringComparison.OrdinalIgnoreCase)) return false;
-            if (!string.IsNullOrEmpty(message) && message.IndexOf("NetworkPrefab map snapshot", StringComparison.Ordinal) >= 0) return true;
+            if (!string.IsNullOrEmpty(message) &&
+                (message.StartsWith("NetworkPrefab map snapshot", StringComparison.Ordinal) ||
+                 message.StartsWith("CEGA telemetry: ", StringComparison.Ordinal))) return true;
             return Keep(mode, level);
         }
 

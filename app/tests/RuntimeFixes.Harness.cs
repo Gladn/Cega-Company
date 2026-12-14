@@ -24,6 +24,7 @@ namespace Dissonance {
   public readonly List<VoicePlayerState> Players = new List<VoicePlayerState>();
  }
 }
+public class ScanNodeProperties : Component { public string headerText; }
 namespace BepInEx.Configuration {
  public class ConfigEntry<T> { public T Value; public ConfigEntry(T x){Value=x;} }
  public class ConfigDescription { public ConfigDescription(string x, object y){} }
@@ -75,6 +76,7 @@ namespace UnityEngine {
   public static Object FindObjectOfType(Type t){return null;} public static Object[] FindObjectsOfType(Type t){return new Object[0];} public static T[] FindObjectsOfType<T>(){return new T[0];}
  }
  public class Component:Object {public GameObject gameObject; public Transform transform {get{return gameObject.transform;}} public T GetComponent<T>() where T:Component {return gameObject.GetComponent<T>();}}
+ public class BoxCollider : Component { public bool isTrigger; }
  public class GameObject:Object {
   public static List<GameObject> all=new List<GameObject>(); public bool active=true; public Transform transform; public SceneManagement.Scene scene; public string assetBundle, packageId;
   public GameObject(string n){name=n;transform=new Transform {gameObject=this};all.Add(this);}
@@ -210,6 +212,19 @@ class Harness {
  }
  static void Main(){
   CheckPatchIsolation();
+  var cart = new GameObject("cart").AddComponent<ScanNodeProperties>();
+  cart.headerText = "PAYLOAD CART";
+  var other = new GameObject("other").AddComponent<ScanNodeProperties>();
+  other.headerText = "SHOVEL";
+  var prepareCart = Method(typeof(ScanColliderFix), "PrepareCartNode");
+  typeof(ScanColliderFix).GetField("log",BindingFlags.Static|BindingFlags.NonPublic)
+   .SetValue(null,new BepInEx.Logging.ManualLogSource());
+  prepareCart.Invoke(null,new object[]{cart});
+  var trigger = cart.GetComponent<BoxCollider>();
+  prepareCart.Invoke(null,new object[]{cart});
+  prepareCart.Invoke(null,new object[]{other});
+  Assert(trigger != null && trigger.isTrigger && ReferenceEquals(trigger,cart.GetComponent<BoxCollider>()) &&
+   other.GetComponent<BoxCollider>() == null,"Cart should get one trigger without affecting other scan nodes");
   var plugin=new BackgroundMusic();var folder=Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location),"Tracks");Directory.CreateDirectory(folder);File.WriteAllText(Path.Combine(folder,"fixture.mp3"),"fixture");
   Method(typeof(BackgroundMusic),"Awake").Invoke(plugin,null);
   var playlist=(IEnumerator)Method(typeof(BackgroundMusic),"Playlist").Invoke(plugin,null);

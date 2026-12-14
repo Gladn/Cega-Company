@@ -1,0 +1,96 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Reflection;
+using System.Reflection.Emit;
+using BepInEx.Logging;
+using HarmonyLib;
+using TMPro;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+namespace CEGACompany
+{
+    internal static class FontAtlasDiagnostics
+    {
+        private static readonly HashSet<string> reported = new HashSet<string>();
+        private static ManualLogSource log;
+        [ThreadStatic] private static TMP_Text currentText;
+
+        internal static void Install(Harmony harmony, ManualLogSource logger)
+        {
+            log = logger;
+            MethodInfo target = AccessTools.Method(typeof(TMP_FontAsset), "TryAddCharacterInternal");
+            if (target == null) throw new MissingMethodException("TMP_FontAsset.TryAddCharacterInternal");
+            harmony.Patch(target, transpiler: new HarmonyMethod(typeof(FontAtlasDiagnostics), "RouteAtlasWarning"));
+            foreach (Type type in new[] { typeof(TextMeshPro), typeof(TextMeshProUGUI) })
+            {
+                MethodInfo render = AccessTools.Method(type, "SetArraySizes");
+                if (render == null) continue;
+                harmony.Patch(render, prefix: new HarmonyMethod(typeof(FontAtlasDiagnostics), "Remember"),
+                    finalizer: new HarmonyMethod(typeof(FontAtlasDiagnostics), "Restore"));
+            }
+        }
+
+        private static void Remember(TMP_Text __instance, out TMP_Text __state)
+        {
+            __state = currentText;
+            currentText = __instance;
+        }
+
+        private static void Restore(TMP_Text __state) { currentText = __state; }
+
+        private static IEnumerable<CodeInstruction> RouteAtlasWarning(IEnumerable<CodeInstruction> instructions)
+        {
+            MethodInfo original = AccessTools.Method(typeof(UnityEngine.Debug), "LogWarning",
+                new[] { typeof(object), typeof(UnityEngine.Object) });
+            MethodInfo replacement = AccessTools.Method(typeof(FontAtlasDiagnostics), "LogAtlasWarning");
+            int matches = 0;
+            foreach (CodeInstruction instruction in instructions)
+            {
+                if (!instruction.Calls(original))
+                {
+                    yield return instruction;
+                    continue;
+                }
+                matches++;
+                instruction.opcode = OpCodes.Ldarg_0;
+                instruction.operand = null;
+                yield return instruction;
+                yield return new CodeInstruction(OpCodes.Ldarg_1);
+                yield return new CodeInstruction(OpCodes.Call, replacement);
+            }
+            if (matches != 1) throw new InvalidProgramException("Expected one TextMeshPro atlas warning site.");
+        }
+
+        private static void LogAtlasWarning(object original, UnityEngine.Object atlas, TMP_FontAsset font, uint unicode)
+        {
+            try
+            {
+                string scene = SceneManager.GetActiveScene().name;
+                string asset = font == null ? "(missing)" : font.name;
+                string screen = TextObject(currentText);
+                string key = scene + "|" + asset + "|" + screen;
+                if (reported.Count >= 48 || !reported.Add(key)) return;
+                MethodBase caller = new StackFrame(3, false).GetMethod();
+                log.LogWarning("CEGA telemetry: font atlas unreadable | scene=" + scene + " | object=" + screen +
+                    " | font=" + asset + " | atlas=" + (atlas == null ? "(missing)" : atlas.name) +
+                    " | glyph=U+" + unicode.ToString("X4") +
+                    " | caller=" + (caller == null || caller.DeclaringType == null ? "(unknown)" : caller.DeclaringType.FullName + "." + caller.Name));
+            }
+            catch (Exception) { UnityEngine.Debug.LogWarning(original, atlas); }
+        }
+
+        private static string TextObject(TMP_Text text)
+        {
+            if (text == null) return "(outside text generation)";
+            string path = "";
+            for (Transform node = text.transform; node != null; node = node.parent)
+            {
+                if (node.GetComponent<GameNetcodeStuff.PlayerControllerB>() != null) return "(player UI)";
+                if (path.Length < 150) path = node.name + "/" + path;
+            }
+            return path.TrimEnd('/');
+        }
+    }
+}

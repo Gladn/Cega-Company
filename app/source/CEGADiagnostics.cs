@@ -13,7 +13,9 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.diagnostics", "CEGA Diagnostics", "1.4.2")]
+    [BepInPlugin("cega.company.diagnostics", "CEGA Diagnostics", "1.4.3")]
+    [BepInDependency("cega.company.runtimefixes", BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency("LethalCompanyModding.ShipInventoryUpdated", BepInDependency.DependencyFlags.SoftDependency)]
     public sealed class DiagnosticsPlugin : BaseUnityPlugin
     {
         DiagnosticsListener listener;
@@ -28,10 +30,12 @@ namespace CEGACompany
         string bootstrap;
         string uploadToken;
         bool stopped;
+        int lastBatchStatus = int.MinValue;
         readonly List<float> frameTimes = new List<float>();
         float frameSeconds;
         static PropertyInfo lobbyProperty;
         static bool lobbyLooked;
+        readonly RoundEvidence evidence = new RoundEvidence();
 
         private void Awake()
         {
@@ -153,7 +157,12 @@ namespace CEGACompany
             }
             if (Time.unscaledTime < nextContext) return;
             nextContext = Time.unscaledTime + 1f;
-            try { RememberContext(); }
+            try
+            {
+                RememberContext();
+                StartOfRound round = StartOfRound.Instance;
+                evidence.Record(outbox, round, CountPlayers(round), Logger);
+            }
             catch (Exception) { }
             if (Time.unscaledTime < nextSample) return;
             nextSample = Time.unscaledTime + 30f;
@@ -229,6 +238,12 @@ namespace CEGACompany
                 string body = File.ReadAllText(files[i]);
                 string ignored;
                 int status = DiagnosticsOutbox.Upload(endpoint, token, pathSuffix, body, out ignored);
+                if (pathSuffix.EndsWith("/batches", StringComparison.Ordinal) && status != lastBatchStatus)
+                {
+                    lastBatchStatus = status;
+                    if (status >= 200 && status < 300) Logger.LogInfo("Diagnostics API accepted a batch.");
+                    else Logger.LogWarning("Diagnostics API batch status: " + status);
+                }
                 if (status >= 200 && status < 300)
                 {
                     File.Delete(files[i]);
@@ -344,7 +359,7 @@ namespace CEGACompany
 
         static int CountPlayers(StartOfRound round)
         {
-            if (round.allPlayerScripts == null) return 0;
+            if (round == null || round.allPlayerScripts == null) return 0;
             int count = 0;
             for (int i = 0; i < round.allPlayerScripts.Length; i++)
             {

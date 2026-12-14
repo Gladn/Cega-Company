@@ -3,13 +3,14 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using BepInEx;
+using BepInEx.Logging;
 using GameNetcodeStuff;
 using HarmonyLib;
 using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.bodycam", "CEGA Body Cam", "1.1.1")]
+    [BepInPlugin("cega.company.bodycam", "CEGA Body Cam", "1.1.2")]
     [BepInDependency("Zaggy1024.OpenBodyCams", BepInDependency.DependencyFlags.HardDependency)]
     public sealed class BodyCam : BaseUnityPlugin
     {
@@ -24,6 +25,7 @@ namespace CEGACompany
         private static FieldInfo bodyCam;
         private static MethodInfo updateScreen;
         private static PropertyInfo betterMonitors;
+        private static ManualLogSource telemetry;
         private static readonly ConditionalWeakTable<object, FeedTarget> feeds = new ConditionalWeakTable<object, FeedTarget>();
 
         private sealed class FeedTarget
@@ -34,10 +36,14 @@ namespace CEGACompany
             internal Camera Lens;
             internal PropertyInfo ForceInvalid;
             internal bool ForceResolved;
+            internal int LastKind = -1;
+            internal ulong LastSlot;
+            internal bool LastInside, LastPose;
         }
 
         private void Awake()
         {
+            telemetry = Logger;
             Type component = AccessTools.TypeByName("OpenBodyCams.BodyCamComponent");
             Type sync = AccessTools.TypeByName("OpenBodyCams.SyncBodyCamToRadarMap");
             Type ship = AccessTools.TypeByName("OpenBodyCams.ShipObjects");
@@ -96,6 +102,7 @@ namespace CEGACompany
             monitorMaterialIndex.SetValue(cam, largeIndex);
             monitorDisabledMaterial.SetValue(cam, outsideMaterial);
             updateScreen.Invoke(cam, null);
+            telemetry.LogInfo("CEGA telemetry: bodycam monitor=large-right");
         }
 
         private static int MaterialIndex(Renderer renderer, Texture texture)
@@ -121,7 +128,11 @@ namespace CEGACompany
             object cam = bodyCam.GetValue(__instance);
             if (cam == null) return;
             FeedTarget feed = FeedFor(cam);
-            if (!ShouldClearInvalid(feed.Player)) return;
+            if (!ShouldClearInvalid(feed.Player))
+            {
+                ReportFeed(feed);
+                return;
+            }
             if (!feed.ForceResolved)
             {
                 feed.ForceInvalid = cam.GetType().GetProperty("ForceTargetInvalid", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
@@ -129,6 +140,7 @@ namespace CEGACompany
             }
             if (feed.ForceInvalid != null && feed.ForceInvalid.CanWrite) feed.ForceInvalid.SetValue(cam, false, null);
             AttachToEyes(cam, feed);
+            ReportFeed(feed);
         }
 
         private static void ShowPlayerEyes(object __instance, PlayerControllerB player)
@@ -143,6 +155,23 @@ namespace CEGACompany
             }
             feed.Player = player;
             AttachToEyes(__instance, feed);
+            ReportFeed(feed);
+        }
+
+        private static void ReportFeed(FeedTarget feed)
+        {
+            PlayerControllerB player = feed.Player;
+            int kind = player == null ? 0 : !player.isPlayerDead ? 1 : player.redirectToEnemy is MaskedPlayerEnemy ? 2 : 3;
+            ulong slot = player == null ? 0 : player.playerClientId;
+            bool inside = player != null && player.isInsideFactory;
+            bool pose = feed.Camera != null && feed.Eyes != null && feed.Camera.parent == feed.Eyes;
+            if (kind == feed.LastKind && slot == feed.LastSlot && inside == feed.LastInside && pose == feed.LastPose) return;
+            feed.LastKind = kind;
+            feed.LastSlot = slot;
+            feed.LastInside = inside;
+            feed.LastPose = pose;
+            string target = kind == 0 ? "none" : kind == 1 ? "player" : kind == 2 ? "mimic" : "dead";
+            telemetry.LogInfo("CEGA telemetry: bodycam target=" + target + " slot=" + slot + " inside=" + inside + " eyes=" + pose);
         }
 
         private static FeedTarget FeedFor(object component)
