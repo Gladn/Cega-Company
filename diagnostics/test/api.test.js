@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { gzipSync } from 'node:zlib'
-import { createServer } from '../src/server.js'
+import { createServer, formatState } from '../src/server.js'
 import { openStore } from '../src/store.js'
 
 const writeToken = 'write-token-0123456789'
@@ -120,6 +120,27 @@ test('stores the sender address and forgets old rounds', async () => {
     assert.equal((await call(base, 'GET', '/api/v1/admin/sessions/session-001', adminToken)).status, 200)
   } finally {
     server.close()
+    store.close()
+  }
+})
+
+test('server state is memory and health, not a player report', () => {
+  const store = openStore(':memory:')
+  try {
+    const line = formatState(store, 'server_state')
+    assert.equal(line.service, 'cega-diagnostics')
+    assert.equal(line.event, 'server_state')
+    assert.equal(line.ok, true)
+    assert.equal(line.level, 'info')
+    assert.equal(line.sessions, 0)
+    assert.equal(typeof line.rss, 'number')
+    assert.equal(line.dbBytes, 0)
+    assert.equal(JSON.stringify(line).includes('message'), false)
+    const failed = formatState(store, 'process_error', { failed: true, code: 'retention_failed' })
+    assert.equal(failed.ok, false)
+    assert.equal(failed.level, 'error')
+    assert.equal(failed.code, 'retention_failed')
+  } finally {
     store.close()
   }
 })

@@ -1,3 +1,4 @@
+import { statSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 
 function ensureColumn(db, table, column) {
@@ -101,6 +102,16 @@ export function openStore(path) {
     saveReport(row) {
       const result = insertReport.run(row.reportId, row.sessionId, row.runId, row.dayId, row.receivedAt, row.body)
       return { duplicate: result.changes === 0 }
+    },
+    status() {
+      const sessions = db.prepare('SELECT COUNT(*) AS n FROM sessions').get().n
+      const events = db.prepare('SELECT COUNT(*) AS n FROM events').get().n
+      const batches = db.prepare('SELECT COUNT(*) AS n FROM batches').get().n
+      let dbBytes = 0
+      if (path !== ':memory:') {
+        try { dbBytes = statSync(path).size } catch { dbBytes = 0 }
+      }
+      return { sessions, events, batches, dbBytes }
     },
     listSessions(limit) {
       return db.prepare(`SELECT session_id, peer_id, role, product_version, lock_hash, created_at, client_ip

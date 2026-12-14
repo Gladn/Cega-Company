@@ -62,6 +62,7 @@ export function createServer(options) {
       send(res, 404, { error: 'not_found' })
     } catch (error) {
       const status = error.status || 400
+      if (!error.status || status >= 500) writeState(store, 'process_error', { failed: true, code: error.code || error.name || 'unhandled' })
       if (!res.headersSent) send(res, status, { error: error.code || 'bad_request' })
     }
   })
@@ -222,11 +223,58 @@ if (invoked === import.meta.url) {
     const cutoff = new Date(Date.now() - days * 86400000).toISOString()
     store.purgeOlderThan(cutoff)
   }
-  purge()
-  const timer = setInterval(purge, 60 * 60 * 1000)
+  const purgeSafely = () => {
+    try { purge() }
+    catch { writeState(store, 'process_error', { failed: true, code: 'retention_failed' }) }
+  }
+  purgeSafely()
+  const timer = setInterval(purgeSafely, 60 * 60 * 1000)
   timer.unref()
+  const stateTimer = setInterval(() => writeState(store, 'server_state'), 60 * 1000)
+  stateTimer.unref()
+  process.on('uncaughtException', (error) => {
+    writeState(store, 'process_error', { failed: true, code: (error && error.code) || 'uncaught' })
+    process.exit(1)
+  })
+  process.on('unhandledRejection', (error) => {
+    writeState(store, 'process_error', { failed: true, code: (error && error.code) || 'unhandled_rejection' })
+    process.exit(1)
+  })
   const server = createServer({ writeToken, adminToken, store, trustForwarded: true })
-  server.listen(Number(process.env.PORT || 8787), '0.0.0.0')
+  server.listen(Number(process.env.PORT || 8787), '0.0.0.0', () => writeState(store, 'server_state'))
+}
+
+export function formatState(store, event, extra = {}) {
+  let counts = { sessions: null, events: null, batches: null, dbBytes: null }
+  let ok = true
+  try { counts = store.status() }
+  catch { ok = false }
+  if (extra.failed) ok = false
+  const memory = process.memoryUsage()
+  const line = {
+    level: ok ? 'info' : 'error',
+    event,
+    service: 'cega-diagnostics',
+    ok,
+    rss: memory.rss,
+    heapUsed: memory.heapUsed,
+    heapTotal: memory.heapTotal,
+    uptimeSec: Math.round(process.uptime()),
+    sessions: counts.sessions,
+    events: counts.events,
+    batches: counts.batches,
+    dbBytes: counts.dbBytes
+  }
+  if (extra.code) line.code = String(extra.code).slice(0, 80)
+  return line
+}
+
+export function writeState(store, event, extra) {
+  const line = formatState(store, event, extra)
+  const text = JSON.stringify(line)
+  if (line.level === 'error') console.error(text)
+  else console.log(text)
+  return line
 }
 
 export function newToken() {
