@@ -1,8 +1,6 @@
 using System;
-using System.Globalization;
 using System.IO;
 using System.Reflection;
-using System.Text;
 using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
@@ -10,7 +8,7 @@ using HarmonyLib;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.sessionstats", "CEGA Session Stats", "1.0.0")]
+    [BepInPlugin("cega.company.sessionstats", "CEGA Session Stats", "1.1.0")]
     [BepInDependency("OreoM.StatsTracker", BepInDependency.DependencyFlags.HardDependency)]
     public sealed class SessionStats : BaseUnityPlugin
     {
@@ -41,8 +39,18 @@ namespace CEGACompany
             }
         }
 
+        private static void ReportWriteError(Exception error)
+        {
+            if (log != null) log.LogWarning("Could not save a CEGA stats report: " + error.Message);
+        }
+
         private static void ResetRun()
         {
+            try
+            {
+                if (archive != null) archive.Complete();
+            }
+            catch (Exception error) { ReportWriteError(error); }
             archive = null;
             currentLobby = null;
         }
@@ -51,55 +59,28 @@ namespace CEGACompany
         {
             StartOfRound lobby = StartOfRound.Instance;
             if (!enabledArchive.Value || lobby == null || !lobby.IsHost || string.IsNullOrWhiteSpace(__0)) return;
+            string report = new string(__0.ToCharArray());
             try
             {
                 if (archive == null || currentLobby != lobby)
                 {
+                    if (archive != null) archive.Complete();
                     string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
                     if (string.IsNullOrEmpty(local)) throw new IOException("Local application data directory is unavailable.");
                     archive = new SessionStatsArchive(Path.Combine(local, "CEGA Company", "Stats"), DateTime.UtcNow);
+                    archive.OnError = ReportWriteError;
                     currentLobby = lobby;
                 }
-                archive.Save(__0);
+                archive.Enqueue(report);
             }
-            catch (IOException error) { log.LogWarning("Could not save a CEGA stats report: " + error.Message); }
-            catch (UnauthorizedAccessException error) { log.LogWarning("Could not save a CEGA stats report: " + error.Message); }
+            catch (IOException error) { ReportWriteError(error); }
+            catch (UnauthorizedAccessException error) { ReportWriteError(error); }
         }
 
         private void OnDestroy()
         {
             if (harmony != null) harmony.UnpatchSelf();
             ResetRun();
-        }
-    }
-
-    internal sealed class SessionStatsArchive
-    {
-        private readonly string directory;
-        private int reports;
-
-        internal SessionStatsArchive(string root, DateTime utcNow)
-        {
-            string name = utcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N");
-            directory = Path.Combine(root, name);
-        }
-
-        internal string Save(string json)
-        {
-            Directory.CreateDirectory(directory);
-            string path = Path.Combine(directory, "day-" + (reports + 1).ToString("D3", CultureInfo.InvariantCulture) + ".json");
-            string pending = path + ".tmp";
-            try
-            {
-                File.WriteAllText(pending, json, new UTF8Encoding(false));
-                File.Move(pending, path);
-                reports++;
-                return path;
-            }
-            finally
-            {
-                if (File.Exists(pending)) File.Delete(pending);
-            }
         }
     }
 }

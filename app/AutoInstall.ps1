@@ -140,9 +140,10 @@ function Install-LethalMods([string]$Target, [string]$BuiltBep, [string]$Report)
         $release = Get-CegaVersion $PSScriptRoot
         $lockPath = Join-Path $Report 'MODS-LOCK.txt'
         $lockHash = if (Test-Path -LiteralPath $lockPath) { (Get-FileHash -LiteralPath $lockPath -Algorithm SHA256).Hash } else { $null }
+        $installId = if ($lockHash) { $release.version + ':' + $lockHash } else { [string]$release.version }
         Write-CegaJson (Join-Path $stage 'CegaCompany-install.json') ([ordered]@{
-            product='Cega Company'; version=$release.version; repository=$release.repository
-            installedAtUtc=[DateTime]::UtcNow.ToString('o'); modLockSha256=$lockHash
+            schemaVersion=1; product='Cega Company'; version=$release.version; repository=$release.repository
+            installId=$installId; installedAtUtc=[DateTime]::UtcNow.ToString('o'); modLockSha256=$lockHash
         })
         Assert-GameClosed $Target
         New-Item -ItemType Directory -Path $backup -ErrorAction Stop | Out-Null

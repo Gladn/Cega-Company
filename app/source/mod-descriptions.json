@@ -376,9 +376,9 @@
   "localPlugins": [
     {
       "name": "CEGA Session Stats",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "file": "extras/BepInEx/plugins/CEGASessionStats/CEGASessionStats.dll",
-      "description": "Сохраняет отчёты LCStatsTracker по дням в отдельных папках сессий хоста. Запись идёт в локальную папку пользователя."
+      "description": "Сохраняет отчёт LCStatsTracker один раз на игровой день хоста. Повторная публикация того же дня не создаёт второй файл. Итог забега лежит в run.json схемы 1. Запись идёт во временный файл и затем заменяет JSON в локальной папке пользователя."
     },
     {
       "name": "CEGA COMPANY — логотип",

@@ -140,40 +140,120 @@ function Sync-CegaPublicDocuments([string]$ApplicationHome, [string]$ReleaseRoot
     }
 }
 
+function Get-CegaReleaseLockHash([string]$ReleaseRoot) {
+    $lock = Join-Path (Get-CegaPayloadRoot $ReleaseRoot) 'MODS-LOCK.txt'
+    if (!(Test-Path -LiteralPath $lock -PathType Leaf)) { return $null }
+    return (Get-FileHash -LiteralPath $lock -Algorithm SHA256).Hash
+}
+
+function Get-CegaInstallId([string]$Version, [string]$ModLockHash) {
+    if ($ModLockHash) { return $Version + ':' + $ModLockHash }
+    return $Version
+}
+
+function Test-CegaInstallApplied([string]$Game, [string]$Version, [string]$ModLockHash) {
+    if (!$Game) { return $false }
+    $receiptPath = Join-Path $Game 'CegaCompany-install.json'
+    if (!(Test-Path -LiteralPath $receiptPath -PathType Leaf)) { return $false }
+    try { $data = Get-Content -LiteralPath $receiptPath -Raw -Encoding UTF8 | ConvertFrom-Json }
+    catch { return $false }
+    if ($data.product -ne 'Cega Company' -or [string]$data.version -ne $Version) { return $false }
+    if ($data.schemaVersion -and [int]$data.schemaVersion -ne 1) { return $false }
+    if ($ModLockHash -and $data.modLockSha256) { return [string]$data.modLockSha256 -ieq $ModLockHash }
+    return $true
+}
+
+function Find-CegaVerifiedRelease([string]$ApplicationHome, [string]$Version, [string]$Repository) {
+    $releaseRoot = Get-CegaChildPath $ApplicationHome '.cega/releases'
+    if (!(Test-Path -LiteralPath $releaseRoot -PathType Container)) { return $null }
+    foreach ($dir in @(Get-ChildItem -LiteralPath $releaseRoot -Force -Directory | Sort-Object LastWriteTimeUtc -Descending)) {
+        if ($dir.Name -notmatch '^[A-Za-z0-9.-]+$' -or ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
+        try {
+            $info = Get-CegaVersion $dir.FullName
+            if ([string]$info.version -ne $Version -or [string]$info.repository -cne $Repository) { continue }
+            Test-CegaReleaseFiles $dir.FullName $Version $Repository | Out-Null
+            return $dir
+        } catch { continue }
+    }
+    return $null
+}
+
+function Write-CegaActivation([string]$ApplicationHome, [string]$Version, [string]$Relative, [string]$ModLockHash) {
+    if ($Relative -notmatch '^\.cega/releases/[A-Za-z0-9.-]+$') { throw 'Invalid active release pointer.' }
+    $stateRoot = Get-CegaChildPath $ApplicationHome '.cega'
+    New-Item -ItemType Directory -Path $stateRoot -Force | Out-Null
+    Write-CegaJson (Join-Path $stateRoot 'active.json') ([ordered]@{
+        schemaVersion = 1
+        version = $Version
+        relativePath = $Relative
+        installId = (Get-CegaInstallId $Version $ModLockHash)
+        activatedAtUtc = [DateTime]::UtcNow.ToString('o')
+    })
+}
+
+function Receive-CegaRelease([string]$ApplicationHome, $Latest, [string]$Repository) {
+    $work = Get-CegaChildPath $ApplicationHome ('.cega/download-' + [guid]::NewGuid().ToString('N'))
+    $next = $null
+    $relative = $null
+    $verified = $false
+    try {
+        New-Item -ItemType Directory -Path $work | Out-Null
+        $zip = Join-Path $work 'CegaCompany.zip'
+        $checksum = $zip + '.sha256'
+        Get-CegaDownload $Latest.ZipUrl $zip
+        Get-CegaDownload $Latest.HashUrl $checksum
+        Test-CegaArchiveHash $zip $checksum $Latest.Digest
+        $relative = '.cega/releases/' + $Latest.Version + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+        $next = Get-CegaChildPath $ApplicationHome $relative
+        New-Item -ItemType Directory -Path (Split-Path -Parent $next) -Force | Out-Null
+        Expand-CegaRelease $zip $next
+        Test-CegaReleaseFiles $next $Latest.Version $Repository | Out-Null
+        $verified = $true
+        return [pscustomobject]@{ Root = $next; Relative = $relative }
+    } finally {
+        foreach ($path in @($work, $(if (-not $verified) { $next }))) {
+            if ($path -and (Test-Path -LiteralPath $path)) {
+                try { Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction Stop }
+                catch { Write-Warning ('Could not remove update work files: ' + $_.Exception.Message) }
+            }
+        }
+    }
+}
+
 function Install-CegaUpdate([string]$ApplicationHome, [string]$CurrentRoot, [string]$Game) {
     $config = Get-CegaVersion $CurrentRoot
     $latest = Get-CegaLatestRelease $config
     if ([version]$latest.Version -le [version]$config.version) {
         Sync-CegaPublicDocuments $ApplicationHome $CurrentRoot
         Write-Host "Установщик уже актуален: $($config.version)."
-        if ((Get-CegaInstalledVersion $Game) -ne $config.version) {
-            $cache=Get-CegaChildPath $ApplicationHome 'package-cache'
+        $lock = Get-CegaReleaseLockHash $CurrentRoot
+        if (-not (Test-CegaInstallApplied $Game $config.version $lock)) {
+            $cache = Get-CegaChildPath $ApplicationHome 'package-cache'
             New-Item -ItemType Directory -Path $cache -Force | Out-Null
             Invoke-CegaReleaseInstall $CurrentRoot $Game $cache
             return $CurrentRoot
         }
         return $null
     }
-    Write-Host "GitHub: $($config.version) -> $($latest.Version). Скачивание и проверка..." -ForegroundColor Cyan
-    $stateRoot=Get-CegaChildPath $ApplicationHome '.cega'
-    New-Item -ItemType Directory -Path $stateRoot -Force | Out-Null
-    $work=Get-CegaChildPath $ApplicationHome ('.cega/download-'+[guid]::NewGuid().ToString('N'))
-    New-Item -ItemType Directory -Path $work | Out-Null
-    $zip=Join-Path $work 'CegaCompany.zip'
-    $checksum=$zip+'.sha256'
-    Get-CegaDownload $latest.ZipUrl $zip
-    Get-CegaDownload $latest.HashUrl $checksum
-    Test-CegaArchiveHash $zip $checksum $latest.Digest
-    $relative='.cega/releases/'+$latest.Version+'-'+[guid]::NewGuid().ToString('N').Substring(0,8)
-    $next=Get-CegaChildPath $ApplicationHome $relative
-    New-Item -ItemType Directory -Path (Split-Path -Parent $next) -Force | Out-Null
-    Expand-CegaRelease $zip $next
-    Test-CegaReleaseFiles $next $latest.Version $config.repository | Out-Null
-    $cache=Get-CegaChildPath $ApplicationHome 'package-cache'
-    New-Item -ItemType Directory -Path $cache -Force | Out-Null
-    Invoke-CegaReleaseInstall $next $Game $cache
+    $stored = Find-CegaVerifiedRelease $ApplicationHome $latest.Version $config.repository
+    if ($stored) {
+        $relative = '.cega/releases/' + $stored.Name
+        $next = Get-CegaChildPath $ApplicationHome $relative
+        Write-Host "Сборка $($latest.Version) уже проверена, повторная загрузка не нужна." -ForegroundColor Cyan
+    } else {
+        Write-Host "GitHub: $($config.version) -> $($latest.Version). Скачивание и проверка..." -ForegroundColor Cyan
+        $received = Receive-CegaRelease $ApplicationHome $latest $config.repository
+        $next = $received.Root
+        $relative = $received.Relative
+    }
+    $lock = Get-CegaReleaseLockHash $next
+    if (-not (Test-CegaInstallApplied $Game $latest.Version $lock)) {
+        $cache = Get-CegaChildPath $ApplicationHome 'package-cache'
+        New-Item -ItemType Directory -Path $cache -Force | Out-Null
+        Invoke-CegaReleaseInstall $next $Game $cache
+    }
     # Do not switch the startup pointer if downloading, verification or installation failed.
-    Write-CegaJson (Join-Path $stateRoot 'active.json') ([ordered]@{version=$latest.Version;relativePath=$relative;activatedAtUtc=[DateTime]::UtcNow.ToString('o')})
+    Write-CegaActivation $ApplicationHome $latest.Version $relative $lock
     Sync-CegaPublicDocuments $ApplicationHome $next
     Set-CegaReleaseVisibility $ApplicationHome
     Write-Host "ГОТОВО: установлена Cega Company $($latest.Version)." -ForegroundColor Green
@@ -288,7 +368,7 @@ function Restore-CegaRelease([string]$ApplicationHome, [string]$CurrentRoot, [st
     $stateRoot = Get-CegaChildPath $ApplicationHome '.cega'
     $active = Join-Path $stateRoot 'active.json'
     if ($Candidate.Relative) {
-        Write-CegaJson $active ([ordered]@{ version = [string]$Candidate.VersionText; relativePath = [string]$Candidate.Relative; activatedAtUtc = [DateTime]::UtcNow.ToString('o') })
+        Write-CegaActivation $ApplicationHome ([string]$Candidate.VersionText) ([string]$Candidate.Relative) (Get-CegaReleaseLockHash $Candidate.ReleaseRoot)
     } elseif (Test-Path -LiteralPath $active -PathType Leaf) {
         Remove-Item -LiteralPath $active -Force
     }
