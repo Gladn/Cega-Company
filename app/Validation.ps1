@@ -103,6 +103,10 @@ function Assert-CegaBuild([string]$BepRoot, [string[]]$PackageIds) {
     }
     $weather = Get-Content -LiteralPath (Join-Path $BepRoot 'config\mrov.WeatherRegistry.cfg') -Raw
     if (!$weather.Contains('First Day Clear Weather = true') -or !$weather.Contains('[Modded Weather: MajoraMoon]')) { throw 'Weather preset missing.' }
+    $insanity = Get-Content -LiteralPath (Join-Path $BepRoot 'config\com.insanitymod.lethalcompany.cfg') -Raw
+    if ($insanity -notmatch '(?m)^ParanoiaSpawnWeight[ \t]*=[ \t]*5[ \t]*\r?$') { throw 'Paranoia weather weight must be 5.' }
+    $inventory = Get-Content -LiteralPath (Join-Path $BepRoot 'config\org.lethalcompanymodding.shipinventoryupdated.cfg') -Raw
+    if ($inventory -notmatch '(?m)^MaxItemCount[ \t]*=[ \t]*100[ \t]*\r?$') { throw 'Ship inventory capacity must be 100.' }
     $legend = Get-Content -LiteralPath (Join-Path $BepRoot 'config\zigzag.legendweathers.cfg') -Raw
     if (!$legend.Contains('Enemy resurrection blacklist = Masked') -or !$legend.Contains('Remove Timer UI = false')) { throw 'Legend weather balance missing.' }
     $newPackages = @{
