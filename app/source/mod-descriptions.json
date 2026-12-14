@@ -456,9 +456,9 @@
   "localContent": [
     {
       "name": "CEGA Russian Text",
-      "version": "1.0.5",
+      "version": "1.0.6",
       "file": "extras/BepInEx/config/Translation/ru/Text/CegaCompany.txt",
-      "description": "Собственный словарь: 812 исходных пар, 1967 точных записей с вариантами регистра и 60 правил. Включает чат, подсказки, терминал, команду INFO, меню созвездий и цели Contracted."
+      "description": "Собственный словарь: 836 исходных пар, 2009 точных записей с вариантами регистра и 60 правил. Включает чат, подсказки, терминал, команду INFO по предметам и лунам, меню созвездий и цели Contracted. Названия лун остаются английскими."
     },
     {
       "name": "CEGA Russian Ship Inventory",
