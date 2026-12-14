@@ -20,6 +20,7 @@ namespace Dissonance {
  }
  public class DissonanceComms : UnityEngine.Component {
   public bool IsNetworkInitialized = true, IsMuted, IsDeafened;
+  public string LocalPlayerName;
   public float RemoteVoiceVolume = 1f;
   public readonly List<VoicePlayerState> Players = new List<VoicePlayerState>();
  }
@@ -107,6 +108,21 @@ namespace UnityEngine {
   public int samples { get { return pcm.Length / channels; } }
   public AudioClipLoadType loadType;
   public AudioDataLoadState loadState;
+  public static AudioClip Create(string clipName, int lengthSamples, int clipChannels, int clipFrequency, bool stream) {
+   AudioClip created = new AudioClip();
+   created.name = clipName;
+   created.channels = clipChannels;
+   created.frequency = clipFrequency;
+   created.pcm = new float[Math.Max(0, lengthSamples) * Math.Max(1, clipChannels)];
+   created.loadType = AudioClipLoadType.DecompressOnLoad;
+   created.loadState = AudioDataLoadState.Loaded;
+   return created;
+  }
+  public bool SetData(float[] data, int offset) {
+   if (data == null) return false;
+   for (int i = 0; i < data.Length && offset * channels + i < pcm.Length; i++) pcm[offset * channels + i] = data[i];
+   return true;
+  }
   public bool GetData(float[] buffer, int offset) {
    for (int i = 0; i < buffer.Length; i++) buffer[i] = pcm[(offset * channels + i) % pcm.Length];
    return true;

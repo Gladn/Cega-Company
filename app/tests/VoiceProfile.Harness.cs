@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
 using System.Reflection.Emit;
 using BepInEx.Configuration;
@@ -51,6 +52,90 @@ static class VoiceHarness {
   Assert(emitter.minDistance==2f && emitter.rolloffMode==AudioRolloffMode.Linear && emitter.dopplerLevel==0f,"Creature voice falloff or motion profile changed");
   CheckLevels(emitter);
   Call("AfterAttempt");Time.time=105;Assert(!(bool)Call("BeforeAttempt",behaviour),"Shared voice gap not respected");Time.time=111;Assert((bool)Call("BeforeAttempt",behaviour)&&ReferenceEquals(emitter,behaviour.audioSource),"Voice source leaked/recreated or cooldown never expired");
+  CheckLibrary(emitter);
   Console.WriteLine("PASS: recorded voice normalization, peak headroom, custom-sound bypass, 3D rolloff, emitter reuse and shared cooldown.");
+ }
+ static float[] Tone(int hz, double seconds, double rate) {
+  int count = (int)(hz * seconds);
+  float[] pcm = new float[count];
+  for (int i = 0; i < count; i++) pcm[i] = (float)Math.Sin(i * rate);
+  return pcm;
+ }
+ static void CheckLibrary(AudioSource emitter) {
+  string own = "peer-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  string dir = Path.Combine(Path.GetTempPath(), "cega-voices-" + Guid.NewGuid().ToString("N"));
+  VoiceLibrary.UseFolder(dir, own);
+  Assert(VoiceLibrary.Weight(0) == 4d && Math.Abs(VoiceLibrary.Weight(1) - 0.5d) < 1e-9 && Math.Abs(VoiceLibrary.Weight(5) - (1d / 6d)) < 1e-9, "Phrase weights changed");
+  Assert(VoiceLibrary.Capture(Tone(8000, 1.0, 0.2), 8000, own, 1) == 0, "A clip under 1.5s entered the library");
+  float[] edged = new float[8000 * 3];
+  for (int i = 4000; i < 20000; i++) edged[i] = (i % 2 == 0) ? 0.5f : -0.5f;
+  Assert(VoiceLibrary.Capture(edged, 8000, own, 10) == 1, "Trimmed speech was dropped");
+  VoiceLibrary.Phrase trimmed = VoiceLibrary.ChoosePhrase();
+  Assert(trimmed != null && trimmed.Pcm != null && trimmed.Pcm.Length >= 15000 && trimmed.Pcm.Length <= 17000, "Silence was not trimmed to about two seconds");
+  string splitDir = dir + "-split";
+  VoiceLibrary.UseFolder(splitDir, own);
+  Assert(VoiceLibrary.Capture(Tone(8000, 8, 0.11), 8000, own, 20) == 2, "An 8s line was not cut into 6s and 2s");
+  Assert(VoiceLibrary.Capture(Tone(8000, 7, 0.17), 8000, own, 40) == 1, "A short tail was kept");
+  string dupDir = dir + "-dup";
+  VoiceLibrary.UseFolder(dupDir, own);
+  float[] once = Tone(8000, 2, 0.23);
+  Assert(VoiceLibrary.Capture(once, 8000, own, 50) == 1 && VoiceLibrary.Capture(once, 8000, own, 60) == 0 && VoiceLibrary.Count == 1, "A near-duplicate took a second slot");
+  string fifoDir = dir + "-fifo";
+  VoiceLibrary.UseFolder(fifoDir, own);
+  Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.03), 8000, own, 1) == 1, "Oldest phrase was not stored");
+  for (int i = 0; i < 60; i++) Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.04 + i * 0.004), 8000, own, 1000 + i) == 1, "Distinct phrase " + i + " was rejected");
+  bool oldestKept = false;
+  for (int i = 0; i < VoiceLibrary.Phrases.Count; i++) if (VoiceLibrary.Phrases[i].CreatedUtc == 1) oldestKept = true;
+  Assert(VoiceLibrary.Count == 60 && !oldestKept, "The oldest phrase was not evicted at 60");
+  string pickDir = dir + "-pick";
+  string bobPeer = VoiceLibrary.PeerForRecording("Decoded_Bob_4_99.wav", own, "Alice");
+  string otherPeer = VoiceLibrary.PeerForRecording("C:/x/Decoded_Cool_Name_8_99.wav", own, "Alice");
+  Assert(VoiceLibrary.PeerForRecording("MicrophoneRawAudio_5.wav", own, "Alice") == own, "Local microphone was not tagged with the CEGA peer id");
+  Assert(VoiceLibrary.PeerForRecording("Output_Alice_1_2.wav", own, "Alice") == own, "The local player's own playback was not tagged with the CEGA peer id");
+  Assert(bobPeer.StartsWith("peer-") && bobPeer.IndexOf("Bob") < 0 && bobPeer != own && bobPeer != otherPeer, "Remote speaker id leaked a name or collided");
+  VoiceLibrary.UseFolder(pickDir, own);
+  Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.21), 8000, own, 10) == 1, "First local phrase missing");
+  Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.31), 8000, own, 11) == 1, "Second local phrase missing");
+  Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.41), 8000, bobPeer, 12) == 1, "Remote phrase missing");
+  VoiceLibrary.SetActivePeer(own);
+  VoiceLibrary.Unit = delegate { return 0; };
+  VoiceLibrary.Phrase first = VoiceLibrary.ChoosePhrase();
+  VoiceLibrary.ForgetLast();
+  VoiceLibrary.Unit = delegate { return 0.5; };
+  VoiceLibrary.Phrase preferred = VoiceLibrary.ChoosePhrase();
+  Assert(first != null && preferred != null && preferred.Id != first.Id && preferred.PlayCount == 1 && preferred.PeerId == own, "A fresh phrase was not preferred over one already played");
+  VoiceLibrary.Unit = delegate { return 0; };
+  VoiceLibrary.Phrase repeated = VoiceLibrary.ChoosePhrase();
+  Assert(repeated != null && repeated.Id != preferred.Id && repeated.PeerId == own, "The mimic repeated the line it just played or mixed speakers");
+  for (int i = 0; i < 8; i++) Assert(VoiceLibrary.ChoosePhrase().PeerId == own, "Playback left the active speaker");
+  VoiceLibrary.Unit = delegate { return 0.99; };
+  VoiceLibrary.SetActivePeer("peer-missingpeer");
+  VoiceLibrary.Phrase switched = VoiceLibrary.ChoosePhrase();
+  Assert(switched != null && switched.PeerId == bobPeer && VoiceLibrary.ActivePeer == bobPeer, "An empty speaker was not replaced");
+  string index = File.ReadAllText(Path.Combine(pickDir, "index.tsv"));
+  Assert(index.IndexOf("Bob") < 0 && index.IndexOf("Alice") < 0 && index.IndexOf(bobPeer) >= 0, "The voice index stored a player name");
+  int remembered = VoiceLibrary.Count;
+  string active = VoiceLibrary.ActivePeer;
+  VoiceLibrary.UseFolder(pickDir, own);
+  Assert(VoiceLibrary.Count == remembered && VoiceLibrary.ActivePeer == active, "The library did not survive a reload");
+  VoiceLibrary.Unit = null;
+  string playDir = dir + "-play";
+  VoiceLibrary.UseFolder(playDir, own);
+  var custom = new AudioClip { name = "MicrophoneRawAudio_9", pcm = Tone(8000, 2, 0.27), frequency = 8000 };
+  Call("SampleTaken", true, false);
+  Call("PlayCreatureSample", emitter, custom);
+  Assert(VoiceLibrary.Count == 0, "A custom sound entered the voice library");
+  object request = new object();
+  Call("RememberAudioUri", "file:///C:/Game/Dissonance_Diagnostics/Decoded_Bob_4_99.wav", request);
+  var named = new AudioClip { name = "clip" };
+  Call("NameLoadedClip", request, named);
+  Assert(named.name.IndexOf("Decoded_Bob_4_99") >= 0, "A loaded recording lost the speaker file name");
+  Call("RememberAudioUri", "file:///C:/other/music.wav", request);
+  Call("NameLoadedClip", request, named);
+  Assert(named.name.IndexOf("music.wav") < 0, "An unrelated download was renamed");
+  Call("SampleTaken", true, true);
+  Call("PlayCreatureSample", emitter, custom);
+  Assert(VoiceLibrary.Count == 1 && VoiceLibrary.Phrases[0].PeerId == own, "A recording was not archived under the speaker peer id");
+  try { Directory.Delete(dir, true); Directory.Delete(splitDir, true); Directory.Delete(dupDir, true); Directory.Delete(fifoDir, true); Directory.Delete(pickDir, true); Directory.Delete(playDir, true); } catch (Exception) {}
  }
 }

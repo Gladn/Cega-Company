@@ -19,11 +19,13 @@ namespace CEGACompany
         private static float nextVoice;
         private static EnemyAI attempting;
         private static bool normalizeSample;
+        private static bool archiveSample;
         private const float VoiceRange = 30f;
         private const float ReferenceVolume = 0.8f;
         private const float TargetRms = 0.11f;
         private const float PeakLimit = 0.85f;
         private static readonly HashSet<string> reported = new HashSet<string>();
+        private static readonly Dictionary<int, string> clipUris = new Dictionary<int, string>();
         private sealed class Emitter { public AudioSource Source; }
         private sealed class MaskVisuals { public readonly List<Renderer> Renderers = new List<Renderer>(); }
         private static readonly ConditionalWeakTable<EnemyAI, Emitter> emitters = new ConditionalWeakTable<EnemyAI, Emitter>();
@@ -55,6 +57,15 @@ namespace CEGACompany
                 postfix: new HarmonyMethod(typeof(VoiceProfile), "AfterAttempt"),
                 transpiler: new HarmonyMethod(typeof(VoiceProfile), "MatchPlaybackLevel"));
             harmony.Patch(sample, postfix: new HarmonyMethod(typeof(VoiceProfile), "SampleTaken"));
+            Type multimedia = AccessTools.TypeByName("UnityEngine.Networking.UnityWebRequestMultimedia");
+            MethodInfo loadClip = multimedia == null ? null : AccessTools.Method(multimedia, "GetAudioClip", new[] { typeof(string), typeof(AudioType) });
+            Type handler = AccessTools.TypeByName("UnityEngine.Networking.DownloadHandlerAudioClip");
+            MethodInfo content = handler == null ? null : AccessTools.Method(handler, "GetContent");
+            if (loadClip != null && content != null)
+            {
+                harmony.Patch(loadClip, postfix: new HarmonyMethod(typeof(VoiceProfile), "RememberAudioUri"));
+                harmony.Patch(content, postfix: new HarmonyMethod(typeof(VoiceProfile), "NameLoadedClip"));
+            }
             foreach (string method in new string[] { "Update", "SetMaskType", "SetMaskGlow", "SetVisibilityOfMaskedEnemy" })
                 harmony.Patch(AccessTools.Method(typeof(MaskedPlayerEnemy), method), postfix: new HarmonyMethod(typeof(VoiceProfile), "HideMaskVisuals"));
         }
@@ -105,11 +116,12 @@ namespace CEGACompany
             if (listener == null || (enemy.transform.position - listener.position).sqrMagnitude >= VoiceRange * VoiceRange) return false;
             EnsureVoice(__instance, enemy); attempting = enemy; return true;
         }
-        private static void AfterAttempt() { attempting = null; normalizeSample = false; }
+        private static void AfterAttempt() { attempting = null; normalizeSample = false; archiveSample = false; }
         private static void SampleTaken(bool __result, ref bool shouldDestroyAfterPlay)
         {
             if (!__result || attempting == null) return;
             // Skinwalkers consumes recorded samples; custom sounds stay in its cache.
+            archiveSample = shouldDestroyAfterPlay;
             normalizeSample = normalizeRecordings.Value && shouldDestroyAfterPlay;
             float gap = sharedGap.Value;
             if (float.IsNaN(gap) || float.IsInfinity(gap)) gap = 10f;
@@ -138,7 +150,43 @@ namespace CEGACompany
 
         private static void PlayCreatureSample(AudioSource source, AudioClip clip)
         {
-            source.PlayOneShot(clip, normalizeSample ? RecordingGain(clip) : 1f);
+            AudioClip played = clip;
+            if (archiveSample)
+            {
+                VoiceLibrary.Remember(clip, SpeakerOf(clip));
+                AudioClip stored = VoiceLibrary.ChooseClip();
+                if (stored != null) played = stored;
+            }
+            source.PlayOneShot(played, normalizeSample ? RecordingGain(played) : 1f);
+        }
+
+        private static void RememberAudioUri(string uri, object __result)
+        {
+            if (uri == null || __result == null || uri.IndexOf("Dissonance_Diagnostics", StringComparison.OrdinalIgnoreCase) < 0) return;
+            if (clipUris.Count > 32) clipUris.Clear();
+            clipUris[System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(__result)] = uri;
+        }
+
+        private static void NameLoadedClip(object __0, AudioClip __result)
+        {
+            if (__0 == null || __result == null) return;
+            int key = System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(__0);
+            string uri;
+            if (!clipUris.TryGetValue(key, out uri)) return;
+            clipUris.Remove(key);
+            string current = __result.name;
+            if (current != null && (current.IndexOf("Decoded_", StringComparison.Ordinal) >= 0 || current.IndexOf("Output_", StringComparison.Ordinal) >= 0 || current.IndexOf("MicrophoneRawAudio", StringComparison.Ordinal) >= 0 || current.IndexOf("PreprocessorOutputAudio", StringComparison.Ordinal) >= 0))
+                return;
+            __result.name = uri;
+        }
+
+        private static string SpeakerOf(AudioClip clip)
+        {
+            string localName = "";
+            StartOfRound round = StartOfRound.Instance;
+            if (round != null && round.voiceChatModule != null && round.voiceChatModule.LocalPlayerName != null)
+                localName = round.voiceChatModule.LocalPlayerName;
+            return VoiceLibrary.PeerForRecording(clip == null ? null : clip.name, VoiceLibrary.LocalPeer, localName);
         }
 
         private static float RecordingGain(AudioClip clip)

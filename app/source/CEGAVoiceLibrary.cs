@@ -1,0 +1,539 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using UnityEngine;
+
+namespace CEGACompany
+{
+    internal static class VoiceLibrary
+    {
+        internal const int Capacity = 60;
+        private const float MinSeconds = 1.5f;
+        private const float MaxSeconds = 6f;
+        private const int MaxCaptureSeconds = 60;
+
+        internal sealed class Phrase
+        {
+            public string Id;
+            public string PeerId;
+            public string Fingerprint;
+            public long CreatedUtc;
+            public long LastPlayedUtc;
+            public int PlayCount;
+            public int Frequency;
+            public float[] Pcm;
+        }
+
+        private static readonly List<Phrase> phrases = new List<Phrase>();
+        private static readonly System.Random rng = new System.Random();
+        private static string folder;
+        private static string clipsFolder;
+        private static string localPeer = "";
+        private static string activePeer;
+        private static string lastPlayedId;
+        internal static Func<double> Unit = null;
+
+        internal static int Count { get { return phrases.Count; } }
+        internal static string ActivePeer { get { return activePeer; } }
+        internal static string LocalPeer { get { return localPeer; } }
+        internal static IList<Phrase> Phrases { get { return phrases; } }
+
+        internal static double Weight(int playCount)
+        {
+            if (playCount <= 0) return 4d;
+            return 1d / (1d + playCount);
+        }
+
+        internal static void OpenDefault()
+        {
+            string root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string company = Path.Combine(root, "CEGA Company");
+            UseFolder(Path.Combine(company, "Voices"), ReadPeer(Path.Combine(company, "Diagnostics", "peer-id")));
+        }
+
+        internal static void UseFolder(string path, string peer)
+        {
+            folder = path;
+            clipsFolder = Path.Combine(path, "clips");
+            localPeer = peer == null ? "" : peer;
+            phrases.Clear();
+            activePeer = null;
+            lastPlayedId = null;
+            try
+            {
+                Directory.CreateDirectory(clipsFolder);
+                Load();
+            }
+            catch (Exception)
+            {
+                phrases.Clear();
+            }
+        }
+
+        internal static string PeerForRecording(string clipName, string ownPeer, string localPlayerName)
+        {
+            if (ownPeer == null || ownPeer.Length == 0) ownPeer = "peer-local";
+            string stem = FileStem(clipName);
+            if (stem.Length == 0 || stem.StartsWith("MicrophoneRawAudio", StringComparison.Ordinal) || stem.StartsWith("PreprocessorOutputAudio", StringComparison.Ordinal))
+                return ownPeer;
+            string speaker = SpeakerFromDiagnostic(stem);
+            if (speaker == null) return Anonymous(stem);
+            if (localPlayerName != null && localPlayerName.Length > 0 && string.Equals(speaker, localPlayerName, StringComparison.Ordinal))
+                return ownPeer;
+            return Anonymous(speaker);
+        }
+
+        internal static int Capture(float[] mono, int frequency, string peerId, long createdUtc)
+        {
+            if (folder == null || mono == null || !ValidPeer(peerId) || frequency < 8000 || frequency > 96000) return 0;
+            List<float[]> slices = Slice(mono, frequency);
+            int added = 0;
+            for (int i = 0; i < slices.Count; i++)
+                if (Store(slices[i], frequency, peerId, createdUtc + i)) added++;
+            return added;
+        }
+
+        internal static void Remember(AudioClip clip, string peerId)
+        {
+            if (folder == null || clip == null) return;
+            float[] mono = ReadMono(clip);
+            if (mono == null) return;
+            Capture(mono, clip.frequency, peerId, DateTime.UtcNow.Ticks);
+        }
+
+        internal static Phrase ChoosePhrase()
+        {
+            if (phrases.Count == 0) return null;
+            List<Phrase> owned = PhrasesOf(activePeer);
+            if (owned.Count == 0)
+            {
+                activePeer = PickPeer();
+                owned = PhrasesOf(activePeer);
+            }
+            if (owned.Count == 0) return null;
+            List<Phrase> pool = new List<Phrase>();
+            for (int i = 0; i < owned.Count; i++)
+            {
+                if (owned.Count > 1 && owned[i].Id == lastPlayedId) continue;
+                pool.Add(owned[i]);
+            }
+            if (pool.Count == 0) pool = owned;
+            Phrase pick = Weighted(pool);
+            pick.PlayCount++;
+            pick.LastPlayedUtc = DateTime.UtcNow.Ticks;
+            lastPlayedId = pick.Id;
+            Save();
+            return pick;
+        }
+
+        internal static AudioClip ChooseClip()
+        {
+            Phrase phrase = ChoosePhrase();
+            if (phrase == null || phrase.Pcm == null || phrase.Pcm.Length == 0) return null;
+            AudioClip clip = AudioClip.Create("cega-voice", phrase.Pcm.Length, 1, phrase.Frequency, false);
+            if (clip == null) return null;
+            clip.SetData(phrase.Pcm, 0);
+            return clip;
+        }
+
+        internal static void SetActivePeer(string peer) { activePeer = peer; }
+        internal static void ForgetLast() { lastPlayedId = null; }
+
+        private static Phrase Weighted(List<Phrase> pool)
+        {
+            double total = 0;
+            for (int i = 0; i < pool.Count; i++) total += Weight(pool[i].PlayCount);
+            double cursor = NextUnit() * total;
+            for (int i = 0; i < pool.Count; i++)
+            {
+                cursor -= Weight(pool[i].PlayCount);
+                if (cursor <= 0) return pool[i];
+            }
+            return pool[pool.Count - 1];
+        }
+
+        private static string PickPeer()
+        {
+            List<string> peers = new List<string>();
+            List<double> weights = new List<double>();
+            for (int i = 0; i < phrases.Count; i++)
+            {
+                int at = peers.IndexOf(phrases[i].PeerId);
+                if (at < 0)
+                {
+                    peers.Add(phrases[i].PeerId);
+                    weights.Add(Weight(phrases[i].PlayCount));
+                }
+                else weights[at] += Weight(phrases[i].PlayCount);
+            }
+            if (peers.Count == 0) return null;
+            double total = 0;
+            for (int i = 0; i < weights.Count; i++) total += weights[i];
+            double cursor = NextUnit() * total;
+            for (int i = 0; i < peers.Count; i++)
+            {
+                cursor -= weights[i];
+                if (cursor <= 0) return peers[i];
+            }
+            return peers[peers.Count - 1];
+        }
+
+        private static List<Phrase> PhrasesOf(string peer)
+        {
+            List<Phrase> owned = new List<Phrase>();
+            if (peer == null) return owned;
+            for (int i = 0; i < phrases.Count; i++)
+                if (phrases[i].PeerId == peer) owned.Add(phrases[i]);
+            return owned;
+        }
+
+        private static bool Store(float[] pcm, int frequency, string peerId, long createdUtc)
+        {
+            string fingerprint = Fingerprint(pcm, frequency);
+            for (int i = 0; i < phrases.Count; i++)
+                if (phrases[i].Fingerprint == fingerprint) return false;
+            while (phrases.Count >= Capacity) RemoveOldest();
+            Phrase phrase = new Phrase();
+            phrase.Id = Guid.NewGuid().ToString("N");
+            phrase.PeerId = peerId;
+            phrase.Fingerprint = fingerprint;
+            phrase.CreatedUtc = createdUtc;
+            phrase.Frequency = frequency;
+            phrase.Pcm = pcm;
+            try
+            {
+                WriteWav(Path.Combine(clipsFolder, phrase.Id + ".wav"), pcm, frequency);
+                phrases.Add(phrase);
+                Save();
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        private static void RemoveOldest()
+        {
+            int oldest = 0;
+            for (int i = 1; i < phrases.Count; i++)
+            {
+                if (phrases[i].CreatedUtc < phrases[oldest].CreatedUtc ||
+                    (phrases[i].CreatedUtc == phrases[oldest].CreatedUtc && string.CompareOrdinal(phrases[i].Id, phrases[oldest].Id) < 0))
+                    oldest = i;
+            }
+            try { File.Delete(Path.Combine(clipsFolder, phrases[oldest].Id + ".wav")); }
+            catch (Exception) { }
+            if (phrases[oldest].Id == lastPlayedId) lastPlayedId = null;
+            phrases.RemoveAt(oldest);
+        }
+
+        private static List<float[]> Slice(float[] mono, int frequency)
+        {
+            List<float[]> slices = new List<float[]>();
+            int start;
+            int end;
+            Trim(mono, frequency, out start, out end);
+            int min = (int)(frequency * MinSeconds);
+            int max = frequency * (int)MaxSeconds;
+            if (end - start < min) return slices;
+            int offset = start;
+            while (offset + min <= end && slices.Count < 10)
+            {
+                int take = Math.Min(max, end - offset);
+                if (take < min) break;
+                float[] slice = new float[take];
+                Array.Copy(mono, offset, slice, 0, take);
+                slices.Add(slice);
+                offset += take;
+                if (end - offset < min) break;
+            }
+            return slices;
+        }
+
+        private static void Trim(float[] mono, int frequency, out int start, out int end)
+        {
+            int window = Math.Max(1, frequency / 50);
+            start = 0;
+            end = mono.Length;
+            int last = mono.Length - window;
+            if (last < 0) return;
+            for (int i = 0; i <= last; i += window)
+            {
+                if (Audible(mono, i, window)) { start = i; break; }
+                start = mono.Length;
+            }
+            for (int i = last; i >= 0; i -= window)
+            {
+                if (Audible(mono, i, window)) { end = Math.Min(mono.Length, i + window); break; }
+                end = 0;
+            }
+            if (end < start) end = start;
+        }
+
+        private static bool Audible(float[] mono, int offset, int count)
+        {
+            double energy = 0;
+            for (int i = 0; i < count; i++)
+            {
+                float value = mono[offset + i];
+                energy += value * value;
+            }
+            return energy >= count * 0.0001;
+        }
+
+        private static float[] ReadMono(AudioClip clip)
+        {
+            if (clip.channels < 1 || clip.channels > 2 || clip.frequency < 8000 || clip.frequency > 96000) return null;
+            if (clip.loadType != AudioClipLoadType.DecompressOnLoad || clip.loadState != AudioDataLoadState.Loaded) return null;
+            int frames = clip.samples;
+            int cap = clip.frequency * MaxCaptureSeconds;
+            if (frames > cap) frames = cap;
+            if (frames <= 0) return null;
+            float[] interleaved = new float[frames * clip.channels];
+            if (!clip.GetData(interleaved, 0)) return null;
+            if (clip.channels == 1) return interleaved;
+            float[] mono = new float[frames];
+            for (int i = 0; i < frames; i++) mono[i] = 0.5f * (interleaved[i * 2] + interleaved[i * 2 + 1]);
+            return mono;
+        }
+
+        private static string Fingerprint(float[] pcm, int frequency)
+        {
+            StringBuilder text = new StringBuilder();
+            text.Append(pcm.Length / frequency);
+            text.Append(':');
+            int points = 64;
+            for (int point = 0; point < points; point++)
+            {
+                int at = point == points - 1 ? pcm.Length - 1 : point * pcm.Length / points;
+                float value = pcm[at];
+                if (value > 1f) value = 1f;
+                if (value < -1f) value = -1f;
+                int quantized = (int)Math.Round((value + 1d) * 7.5d);
+                if (quantized < 0) quantized = 0;
+                if (quantized > 15) quantized = 15;
+                text.Append(quantized.ToString("x"));
+            }
+            return text.ToString();
+        }
+
+        private static string SpeakerFromDiagnostic(string stem)
+        {
+            string body = null;
+            if (stem.StartsWith("Decoded_", StringComparison.Ordinal)) body = stem.Substring("Decoded_".Length);
+            else if (stem.StartsWith("Output_", StringComparison.Ordinal)) body = stem.Substring("Output_".Length);
+            else return null;
+            int last = body.LastIndexOf('_');
+            if (last <= 0) return null;
+            int previous = body.LastIndexOf('_', last - 1);
+            if (previous <= 0) return null;
+            if (!AllDigits(body.Substring(last + 1)) || !AllDigits(body.Substring(previous + 1, last - previous - 1))) return null;
+            string speaker = body.Substring(0, previous);
+            return speaker.Length == 0 ? null : speaker;
+        }
+
+        private static string Anonymous(string text)
+        {
+            using (SHA256 sha = SHA256.Create())
+            {
+                byte[] hash = sha.ComputeHash(Encoding.UTF8.GetBytes(text));
+                char[] hex = new char[32];
+                for (int i = 0; i < 16; i++)
+                {
+                    hex[i * 2] = Hex(hash[i] >> 4);
+                    hex[i * 2 + 1] = Hex(hash[i] & 15);
+                }
+                return "peer-" + new string(hex);
+            }
+        }
+
+        private static char Hex(int value) { return (char)(value < 10 ? '0' + value : 'a' + value - 10); }
+
+        private static bool AllDigits(string text)
+        {
+            if (text.Length == 0) return false;
+            for (int i = 0; i < text.Length; i++) if (text[i] < '0' || text[i] > '9') return false;
+            return true;
+        }
+
+        private static bool ValidPeer(string peer)
+        {
+            return peer != null && peer.StartsWith("peer-", StringComparison.Ordinal) && peer.Length >= 8 && peer.Length <= 80 && peer.IndexOf('\t') < 0 && peer.IndexOf('\n') < 0 && peer.IndexOf('\r') < 0;
+        }
+
+        private static string FileStem(string clipName)
+        {
+            if (clipName == null) return "";
+            string text = clipName.Replace('\\', '/');
+            int query = text.IndexOf('?');
+            if (query >= 0) text = text.Substring(0, query);
+            int slash = text.LastIndexOf('/');
+            if (slash >= 0) text = text.Substring(slash + 1);
+            if (text.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)) text = text.Substring(0, text.Length - 4);
+            return text;
+        }
+
+        private static string ReadPeer(string path)
+        {
+            try
+            {
+                if (File.Exists(path))
+                {
+                    string saved = File.ReadAllText(path).Trim();
+                    if (ValidPeer(saved)) return saved;
+                }
+            }
+            catch (Exception) { }
+            return "peer-" + Guid.NewGuid().ToString("N");
+        }
+
+        private static double NextUnit()
+        {
+            double value = Unit != null ? Unit() : rng.NextDouble();
+            if (value < 0) return 0;
+            if (value > 0.999999) return 0.999999;
+            return value;
+        }
+
+        private static void Load()
+        {
+            string index = Path.Combine(folder, "index.tsv");
+            if (!File.Exists(index)) return;
+            string[] lines = File.ReadAllText(index, Encoding.UTF8).Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            if (lines.Length == 0 || lines[0].Trim() != "1") return;
+            List<Phrase> loaded = new List<Phrase>();
+            string loadedActive = null;
+            string loadedLast = null;
+            for (int i = 1; i < lines.Length; i++)
+            {
+                string line = lines[i].Trim('\r');
+                if (line.StartsWith("A\t", StringComparison.Ordinal)) loadedActive = line.Substring(2);
+                else if (line.StartsWith("L\t", StringComparison.Ordinal)) loadedLast = line.Substring(2);
+                else if (line.StartsWith("P\t", StringComparison.Ordinal))
+                {
+                    string[] parts = line.Split('\t');
+                    if (parts.Length != 8) continue;
+                    Phrase phrase = new Phrase();
+                    phrase.Id = parts[1];
+                    if (!long.TryParse(parts[2], out phrase.CreatedUtc) || !long.TryParse(parts[3], out phrase.LastPlayedUtc) || !int.TryParse(parts[4], out phrase.PlayCount) || !int.TryParse(parts[7], out phrase.Frequency)) continue;
+                    phrase.PeerId = parts[5];
+                    phrase.Fingerprint = parts[6];
+                    if (!ValidPeer(phrase.PeerId)) continue;
+                    float[] pcm = ReadWav(Path.Combine(clipsFolder, phrase.Id + ".wav"), phrase.Frequency);
+                    if (pcm == null) continue;
+                    phrase.Pcm = pcm;
+                    loaded.Add(phrase);
+                }
+            }
+            phrases.Clear();
+            phrases.AddRange(loaded);
+            activePeer = loadedActive;
+            lastPlayedId = loadedLast;
+            Sweep();
+        }
+
+        private static void Save()
+        {
+            if (folder == null) return;
+            try
+            {
+                StringBuilder body = new StringBuilder();
+                body.Append("1\n");
+                if (activePeer != null) body.Append("A\t").Append(activePeer).Append('\n');
+                if (lastPlayedId != null) body.Append("L\t").Append(lastPlayedId).Append('\n');
+                for (int i = 0; i < phrases.Count; i++)
+                {
+                    Phrase phrase = phrases[i];
+                    body.Append("P\t").Append(phrase.Id).Append('\t').Append(phrase.CreatedUtc).Append('\t').Append(phrase.LastPlayedUtc).Append('\t').Append(phrase.PlayCount).Append('\t').Append(phrase.PeerId).Append('\t').Append(phrase.Fingerprint).Append('\t').Append(phrase.Frequency).Append('\n');
+                }
+                string index = Path.Combine(folder, "index.tsv");
+                string temp = index + ".tmp";
+                File.WriteAllText(temp, body.ToString(), new UTF8Encoding(false));
+                if (File.Exists(index)) File.Replace(temp, index, null);
+                else File.Move(temp, index);
+                Sweep();
+            }
+            catch (Exception) { }
+        }
+
+        private static void Sweep()
+        {
+            try
+            {
+                string[] files = Directory.GetFiles(clipsFolder, "*.wav");
+                for (int i = 0; i < files.Length; i++)
+                {
+                    string name = Path.GetFileNameWithoutExtension(files[i]);
+                    bool known = false;
+                    for (int p = 0; p < phrases.Count; p++) if (phrases[p].Id == name) { known = true; break; }
+                    if (!known) File.Delete(files[i]);
+                }
+            }
+            catch (Exception) { }
+        }
+
+        private static void WriteWav(string path, float[] pcm, int frequency)
+        {
+            using (FileStream stream = new FileStream(path, FileMode.Create, FileAccess.Write))
+            using (BinaryWriter writer = new BinaryWriter(stream))
+            {
+                int data = pcm.Length * 2;
+                writer.Write(Encoding.ASCII.GetBytes("RIFF"));
+                writer.Write(36 + data);
+                writer.Write(Encoding.ASCII.GetBytes("WAVE"));
+                writer.Write(Encoding.ASCII.GetBytes("fmt "));
+                writer.Write(16);
+                writer.Write((short)1);
+                writer.Write((short)1);
+                writer.Write(frequency);
+                writer.Write(frequency * 2);
+                writer.Write((short)2);
+                writer.Write((short)16);
+                writer.Write(Encoding.ASCII.GetBytes("data"));
+                writer.Write(data);
+                for (int i = 0; i < pcm.Length; i++)
+                {
+                    float sample = pcm[i];
+                    if (sample > 1f) sample = 1f;
+                    if (sample < -1f) sample = -1f;
+                    writer.Write((short)Math.Round(sample * 32767d));
+                }
+            }
+        }
+
+        private static float[] ReadWav(string path, int frequency)
+        {
+            try
+            {
+                if (!File.Exists(path)) return null;
+                byte[] bytes = File.ReadAllBytes(path);
+                int data = -1;
+                for (int i = 12; i + 8 < bytes.Length; i++)
+                {
+                    if (bytes[i] == 'd' && bytes[i + 1] == 'a' && bytes[i + 2] == 't' && bytes[i + 3] == 'a')
+                    {
+                        data = i + 8;
+                        break;
+                    }
+                }
+                if (data < 0 || (bytes.Length - data) % 2 != 0) return null;
+                int samples = (bytes.Length - data) / 2;
+                if (samples < frequency) return null;
+                float[] pcm = new float[samples];
+                for (int i = 0; i < samples; i++)
+                {
+                    short value = BitConverter.ToInt16(bytes, data + i * 2);
+                    pcm[i] = value / 32768f;
+                }
+                return pcm;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+    }
+}
