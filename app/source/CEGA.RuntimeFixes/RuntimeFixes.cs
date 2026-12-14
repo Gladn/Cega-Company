@@ -2,7 +2,7 @@ using BepInEx;
 
 namespace CEGACompany
 {
-    [BepInPlugin(PluginId, "CEGA Runtime Fixes", "1.3.6")]
+    [BepInPlugin(PluginId, "CEGA Runtime Fixes", "1.3.7")]
     [BepInDependency("LCBetterSaves", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("rectorado.JKConfig", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("imabatby.lethallevelloader", BepInDependency.DependencyFlags.SoftDependency)]
@@ -43,6 +43,8 @@ namespace CEGACompany
                 "Avoid network parent updates from local-only pickup visuals.", PickupParentFix.Install);
             patches.Register("Ship", "SpectatorCamera",
                 "Guard spectator camera switches and cleanup.", SpectatorCameraFix.Install);
+            patches.Register("Ship", "PhysicsRegion",
+                "Skip player-physics cleanup after the players are already destroyed.", PhysicsRegionFix.Install);
             patches.Register("Audio", "ExtractionAudio",
                 "Correct LGU evacuation voice categories and guard clip indices.", ExtractionAudioFix.Install);
             patches.Register("Ship", "EmoteCamera",

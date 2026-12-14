@@ -14,7 +14,7 @@ using UnityEngine.SceneManagement;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.backgroundmusic", "CEGA Minecraft Background", "1.1.2")]
+    [BepInPlugin("cega.company.backgroundmusic", "CEGA Minecraft Background", "1.1.3")]
     public sealed class BackgroundMusic : BaseUnityPlugin
     {
         private ConfigEntry<bool> enabledMusic;
@@ -44,6 +44,10 @@ namespace CEGACompany
         private FieldInfo menuClipField;
         private Type boomboxType;
         private FieldInfo boomboxSourceField;
+        private Type jukeboxType;
+        private FieldInfo jukeboxPowerField;
+        private FieldInfo jukeboxAudioField;
+        private UnityEngine.Object[] cachedJukeboxes = new UnityEngine.Object[0];
         private UnityEngine.Object cachedMenu;
         private bool menuSearched;
         private UnityEngine.Object[] cachedBoomboxes = new UnityEngine.Object[0];
@@ -83,6 +87,12 @@ namespace CEGACompany
             }
             boomboxType = AccessTools.TypeByName("BoomboxItem");
             if (boomboxType != null) boomboxSourceField = AccessTools.Field(boomboxType, "boomboxAudio");
+            jukeboxType = AccessTools.TypeByName("LethalCasino.Custom.Jukebox");
+            if (jukeboxType != null)
+            {
+                jukeboxPowerField = AccessTools.Field(jukeboxType, "powerOn");
+                jukeboxAudioField = AccessTools.Field(jukeboxType, "audioSource");
+            }
             SceneManager.sceneLoaded += OnSceneLoaded;
             Logger.LogInfo("Minecraft background ready: " + tracks.Length + " tracks. F6 toggle, F7 next. Independent from boombox playback.");
             StartCoroutine(Playlist());
@@ -118,6 +128,7 @@ namespace CEGACompany
                 if (enabledMusic.Value) SuppressMenuLoop();
                 else RestoreMenuLoop();
                 duck = enabledMusic.Value && duckNearBoombox.Value && NearbyBoomboxPlaying();
+                RefreshCasinoJukeboxes();
             }
             UpdateVoiceGain(round);
             float targetVolume = TargetVolume(round);
@@ -126,7 +137,7 @@ namespace CEGACompany
 
         private float TargetVolume(StartOfRound round)
         {
-            if (!enabledMusic.Value) return 0f;
+            if (!enabledMusic.Value || CasinoMusicPlaying()) return 0f;
             float locationVolume = InsideFacility(round) ? facilityVolume.Value : volume.Value;
             return locationVolume * Math.Min(duck ? 0.1f : 1f, voiceGain);
         }
@@ -304,11 +315,32 @@ namespace CEGACompany
             return false;
         }
 
+        private void RefreshCasinoJukeboxes()
+        {
+            if (jukeboxType == null) return;
+            cachedJukeboxes = UnityEngine.Object.FindObjectsOfType(jukeboxType);
+        }
+
+        private bool CasinoMusicPlaying()
+        {
+            if (jukeboxPowerField == null || jukeboxAudioField == null) return false;
+            foreach (UnityEngine.Object box in cachedJukeboxes)
+            {
+                if (box == null) continue;
+                object power = jukeboxPowerField.GetValue(box);
+                if (!(power is bool) || !(bool)power) continue;
+                AudioSource audio = jukeboxAudioField.GetValue(box) as AudioSource;
+                if (audio != null && audio.isPlaying && audio.volume > 0.001f) return true;
+            }
+            return false;
+        }
+
         private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
             menuSearched = false;
             cachedMenu = null;
             cachedBoomboxes = new UnityEngine.Object[0];
+            cachedJukeboxes = new UnityEngine.Object[0];
             cachedListeners = new AudioListener[0];
             nextDiscovery = 0f;
             nextEnvironmentCheck = 0f;

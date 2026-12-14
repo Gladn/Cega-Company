@@ -204,6 +204,42 @@ class Harness {
   Assert(!(bool)speaking.Invoke(null,new object[]{comms}), "Muted local mic triggered ducking");
   Console.WriteLine("PASS: location mix, voice attack/hold/release and muted speakers.");
  }
+ static void CheckCasinoSilence(BackgroundMusic plugin) {
+  var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+  var box = new LethalCasino.Custom.Jukebox();
+  var audio = new AudioSource { volume = 0.18f };
+  audio.Play();
+  box.powerOn = true;
+  box.audioSource = audio;
+  typeof(BackgroundMusic).GetField("cachedJukeboxes", flags).SetValue(plugin, new Object[] { box });
+  var playing = Method(typeof(BackgroundMusic), "CasinoMusicPlaying");
+  var volume = Method(typeof(BackgroundMusic), "TargetVolume");
+  Assert((bool)playing.Invoke(plugin, null), "Playing casino jukebox was ignored");
+  Assert(Math.Abs((float)volume.Invoke(plugin, new object[] { StartOfRound.Instance })) < 0.001f, "Minecraft music stayed on over the casino");
+  box.powerOn = false;
+  Assert(!(bool)playing.Invoke(plugin, null), "A stopped casino jukebox still silenced the background");
+  Console.WriteLine("PASS: casino music replaces the Minecraft background.");
+ }
+ static void CheckPhysicsExit() {
+  StartOfRound previous = StartOfRound.Instance;
+  var round = new StartOfRound();
+  StartOfRound.Instance = round;
+  var alive = new GameNetcodeStuff.PlayerControllerB();
+  var gone = new GameNetcodeStuff.PlayerControllerB();
+  Object.Destroy(gone);
+  var region = new PlayerPhysicsRegion();
+  round.CurrentPlayerPhysicsRegions = new List<PlayerPhysicsRegion> { region };
+  round.allPlayerScripts = new[] { alive };
+  var method = Method(typeof(PhysicsRegionFix), "KeepDestroyedPlayers");
+  Assert((bool)method.Invoke(null, new object[] { region }) && round.CurrentPlayerPhysicsRegions.Count == 1, "A living player skipped physics cleanup");
+  round.allPlayerScripts = new[] { alive, gone };
+  Assert(!(bool)method.Invoke(null, new object[] { region }) && region.disablePhysicsRegion && round.CurrentPlayerPhysicsRegions.Count == 0, "Destroyed players still ran physics cleanup");
+  StartOfRound.Instance = null;
+  region.disablePhysicsRegion = false;
+  Assert(!(bool)method.Invoke(null, new object[] { region }) && region.disablePhysicsRegion, "Missing round still ran physics cleanup");
+  StartOfRound.Instance = previous;
+  Console.WriteLine("PASS: closing the game skips destroyed player physics regions.");
+ }
  static void CheckPatchIsolation() {
   var config = new BepInEx.Configuration.ConfigFile();
   var log = new BepInEx.Logging.ManualLogSource();
@@ -253,6 +289,8 @@ class Harness {
   var old=Source(plugin);Object.Destroy(old);Assert(playlist.MoveNext()&&Source(plugin)!=old&&Source(plugin).isPlaying,"Destroyed playing source was not recovered");
   Object.Destroy(Source(plugin));Method(typeof(BackgroundMusic),"Update").Invoke(plugin,null);Assert(playlist.MoveNext()&&Source(plugin).isPlaying,"Update recovery failed to restore current clip");
   CheckBackgroundMix(plugin);
+  CheckCasinoSilence(plugin);
+  CheckPhysicsExit();
   foreach (Type feature in new[] { typeof(SaveMenuFix), typeof(ItemMatchingFix), typeof(PrefabRegistrationFix) }) feature.GetField("log",BindingFlags.Static|BindingFlags.NonPublic).SetValue(null,new BepInEx.Logging.ManualLogSource());
   var canvas=new GameObject("Canvas");var hidden=new GameObject("hidden"){active=false};canvas.transform.children["MenuContainer/LobbyHostSettings/FilesPanel/File1"]=hidden.transform;
   var menu=new MenuManager {gameObject=canvas};canvas.scene=new UnityEngine.SceneManagement.Scene {roots=new[]{canvas}};Resources.menus.Add(menu);
