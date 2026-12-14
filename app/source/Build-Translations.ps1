@@ -87,7 +87,19 @@ $rules=@(
     @('(?i)^>?\s*\$?(\d[\d,]*) scrap found\.?$','Найдено лома: $1'),
     @('(?i)^Passed\s+(\S+)\s+and collected\s+\$?(\d[\d,]*)\.?$','Оценка $1, собрано $2 кр.'),
     @('(?i)^Notes:\s*\$?(\d[\d,]*)\s+scrap delivered\s+Passed\s+(\S+)\s+and collected\s+\$?(\d[\d,]*)\.?$','Сдано лома: $1. Оценка $2, собрано $3 кр.'),
-    @('(?i)^([+-]\d+)[ \t]+credits$','$1 кр.')
+    @('(?i)^([+-]\d+)[ \t]+credits$','$1 кр.'),
+    @('(?i)^GRADE:\s*([A-Z])\s*$','ОЦЕНКА: $1'),
+    @('(?i)^Show Poltergeist Controls\s*[;:]\s*(\[[^\]]+\])\s*$','Управление полтергейстом: $1'),
+    @('(?i)^Hide Poltergeist Controls\s*[;:]\s*(\[[^\]]+\])\s*$','Скрыть управление: $1'),
+    @('(?i)^Switch Spectate Mode\s*[;:]\s*(\[[^\]]+\])\s*$','Режим наблюдения: $1'),
+    @('(?i)^Increase Speed\s*[;:]\s*(\[[^\]]+\])\s*$','Быстрее: $1'),
+    @('(?i)^Decrease Speed\s*[;:]\s*(\[[^\]]+\])\s*$','Медленнее: $1'),
+    @('(?i)^Up\s*[;:]\s*(\[[^\]]+\])\s*$','Вверх: $1'),
+    @('(?i)^Down\s*[;:]\s*(\[[^\]]+\])\s*$','Вниз: $1'),
+    @('(?i)^Lock Altitude\s*[;:]\s*(\[[^\]]+\])\s*$','Высота: $1'),
+    @('(?i)^Toggle Ghost Light\s*[;:]\s*(\[[^\]]+\])\s*$','Свет призрака: $1'),
+    @('(?i)^Manifest\s*[;:]\s*(\[[^\]]+\])\s*\(Cost:\s*([^)]+)\)\s*$','Проявиться: $1 (Цена: $2)'),
+    @('(?i)^Play Audio\s*[;:]\s*(\[[^\]]+\])\s*\(Cost:\s*([^)]+)\)\s*$','Звук: $1 (Цена: $2)')
 )
 foreach ($rule in $rules) { [regex]::new($rule[0]) | Out-Null; $lines.Add('r:"'+$rule[0]+'"='+$rule[1]) }
 # Split line-oriented UI blocks into exact dictionary lookups. Bounded by engine recursion.

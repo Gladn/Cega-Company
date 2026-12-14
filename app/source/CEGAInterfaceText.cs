@@ -6,6 +6,8 @@ using System.Text.RegularExpressions;
 using BepInEx.Logging;
 using HarmonyLib;
 using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
 using XUnity.AutoTranslator.Plugin.Core;
 
 namespace CEGACompany
@@ -22,7 +24,10 @@ namespace CEGACompany
                 MethodInfo page = AccessTools.DeclaredMethod(typeof(Terminal), "TextPostProcess");
                 if (page == null) throw new MissingMethodException("Terminal", "TextPostProcess");
                 harmony.Patch(page, postfix: new HarmonyMethod(typeof(InterfaceText), "TranslateTerminalPage"));
-                log.LogInfo("Chat, prompts and terminal pages are translated line by line.");
+                MethodInfo report = AccessTools.Method(typeof(HUDManager), "FillEndGameStats");
+                if (report == null) throw new MissingMethodException("HUDManager", "FillEndGameStats");
+                harmony.Patch(report, postfix: new HarmonyMethod(typeof(InterfaceText), "TranslateEndgameStamps"));
+                log.LogInfo("Chat, prompts, terminal pages and the expedition report are translated line by line.");
             }
             catch (Exception error)
             {
@@ -72,6 +77,186 @@ namespace CEGACompany
             }
             return text;
         }
+
+        [HarmonyPriority(Priority.Last)]
+        private static void TranslateEndgameStamps(HUDManager __instance)
+        {
+            try
+            {
+                if (__instance == null || __instance.statsUIElements == null) return;
+                EndOfGameStatUIElements stats = __instance.statsUIElements;
+                Cover(stats.allPlayersDeadOverlay, "НЕТ ВЫЖИВШИХ", 18f, 40f);
+                if (stats.playerStates != null)
+                {
+                    for (int i = 0; i < stats.playerStates.Length; i++)
+                    {
+                        Image state = stats.playerStates[i];
+                        if (state == null) continue;
+                        string caption = null;
+                        if (SameSprite(state.sprite, stats.deceasedIcon)) caption = "ПОГИБ";
+                        else if (SameSprite(state.sprite, stats.missingIcon)) caption = "ПРОПАЛ";
+                        else if (SameSprite(state.sprite, stats.aliveIcon)) caption = "ЖИВ";
+                        Cover(state, caption, 10f, 18f);
+                    }
+                }
+                Transform root = ReportRoot(stats);
+                CoverReportPictures(root);
+                Retranslate(root);
+            }
+            catch (Exception)
+            {
+                return;
+            }
+        }
+
+        private static Transform ReportRoot(EndOfGameStatUIElements stats)
+        {
+            Transform start = null;
+            if (stats.allPlayersDeadOverlay != null) start = stats.allPlayersDeadOverlay.transform;
+            else if (stats.gradeLetter != null) start = stats.gradeLetter.transform;
+            else if (stats.playerNotesText != null && stats.playerNotesText.Length > 0 && stats.playerNotesText[0] != null)
+                start = stats.playerNotesText[0].transform;
+            if (start == null) return null;
+            Transform node = start;
+            while (node.parent != null && node.parent.GetComponent<Canvas>() == null) node = node.parent;
+            return node;
+        }
+
+        private static void CoverReportPictures(Transform root)
+        {
+            if (root == null) return;
+            Transform[] nodes = root.GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < nodes.Length; i++)
+            {
+                if (nodes[i].name != "AllDead") continue;
+                CoverChild(nodes[i], "Survivors", "НЕТ ВЫЖИВШИХ", 18f, 40f);
+                CoverChild(nodes[i], "Scrap", "ВЕСЬ ЛОМ ПОТЕРЯН", 11f, 20f);
+            }
+        }
+
+        private static void CoverChild(Transform parent, string childName, string caption, float minSize, float maxSize)
+        {
+            Transform child = parent.Find(childName);
+            if (child == null) return;
+            Image image = child.GetComponent<Image>();
+            if (image == null) image = child.GetComponentInChildren<Image>();
+            if (image == null || image.GetComponent<TextMeshProUGUI>() != null) return;
+            Cover(image, caption, minSize, maxSize);
+        }
+
+        private static void Retranslate(Transform root)
+        {
+            if (root == null) return;
+            TextMeshProUGUI[] texts = root.GetComponentsInChildren<TextMeshProUGUI>(true);
+            for (int i = 0; i < texts.Length; i++)
+            {
+                TextMeshProUGUI text = texts[i];
+                if (text == null || string.IsNullOrEmpty(text.text)) continue;
+                if (text.gameObject.name == "CegaStampLabel") continue;
+                if (text.transform.parent != null && text.transform.parent.name == "CegaStamp") continue;
+                string translated = InterfaceTextFormatting.TranslateBlock(text.text, Lookup);
+                if (!string.IsNullOrEmpty(translated) && translated != text.text) text.text = translated;
+            }
+        }
+
+        private static void Cover(Image image, string caption, float minSize, float maxSize)
+        {
+            if (image == null) return;
+            Transform existing = image.transform.Find("CegaStamp");
+            bool show = !string.IsNullOrEmpty(caption) && image.enabled && image.gameObject.activeInHierarchy && StampSized(image);
+            if (!show)
+            {
+                if (existing != null) existing.gameObject.SetActive(false);
+                return;
+            }
+            GameObject stamp = existing != null ? existing.gameObject : CreateStamp(image, minSize, maxSize);
+            stamp.SetActive(true);
+            TextMeshProUGUI label = stamp.GetComponentInChildren<TextMeshProUGUI>();
+            if (label == null) return;
+            label.fontSizeMin = minSize;
+            label.fontSizeMax = maxSize;
+            if (label.text != caption) label.text = caption;
+        }
+
+        private static GameObject CreateStamp(Image image, float minSize, float maxSize)
+        {
+            GameObject stamp = new GameObject("CegaStamp");
+            stamp.transform.SetParent(image.transform, false);
+            RectTransform rect = stamp.AddComponent<RectTransform>();
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+            Image plate = stamp.AddComponent<Image>();
+            plate.sprite = CoverSprite();
+            plate.type = Image.Type.Simple;
+            plate.color = new Color(0.02f, 0.02f, 0.02f, 0.96f);
+            plate.raycastTarget = false;
+            GameObject labelObject = new GameObject("CegaStampLabel");
+            labelObject.transform.SetParent(stamp.transform, false);
+            RectTransform labelRect = labelObject.AddComponent<RectTransform>();
+            labelRect.anchorMin = Vector2.zero;
+            labelRect.anchorMax = Vector2.one;
+            labelRect.offsetMin = new Vector2(4f, 2f);
+            labelRect.offsetMax = new Vector2(-4f, -2f);
+            TextMeshProUGUI label = labelObject.AddComponent<TextMeshProUGUI>();
+            label.alignment = TextAlignmentOptions.Center;
+            label.color = new Color(0.95f, 0.12f, 0.08f, 1f);
+            label.enableAutoSizing = true;
+            label.fontSizeMin = minSize;
+            label.fontSizeMax = maxSize;
+            label.fontSize = maxSize;
+            label.raycastTarget = false;
+            label.overflowMode = TextOverflowModes.Truncate;
+            label.enableWordWrapping = true;
+            TMP_FontAsset font = CyrillicFont();
+            if (font == null && image.GetComponentInParent<HUDManager>() != null)
+            {
+                HUDManager hud = HUDManager.Instance;
+                if (hud != null && hud.statsUIElements != null && hud.statsUIElements.gradeLetter != null)
+                    font = hud.statsUIElements.gradeLetter.font;
+            }
+            if (font != null) label.font = font;
+            return stamp;
+        }
+
+        private static bool StampSized(Image image)
+        {
+            Rect rect = image.rectTransform.rect;
+            if (rect.width <= 0f || rect.height <= 0f) return true;
+            if (Screen.width <= 0 || Screen.height <= 0) return true;
+            return rect.width < Screen.width * 0.72f && rect.height < Screen.height * 0.5f;
+        }
+
+        private static bool SameSprite(Sprite left, Sprite right)
+        {
+            if (left == null || right == null) return false;
+            if (left == right) return true;
+            return !string.IsNullOrEmpty(left.name) && left.name == right.name;
+        }
+
+        private static Sprite coverSprite;
+
+        private static Sprite CoverSprite()
+        {
+            if (coverSprite != null) return coverSprite;
+            Texture2D pixel = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+            pixel.SetPixel(0, 0, Color.white);
+            pixel.Apply();
+            coverSprite = Sprite.Create(pixel, new Rect(0f, 0f, 1f, 1f), new Vector2(0.5f, 0.5f), 1f);
+            return coverSprite;
+        }
+
+        private static TMP_FontAsset CyrillicFont()
+        {
+            if (TMP_Settings.fallbackFontAssets == null) return null;
+            for (int i = 0; i < TMP_Settings.fallbackFontAssets.Count; i++)
+            {
+                TMP_FontAsset candidate = TMP_Settings.fallbackFontAssets[i];
+                if (candidate != null && candidate.name == "CEGA Cyrillic Fallback") return candidate;
+            }
+            return null;
+        }
     }
 
     internal static class InterfaceTextFormatting
@@ -84,6 +269,9 @@ namespace CEGACompany
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         private static readonly Regex CatalogLine = new Regex(
             "^(?<lead>\\*\\s*)(?<name>.+?)(?<gap>\\s+//\\s+)(?<rest>.+?)\\s*$",
+            RegexOptions.CultureInvariant);
+        private static readonly Regex NoteTitle = new Regex(
+            "\\*\\s*(?<title>[^<\\r\\n]+)",
             RegexOptions.CultureInvariant);
 
         internal static string TranslateBlock(string text, Func<string, string> lookup)
@@ -128,6 +316,21 @@ namespace CEGACompany
                     shown = shown + " (" + name + ")";
                 string rest = lookup(catalog.Groups["rest"].Value.Trim());
                 return catalog.Groups["lead"].Value + shown + catalog.Groups["gap"].Value + rest;
+            }
+            Match note = NoteTitle.Match(line);
+            if (note.Success)
+            {
+                string rawTitle = note.Groups["title"].Value;
+                string title = rawTitle.Trim();
+                if (title.Length > 0)
+                {
+                    string translatedTitle = lookup(title);
+                    if (translatedTitle != title)
+                    {
+                        int start = note.Groups["title"].Index;
+                        return line.Substring(0, start) + translatedTitle + line.Substring(start + rawTitle.Length);
+                    }
+                }
             }
             string translated = lookup(trimmed);
             return translated == trimmed ? line : translated;
