@@ -10,7 +10,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Body cam fixture compilation failed.' }
 & $exe
 if ($LASTEXITCODE -ne 0) { throw 'Body cam fixture failed.' }
 $camera=Get-Content -LiteralPath (Join-Path $ReleaseRoot 'extras/BepInEx/config/Zaggy1024.OpenBodyCams.cfg') -Raw -Encoding UTF8
-foreach ($line in @('DisableCameraWhileTargetIsOnShip = false','Enabled = false','Price = 0','FixMaskedConversionForClients = true','GeneralImprovementsBetterMonitorIndex = 0')) {
+foreach ($line in @('DisableCameraWhileTargetIsOnShip = false','Enabled = false','Price = 0','FixMaskedConversionForClients = true','GeneralImprovementsBetterMonitorIndex = 0','LastConfigVersion = 3.0.13')) {
     if ($camera -notmatch ('(?m)^'+[regex]::Escape($line)+'\s*$')) { throw "Body cam preset missing: $line" }
 }
 $configuration=Get-Content -LiteralPath (Join-Path $ReleaseRoot 'CONFIGURATION.md') -Raw -Encoding UTF8
