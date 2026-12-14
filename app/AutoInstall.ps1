@@ -139,6 +139,27 @@ function Backup-LethalSaves([string]$Backup, [string]$SaveRoot = (Join-Path $env
     }
     Write-Host "Player saves copied and verified: $destination"
 }
+function Get-CegaContentStamp([string]$ReleaseRoot) {
+    $payload = Get-CegaPayloadRoot $ReleaseRoot
+    $parts = New-Object System.Collections.Generic.List[string]
+    $parts.Add((Get-FileHash -LiteralPath (Join-Path $payload 'MODS-LOCK.txt') -Algorithm SHA256).Hash)
+    foreach ($name in @('Presets.ps1','Compatibility.ps1','Validation.ps1','Build.ps1')) {
+        $parts.Add($name + '=' + (Get-FileHash -LiteralPath (Join-Path $payload $name) -Algorithm SHA256).Hash)
+    }
+    foreach ($script in @(Get-ChildItem -LiteralPath (Join-Path $payload 'source') -Filter 'Repair-*.ps1' | Sort-Object Name)) {
+        $parts.Add($script.Name + '=' + (Get-FileHash -LiteralPath $script.FullName -Algorithm SHA256).Hash)
+    }
+    $plugins = Join-Path $payload 'extras\BepInEx\plugins'
+    if (Test-Path -LiteralPath $plugins -PathType Container) {
+        foreach ($dll in @(Get-ChildItem -LiteralPath $plugins -Recurse -Filter '*.dll' -File | Sort-Object FullName)) {
+            $parts.Add($dll.FullName.Substring($plugins.Length) + '=' + (Get-FileHash -LiteralPath $dll.FullName -Algorithm SHA256).Hash)
+        }
+    }
+    $bytes = [Text.Encoding]::UTF8.GetBytes(($parts -join "`n"))
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return ([BitConverter]::ToString($sha.ComputeHash($bytes))).Replace('-', '').ToLowerInvariant() }
+    finally { $sha.Dispose() }
+}
 function Install-LethalMods([string]$Target, [string]$BuiltBep, [string]$Report) {
     Assert-GameClosed $Target
     if (!(Test-Path -LiteralPath (Join-Path $Target 'Lethal Company.exe') -PathType Leaf)) { throw 'Game executable is missing.' }
@@ -177,6 +198,7 @@ function Install-LethalMods([string]$Target, [string]$BuiltBep, [string]$Report)
         Write-CegaJson (Join-Path $stage 'CegaCompany-install.json') ([ordered]@{
             schemaVersion=1; product='Cega Company'; version=$release.version; repository=$release.repository
             installId=$installId; installedAtUtc=[DateTime]::UtcNow.ToString('o'); modLockSha256=$lockHash
+            contentStamp=(Get-CegaContentStamp $PSScriptRoot)
         })
         Assert-GameClosed $Target
         New-Item -ItemType Directory -Path $backup -ErrorAction Stop | Out-Null

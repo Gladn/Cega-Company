@@ -247,7 +247,25 @@ function Install-CegaUpdate([string]$ApplicationHome, [string]$CurrentRoot, [str
         $relative = $received.Relative
     }
     $lock = Get-CegaReleaseLockHash $next
-    if (-not (Test-CegaInstallApplied $Game $latest.Version $lock)) {
+    $stamp = Get-CegaContentStamp $next
+    $receiptPath = Join-Path $Game 'CegaCompany-install.json'
+    $sameContent = $false
+    if (Test-Path -LiteralPath $receiptPath -PathType Leaf) {
+        try {
+            $receipt = Get-Content -LiteralPath $receiptPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            $sameContent = $receipt.contentStamp -and [string]$receipt.contentStamp -eq $stamp
+        } catch { $sameContent = $false }
+    }
+    if ($sameContent) {
+        Write-Host 'Состав модов не изменился. BepInEx не пересобирается.'
+        $payload = Get-CegaPayloadRoot $next
+        $release = Get-CegaVersion $payload
+        Write-CegaJson $receiptPath ([ordered]@{
+            schemaVersion=1; product='Cega Company'; version=$release.version; repository=$release.repository
+            installId=(Get-CegaInstallId $release.version $lock); installedAtUtc=[DateTime]::UtcNow.ToString('o')
+            modLockSha256=$lock; contentStamp=$stamp
+        })
+    } elseif (-not (Test-CegaInstallApplied $Game $latest.Version $lock)) {
         $cache = Get-CegaChildPath $ApplicationHome 'package-cache'
         New-Item -ItemType Directory -Path $cache -Force | Out-Null
         Invoke-CegaReleaseInstall $next $Game $cache

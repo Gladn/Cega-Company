@@ -14,6 +14,7 @@ namespace CEGACompany
     {
         private static ConfigEntry<float> maskedMin, maskedMax, otherMin, otherMax, sharedGap;
         private static ConfigEntry<bool> hideMasks, normalizeRecordings, libraryEnabled, libraryPersist, libraryDelete;
+        private static ConfigEntry<int> libraryAge;
         private static FieldInfo voiceField, enemyField;
         private static ManualLogSource log;
         private static float nextVoice;
@@ -43,6 +44,11 @@ namespace CEGACompany
             libraryEnabled = config.Bind("VoiceLibrary", "Enabled", true, "Keep short mimic phrases on this computer between sessions.");
             libraryPersist = config.Bind("VoiceLibrary", "PersistAcrossSessions", true, "Write the local player's phrases to disk. Requires VoiceLibrary/Enabled.");
             libraryDelete = config.Bind("VoiceLibrary", "DeleteOnDisable", true, "Delete the local voice library when VoiceLibrary/Enabled is false.");
+            libraryAge = config.Bind("VoiceLibrary", "MaxAgeDays", 30, "Delete stored phrases older than this many days.");
+            libraryEnabled.SettingChanged += OnLibraryChanged;
+            libraryPersist.SettingChanged += OnLibraryChanged;
+            libraryDelete.SettingChanged += OnLibraryChanged;
+            libraryAge.SettingChanged += OnLibraryChanged;
             hideMasks = config.Bind("Appearance", "HideMaskedMasks", true, "Hide only Masked mask renderers and glowing eyes, keeping the body and AI.");
         }
 
@@ -76,6 +82,15 @@ namespace CEGACompany
         internal static bool LibraryEnabled { get { return libraryEnabled != null && libraryEnabled.Value; } }
         internal static bool LibraryPersist { get { return libraryPersist != null && libraryPersist.Value; } }
         internal static bool LibraryDeleteOnDisable { get { return libraryDelete == null || libraryDelete.Value; } }
+        internal static int LibraryMaxAge { get { int days = libraryAge == null ? 30 : libraryAge.Value; if (days < 1) return 1; if (days > 365) return 365; return days; } }
+
+        private static void OnLibraryChanged(object sender, EventArgs args)
+        {
+            string peer = VoiceLibrary.LocalPeer;
+            if (peer == null || peer.Length == 0) peer = VoiceLibrary.ReadLocalPeerFile();
+            VoiceLibrary.Open(LibraryEnabled, LibraryPersist, LibraryDeleteOnDisable, LibraryMaxAge, VoiceLibrary.DefaultDirectory(), peer);
+            if (VoiceLibrary.LastStatus == "delete-failed" && log != null) log.LogWarning("Voice library files could not be deleted.");
+        }
 
         internal static float Delay(bool masked)
         {
@@ -161,8 +176,12 @@ namespace CEGACompany
             if (archiveSample)
             {
                 VoiceLibrary.Remember(clip, SpeakerOf(clip));
-                AudioClip stored = VoiceLibrary.ChooseClip();
-                if (stored != null) played = stored;
+                int owner = MimicOwner(source);
+                if (VoiceLibrary.LibraryVoiceAllowed(owner))
+                {
+                    AudioClip stored = VoiceLibrary.ChooseClip(owner);
+                    if (stored != null) played = stored;
+                }
             }
             source.PlayOneShot(played, normalizeSample ? RecordingGain(played) : 1f);
         }
@@ -185,6 +204,19 @@ namespace CEGACompany
             if (current != null && (current.IndexOf("Decoded_", StringComparison.Ordinal) >= 0 || current.IndexOf("Output_", StringComparison.Ordinal) >= 0 || current.IndexOf("MicrophoneRawAudio", StringComparison.Ordinal) >= 0 || current.IndexOf("PreprocessorOutputAudio", StringComparison.Ordinal) >= 0))
                 return;
             __result.name = uri;
+        }
+
+        private static int MimicOwner(AudioSource source)
+        {
+            if (source == null) return 0;
+            Transform cursor = source.transform;
+            while (cursor != null)
+            {
+                MaskedPlayerEnemy mimic = cursor.GetComponent<MaskedPlayerEnemy>();
+                if (mimic != null) return mimic.GetInstanceID();
+                cursor = cursor.parent;
+            }
+            return source.GetInstanceID();
         }
 
         private static string SpeakerOf(AudioClip clip)

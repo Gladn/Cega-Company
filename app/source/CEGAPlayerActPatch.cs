@@ -26,6 +26,8 @@ namespace CEGACompany
             public Vector3 LeadPos;
             public float LeadTime;
             public bool LeadMoving;
+            public float NextSense;
+            public float NextPath;
         }
 
         internal static void Install(Harmony harmony)
@@ -109,6 +111,8 @@ namespace CEGACompany
             EnsureStarted(enemy);
             Act act;
             if (!acts.TryGetValue(enemy, out act) || !act.Started || act.Ended) return;
+            if (Time.time < act.NextSense) return;
+            act.NextSense = Time.time + 0.2f;
             act.Temper = PlayerAct.Temper(Personality(enemy));
             bool watched = Watched(enemy);
             if (watched) act.UnseenSince = -1f;
@@ -157,7 +161,9 @@ namespace CEGACompany
                 Vector3 flat = gap;
                 flat.y = 0f;
                 if (look.sqrMagnitude < 0.01f || flat.sqrMagnitude < 0.01f) continue;
+                if (distance > PlayerAct.WatchDistance) continue;
                 float dot = Vector3.Dot(look.normalized, flat.normalized);
+                if (dot < PlayerAct.LookDot) continue;
                 if (PlayerAct.Looking(dot, distance, Blocked(eyes, chest, gap))) return true;
             }
             return false;
@@ -174,6 +180,8 @@ namespace CEGACompany
 
         private static void StayNear(MaskedPlayerEnemy enemy, Act act)
         {
+            if (Time.time < act.NextPath) return;
+            act.NextPath = Time.time + 0.25f;
             PlayerControllerB player = Nearest(enemy, PlayerAct.WatchDistance + 4f);
             if (player == null || enemy.agent == null || !OnMesh(enemy.agent)) return;
             float gap = Horizontal(player.transform.position, enemy.transform.position);

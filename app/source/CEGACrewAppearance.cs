@@ -59,6 +59,11 @@ namespace CEGACompany
                 mark.Player = player;
                 mark.ConnectionId = player.actualClientId;
                 mark.PlayerSlot = unchecked((int)player.playerClientId);
+                bool localPlayer = false;
+                StartOfRound round = StartOfRound.Instance;
+                if (round != null && round.localPlayerController != null)
+                    localPlayer = player.playerClientId == round.localPlayerController.playerClientId;
+                VoiceLibrary.NoteMimic(__instance.GetInstanceID(), localPlayer);
             }
             if (mark.Player == null || mark.Player.actualClientId != mark.ConnectionId)
             {

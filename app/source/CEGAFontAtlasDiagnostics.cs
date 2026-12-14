@@ -14,6 +14,8 @@ namespace CEGACompany
     internal static class FontAtlasDiagnostics
     {
         private static readonly HashSet<string> reported = new HashSet<string>();
+        private static string sceneName = "";
+        private static int repeats;
         private static ManualLogSource log;
         [ThreadStatic] private static TMP_Text currentText;
 
@@ -68,10 +70,18 @@ namespace CEGACompany
             try
             {
                 string scene = SceneManager.GetActiveScene().name;
+                if (scene != sceneName)
+                {
+                    if (repeats > 0 && log != null) log.LogWarning("CEGA telemetry: font atlas repeated warnings=" + repeats.ToString());
+                    reported.Clear();
+                    sceneName = scene;
+                    repeats = 0;
+                }
                 string asset = font == null ? "(missing)" : font.name;
                 string screen = TextObject(currentText);
-                string key = scene + "|" + asset + "|" + screen;
-                if (reported.Count >= 48 || !reported.Add(key)) return;
+                string key = scene + "|" + asset + "|" + screen + "|U+" + unicode.ToString("X4");
+                if (!reported.Add(key)) { repeats++; return; }
+                if (reported.Count > 48) return;
                 MethodBase caller = new StackFrame(3, false).GetMethod();
                 log.LogWarning("CEGA telemetry: font atlas unreadable | scene=" + scene + " | object=" + screen +
                     " | font=" + asset + " | atlas=" + (atlas == null ? "(missing)" : atlas.name) +

@@ -51,7 +51,10 @@ static class SessionStatsHarness
         string reportText = File.ReadAllText(reports[0]);
         if (reportText.IndexOf("session-aaaaaaaa", StringComparison.Ordinal) < 0 || reportText.IndexOf("session-bbbbbbbb", StringComparison.Ordinal) >= 0) Fail("report did not keep the session captured at run start");
         bound.Save("{\"Seed\":9,\"note\":\"revised\"}");
-        if (Directory.GetFiles(diag, "report-*.json").Length != 2) Fail("a changed report reused the old id");
+        string[] revisedFiles = Directory.GetFiles(diag, "report-*.json");
+        if (revisedFiles.Length != 1) Fail("a changed report created a second server row");
+        string revised = File.ReadAllText(revisedFiles[0]);
+        if (revised.IndexOf("\"revision\":2", StringComparison.Ordinal) < 0) Fail("the current day revision was not stored");
         SessionStatsArchive.UploadOverride = false;
         SessionStatsArchive quiet = new SessionStatsArchive(root, new DateTime(2026, 12, 14, 6, 1, 0, DateTimeKind.Utc));
         int before = Directory.GetFiles(diag, "report-*.json").Length;

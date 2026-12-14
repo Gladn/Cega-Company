@@ -223,7 +223,8 @@ namespace CEGACompany
                         if (live[i].Repeats <= batch[i].Repeats) pending.Remove(live[i]);
                         else KeepRemainder(live[i], batch[i].Repeats);
                     }
-                    dropped = 0;
+                    dropped -= lost;
+                    if (dropped < 0) dropped = 0;
                 }
                 Trim();
                 return path;

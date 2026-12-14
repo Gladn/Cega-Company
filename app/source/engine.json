@@ -1,5 +1,5 @@
 {
-  "installerVersion": "0.3.0",
+  "installerVersion": "0.4.0",
   "downloadEngine": "C#",
   "installEngine": "PowerShell"
 }

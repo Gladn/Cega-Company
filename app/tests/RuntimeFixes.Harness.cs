@@ -27,7 +27,7 @@ namespace Dissonance {
 }
 public class ScanNodeProperties : Component { public string headerText; }
 namespace BepInEx.Configuration {
- public class ConfigEntry<T> { public T Value; public ConfigEntry(T x){Value=x;} }
+ public class ConfigEntry<T> { public T Value; public event EventHandler SettingChanged; public ConfigEntry(T x){Value=x;} }
  public class ConfigDescription { public ConfigDescription(string x, object y){} }
  public class AcceptableValueRange<T> { public AcceptableValueRange(T a,T b){} }
  public class ConfigFile {
@@ -71,6 +71,7 @@ namespace HarmonyLib {
 namespace UnityEngine {
  public class Object {
   public bool destroyed; public string name;
+  public int GetInstanceID(){ return GetHashCode(); }
   public static void Destroy(Object o){if(!ReferenceEquals(o,null))o.destroyed=true;}
   public static void DontDestroyOnLoad(Object o){}
   public static bool operator ==(Object a,Object b){return (ReferenceEquals(a,null)||a.destroyed)?(ReferenceEquals(b,null)||b.destroyed):ReferenceEquals(a,b);}
@@ -90,7 +91,7 @@ namespace UnityEngine {
   public T[] GetComponentsInChildren<T>(bool inactive) where T:Component {var result=new List<T>();foreach(var c in components.Values)if(c is T)result.Add((T)c);return result.ToArray();}
   public static GameObject Find(string p){foreach(var g in all)if(g.name==p && g.active && !g.destroyed)return g;return null;}
  }
- public class Transform:Component {public Dictionary<string,Transform> children=new Dictionary<string,Transform>();public Vector3 position;public bool throwOnParent,syncDuringParent; public int childCount {get{return children.Count;}} public Transform GetChild(int index){int i=0;foreach(var pair in children){if(i==index)return pair.Value;i++;}return null;} public void SetParent(Transform p,bool keep){var n=GetComponent<NetworkObject>();syncDuringParent=n!=null&&n.AutoObjectParentSync;if(throwOnParent)throw new InvalidOperationException("fixture");} public Transform Find(string p){Transform t;return children.TryGetValue(p,out t)?t:null;} }
+ public class Transform:Component {public Transform parent; public Dictionary<string,Transform> children=new Dictionary<string,Transform>();public Vector3 position;public bool throwOnParent,syncDuringParent; public int childCount {get{return children.Count;}} public Transform GetChild(int index){int i=0;foreach(var pair in children){if(i==index)return pair.Value;i++;}return null;} public void SetParent(Transform p,bool keep){var n=GetComponent<NetworkObject>();syncDuringParent=n!=null&&n.AutoObjectParentSync;if(throwOnParent)throw new InvalidOperationException("fixture");} public Transform Find(string p){Transform t;return children.TryGetValue(p,out t)?t:null;} }
  public struct Vector3 {
   public float x,y,z;
   public float sqrMagnitude {get{return x*x+y*y+z*z;}}

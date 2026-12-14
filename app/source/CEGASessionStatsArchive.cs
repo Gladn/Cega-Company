@@ -23,6 +23,7 @@ namespace CEGACompany
         internal string ContentHash;
         internal string Report;
         internal string FileName;
+        internal int Revision;
     }
 
     internal sealed class SessionRun
@@ -107,11 +108,12 @@ namespace CEGACompany
                     }
                 }
                 bool created = existing == null && !File.Exists(path);
+                int revision = existing == null ? 1 : existing.Revision + 1;
                 string savedAt = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
                 System.IO.Directory.CreateDirectory(directory);
                 WriteAtomic(path, DayJson(dayId, hash, savedAt, copy));
-                WriteDiagnosticsCopy(dayId, hash, copy);
-                SessionDay day = new SessionDay { DayId = dayId, ContentHash = hash, Report = copy, FileName = fileName };
+                WriteDiagnosticsCopy(dayId, hash, copy, revision);
+                SessionDay day = new SessionDay { DayId = dayId, ContentHash = hash, Report = copy, FileName = fileName, Revision = revision };
                 Remember(day);
                 WriteAtomic(Path.Combine(directory, "run.json"), RunJson());
                 return new SessionSaveResult { Path = path, DayId = dayId, CreatedNewDay = created, Duplicate = false };
@@ -242,31 +244,33 @@ namespace CEGACompany
                 + ",\"days\":" + daysJson + "}";
         }
 
-        void WriteDiagnosticsCopy(string dayId, string hash, string report)
+        void WriteDiagnosticsCopy(string dayId, string hash, string report, int revision)
         {
             try
             {
                 if (!ServerReportsAllowed()) return;
                 string folder = DiagnosticsFolder();
                 System.IO.Directory.CreateDirectory(folder);
-                string reportId = ReportIdFor(runId, dayId, hash);
+                string reportId = ReportIdFor(runId, dayId);
                 string session = boundSession;
                 string run = runId.Length <= 80 ? runId : runId.Substring(0, 80);
                 string body = "{\"reportId\":" + Quote(reportId)
                     + ",\"sessionId\":" + Quote(session)
                     + ",\"runId\":" + Quote(run)
                     + ",\"dayId\":" + Quote(dayId)
+                    + ",\"revision\":" + revision.ToString(CultureInfo.InvariantCulture)
+                    + ",\"contentHash\":" + Quote(hash)
                     + ",\"report\":" + StripPersonal(report) + "}";
                 WriteAtomic(Path.Combine(folder, "report-" + reportId + ".json"), body);
             }
             catch (Exception) { }
         }
 
-        static string ReportIdFor(string run, string day, string hash)
+        static string ReportIdFor(string run, string day)
         {
             using (SHA256 sha = SHA256.Create())
             {
-                byte[] bytes = sha.ComputeHash(Encoding.UTF8.GetBytes((run ?? "") + "|" + (day ?? "") + "|" + (hash ?? "")));
+                byte[] bytes = sha.ComputeHash(Encoding.UTF8.GetBytes((run ?? "") + "|" + (day ?? "")));
                 var hex = new StringBuilder(32);
                 for (int i = 0; i < 16 && i < bytes.Length; i++) hex.Append(bytes[i].ToString("x2"));
                 return "report-" + hex;
