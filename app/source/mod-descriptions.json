@@ -406,9 +406,9 @@
     },
     {
       "name": "CEGA COMPANY — логотип",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "file": "extras/BepInEx/plugins/CEGACompany/CEGACompany.dll",
-      "description": "Показывает целый логотип CEGA COMPANY над кнопками главного меню и на экране загрузки. Колонка кнопок, включая Выход, остаётся на экране под картинкой. Кнопка аксессуаров стоит у правого нижнего уголка. Скрывает общую подпись с версиями игры, MoreCompany и Enhanced Monsters."
+      "description": "Показывает логотип CEGA COMPANY над кнопками главного меню и на экране загрузки. Размер в меню тот же, что до 1.72: картинка целиком, над кнопкой создания лобби. Скрывает общую подпись с версиями игры, MoreCompany и Enhanced Monsters."
     },
     {
       "name": "CEGA Minecraft Background",
