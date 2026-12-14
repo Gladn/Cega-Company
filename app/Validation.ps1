@@ -364,7 +364,7 @@ function Assert-CegaBuild([string]$BepRoot, [string[]]$PackageIds) {
         finally { $assembly.Dispose() }
     }
     $revival = Get-Content -LiteralPath (Join-Path $BepRoot 'config\NightOfTheLivingMimic.cfg') -Raw
-    foreach ($setting in @('Percent Chance = 20','Continuous = false','Masked Turn Back = false','Masked Respawn Once On Death = true','Chaos = false')) {
+    foreach ($setting in @('Percent Chance = 30','Continuous = false','Masked Turn Back = false','Masked Respawn Once On Death = true','Chaos = false')) {
         if (!$revival.Contains($setting)) { throw "Balanced revival setting missing: $setting" }
     }
     $graphics = Get-Content -LiteralPath (Join-Path $BepRoot 'config\HDLCPatch.cfg') -Raw
