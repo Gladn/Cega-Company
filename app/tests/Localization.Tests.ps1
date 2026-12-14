@@ -97,7 +97,7 @@ $typed = [string]$translateBlock.Invoke($null, @('buy shovel', $phraseLookup))
 Assert-True ($typed -ceq 'buy shovel') 'A typed terminal command was translated.'
 $deathNote = [string]$translateBlock.Invoke($null, @("Cause of Death:`n* Got caught using a mechanical keyboard.`n<color=#36ff36><size=85%>* #1 Scavenger</size></color>", $phraseLookup))
 Assert-True ($deathNote -ceq "Причина смерти:`n* Попался на механической клавиатуре.`n<color=#36ff36><size=85%>* Лучший сборщик</size></color>") "Expedition notes were not translated: $deathNote"
-foreach ($stamp in @('ALL SCRAP LOST','NO SURVIVORS','CAUSE OF DEATH:','#1 Scavenger','GRADE:')) {
+foreach ($stamp in @('ALL SCRAP LOST','NO SURVIVORS','CAUSE OF DEATH:','#1 Scavenger','GRADE:','WEATHER: Stormy','For a list of Emote commands.','Quit terminal : [TAB]','POPULATION: Abandoned, but for a large villa.','Displays information related with Lategame-Upgrades mod')) {
     Assert-True ($keys.Contains($stamp)) "Missing expedition label: $stamp"
 }
 $iniAssembly=Get-ChildItem (Join-Path $bep 'plugins/RTLC-XUnity_AutoTranslator') -Recurse -Filter ExIni.dll | Select-Object -First 1

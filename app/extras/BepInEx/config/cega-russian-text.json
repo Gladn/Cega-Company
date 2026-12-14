@@ -1,7 +1,7 @@
 {
-    "version":  "1.0.7",
-    "sourcePairs":  860,
-    "literalEntries":  2063,
+    "version":  "1.0.8",
+    "sourcePairs":  888,
+    "literalEntries":  2136,
     "regexRules":  72,
     "splitterRules":  1
 }
