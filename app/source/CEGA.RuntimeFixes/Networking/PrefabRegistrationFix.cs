@@ -23,6 +23,7 @@ namespace CEGACompany
         private static int conflictEntries;
         private static int zeroRetargeted, zeroRejected, pairRetargeted, pairRejected;
         private static string lastMapKey;
+        private static int seenManager;
 
         internal static void Install(Harmony harmony, ManualLogSource logger)
         {
@@ -41,14 +42,38 @@ namespace CEGACompany
             MethodInfo lobby = AccessTools.DeclaredMethod(typeof(StartOfRound), "Start");
             if (lobby != null)
                 harmony.Patch(lobby, postfix: new HarmonyMethod(typeof(PrefabRegistrationFix), "LogLobbyNetworkMap"));
+            MethodInfo ended = AccessTools.DeclaredMethod(typeof(StartOfRound), "OnDestroy");
+            if (ended != null)
+                harmony.Patch(ended, postfix: new HarmonyMethod(typeof(PrefabRegistrationFix), "ResetSession"));
             MethodInfo generateLevel = AccessTools.DeclaredMethod(typeof(RoundManager), "GenerateNewLevelClientRpc",
                 new[] { typeof(int), typeof(int), typeof(int), typeof(int), typeof(int[]) });
             if (generateLevel != null)
                 harmony.Patch(generateLevel, postfix: new HarmonyMethod(typeof(PrefabRegistrationFix), "LogLevelNetworkMap"));
         }
 
+        private static void NoteLobby()
+        {
+            NetworkManager manager = NetworkManager.Singleton;
+            int id = manager == null ? 0 : System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(manager);
+            if (id == 0) id = 1;
+            if (id == seenManager) return;
+            seenManager = id;
+            poisonedHashes.Clear();
+            cohorts.Clear();
+            lastMapKey = null;
+        }
+
+        private static void ResetSession()
+        {
+            seenManager = 0;
+            poisonedHashes.Clear();
+            cohorts.Clear();
+            lastMapKey = null;
+        }
+
         private static bool SkipIdenticalPrefab(NetworkPrefabs __instance, NetworkPrefab __0, ref bool __result)
         {
+            NoteLobby();
             registrationSequence++;
             if (__0 == null || __0.Prefab == null || __0.Override != NetworkPrefabOverride.None) return true;
             uint hash;
@@ -349,10 +374,15 @@ namespace CEGACompany
                 blocked.Add(reserved);
             }
 
+            var clearing = new List<uint>();
+            foreach (KeyValuePair<uint, NetworkPrefab> pair in list.NetworkPrefabOverrideLinks)
+            {
+                if (ContainsMember(group, pair.Value)) clearing.Add(pair.Key);
+            }
+            for (int i = 0; i < clearing.Count; i++) list.NetworkPrefabOverrideLinks.Remove(clearing[i]);
             for (int i = 0; i < order.Count; i++)
             {
-                uint from = ReadHash(order[i]);
-                if (!MovePrefab(list, order[i], from, assigned[i]))
+                if (!AssignHash(order[i], assigned[i]) || ReadHash(order[i]) != assigned[i])
                 {
                     lastRestoreFailed = !RestoreGroup(list, group, previousHash, previousKey, hadKey);
                     return false;
@@ -360,11 +390,14 @@ namespace CEGACompany
             }
             for (int i = 0; i < order.Count; i++)
             {
-                if (ReadHash(order[i]) != assigned[i])
+                uint hash = assigned[i];
+                NetworkPrefab occupied;
+                if (list.NetworkPrefabOverrideLinks.TryGetValue(hash, out occupied) && !ReferenceEquals(occupied, order[i]))
                 {
                     lastRestoreFailed = !RestoreGroup(list, group, previousHash, previousKey, hadKey);
                     return false;
                 }
+                list.NetworkPrefabOverrideLinks[hash] = order[i];
             }
             return true;
         }

@@ -2,5 +2,5 @@ namespace CEGA.Core;
 
 public static class InstallerVersion
 {
-    public const string Current = "0.3.0";
+    public const string Current = "0.4.0";
 }

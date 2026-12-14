@@ -37,7 +37,13 @@ namespace CEGACompany
         private static bool sessionOnly;
         private static bool localOnly;
         private static AudioClip playing;
+        private static int maxAge = 30;
+        private static DateTime nextPrune;
+        private static readonly Dictionary<int, AudioClip> liveClips = new Dictionary<int, AudioClip>();
+        private static readonly Dictionary<int, bool> mimicLocal = new Dictionary<int, bool>();
         internal static Func<double> Unit = null;
+        internal static Action<string> Notice;
+        internal static string LastStatus = "";
         internal static bool Enabled { get { return enabled; } }
 
         internal static int Count { get { return phrases.Count; } }
@@ -58,8 +64,19 @@ namespace CEGACompany
 
         internal static string ReadLocalPeerFile()
         {
+            string directory = DefaultDirectory();
+            string saved = ReadPeer(Path.Combine(directory, "peer-id"));
+            if (saved.Length > 0) return saved;
             string root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            return ReadPeer(Path.Combine(root, "CEGA Company", "Diagnostics", "peer-id"));
+            string diagnostics = ReadPeer(Path.Combine(root, "CEGA Company", "Diagnostics", "peer-id"));
+            string chosen = diagnostics.Length > 0 ? diagnostics : ("peer-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(directory);
+                File.WriteAllText(Path.Combine(directory, "peer-id"), chosen, new UTF8Encoding(false));
+            }
+            catch (Exception) { }
+            return chosen;
         }
 
         internal static void Open(bool allow, bool persist, bool deleteOnDisable, int maxAgeDays, string directory, string peer)
@@ -82,7 +99,33 @@ namespace CEGACompany
             if (!persist) return;
             UseFolder(directory, peer);
             localOnly = true;
+            maxAge = maxAgeDays;
+            DropUnowned();
             PruneAge(maxAgeDays);
+        }
+
+        internal static void NoteMimic(int id, bool local) { mimicLocal[id] = local; }
+
+        internal static bool LibraryVoiceAllowed(int id)
+        {
+            bool local;
+            if (!mimicLocal.TryGetValue(id, out local)) return true;
+            return local;
+        }
+
+        internal static void Maintain()
+        {
+            if (!enabled || folder == null) return;
+            if (DateTime.UtcNow < nextPrune) return;
+            nextPrune = DateTime.UtcNow.AddSeconds(60);
+            PruneAge(maxAge);
+        }
+
+        internal static void Close()
+        {
+            ReleaseClip();
+            mimicLocal.Clear();
+            enabled = false;
         }
 
         internal static void UseFolder(string path, string peer)
@@ -107,10 +150,10 @@ namespace CEGACompany
             }
         }
 
-        private static void DeleteStore(string directory)
+        private static bool DeleteStore(string directory)
         {
-            if (directory == null || directory.Length == 0 || !Directory.Exists(directory)) return;
-            if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) return;
+            if (directory == null || directory.Length == 0 || !Directory.Exists(directory)) { LastStatus = "absent"; return true; }
+            if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) { LastStatus = "refused"; return false; }
             try
             {
                 string clips = Path.Combine(directory, "clips");
@@ -118,19 +161,25 @@ namespace CEGACompany
                 string index = Path.Combine(directory, "index.tsv");
                 if (File.Exists(index)) File.Delete(index);
                 if (File.Exists(index + ".tmp")) File.Delete(index + ".tmp");
+                LastStatus = "deleted";
+                return true;
             }
-            catch (Exception) { }
+            catch (Exception)
+            {
+                LastStatus = "delete-failed";
+                if (Notice != null) Notice("Voice library could not delete its files.");
+                return false;
+            }
         }
 
-        private static void PruneAge(int days)
+        private static void DropUnowned()
         {
-            if (days <= 0 || folder == null) return;
-            long cutoff = DateTime.UtcNow.AddDays(-days).Ticks;
+            if (!localOnly || localPeer == null || localPeer.Length == 0) return;
             bool changed = false;
             for (int i = phrases.Count - 1; i >= 0; i--)
             {
-                if (phrases[i].CreatedUtc >= cutoff) continue;
-                try { File.Delete(Path.Combine(clipsFolder, phrases[i].Id + ".wav")); }
+                if (phrases[i].PeerId == localPeer) continue;
+                try { if (clipsFolder != null) File.Delete(Path.Combine(clipsFolder, phrases[i].Id + ".wav")); }
                 catch (Exception) { }
                 phrases.RemoveAt(i);
                 changed = true;
@@ -138,14 +187,40 @@ namespace CEGACompany
             if (changed) Save();
         }
 
+        private static void PruneAge(int days)
+        {
+            if (days <= 0 || folder == null) return;
+            long cutoff = DateTime.UtcNow.AddDays(-days).Ticks;
+            bool changed = false;
+            int removed = 0;
+            int failed = 0;
+            for (int i = phrases.Count - 1; i >= 0; i--)
+            {
+                if (phrases[i].CreatedUtc >= cutoff) continue;
+                try
+                {
+                    string file = Path.Combine(clipsFolder, phrases[i].Id + ".wav");
+                    if (File.Exists(file)) File.Delete(file);
+                    phrases.RemoveAt(i);
+                    removed++;
+                    changed = true;
+                }
+                catch (Exception) { failed++; }
+            }
+            if (changed) Save();
+            if (removed > 0 && Notice != null) Notice("Voice library removed " + removed + " expired phrases.");
+            if (failed > 0 && Notice != null) Notice("Voice library could not delete " + failed + " files.");
+        }
+
         internal static string PeerForRecording(string clipName, string ownPeer, string localPlayerName)
         {
             if (ownPeer == null || ownPeer.Length == 0) ownPeer = "peer-local";
             string stem = FileStem(clipName);
-            if (stem.Length == 0 || stem.StartsWith("MicrophoneRawAudio", StringComparison.Ordinal) || stem.StartsWith("PreprocessorOutputAudio", StringComparison.Ordinal))
+            if (stem.Length == 0) return null;
+            if (stem.StartsWith("MicrophoneRawAudio", StringComparison.Ordinal) || stem.StartsWith("PreprocessorOutputAudio", StringComparison.Ordinal))
                 return ownPeer;
             string speaker = SpeakerFromDiagnostic(stem);
-            if (speaker == null) return Anonymous(stem);
+            if (speaker == null) return null;
             if (localPlayerName != null && localPlayerName.Length > 0 && string.Equals(speaker, localPlayerName, StringComparison.Ordinal))
                 return ownPeer;
             return Anonymous(speaker);
@@ -198,21 +273,27 @@ namespace CEGACompany
             return pick;
         }
 
-        internal static AudioClip ChooseClip()
+        internal static AudioClip ChooseClip() { return ChooseClip(0); }
+
+        internal static AudioClip ChooseClip(int owner)
         {
             Phrase phrase = ChoosePhrase();
             if (phrase == null || phrase.Pcm == null || phrase.Pcm.Length == 0) return null;
-            ReleaseClip();
+            AudioClip previous;
+            if (liveClips.TryGetValue(owner, out previous) && previous != null) UnityEngine.Object.Destroy(previous);
             AudioClip clip = AudioClip.Create("cega-voice", phrase.Pcm.Length, 1, phrase.Frequency, false);
             if (clip == null) return null;
             clip.SetData(phrase.Pcm, 0);
+            liveClips[owner] = clip;
             playing = clip;
             return clip;
         }
 
         internal static void ReleaseClip()
         {
-            if (playing != null) UnityEngine.Object.Destroy(playing);
+            List<AudioClip> clips = new List<AudioClip>(liveClips.Values);
+            liveClips.Clear();
+            for (int i = 0; i < clips.Count; i++) if (clips[i] != null) UnityEngine.Object.Destroy(clips[i]);
             playing = null;
         }
 
@@ -467,7 +548,7 @@ namespace CEGACompany
                 }
             }
             catch (Exception) { }
-            return "peer-" + Guid.NewGuid().ToString("N");
+            return "";
         }
 
         private static double NextUnit()

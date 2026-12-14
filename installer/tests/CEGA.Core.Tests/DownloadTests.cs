@@ -28,7 +28,7 @@ public class DownloadTests
     public async Task DownloadsAMissingPackageOnceAndRejectsABadArchive()
     {
         var cache = Temp();
-        var handler = new ScriptHandler(_ => ZipResponse());
+        var handler = new ScriptHandler(ZipResponse);
         var batch = await new PackageDownloader().FetchAsync(new DownloadRequest
         {
             CacheDirectory = cache,
@@ -36,7 +36,7 @@ public class DownloadTests
             Delay = _ => TimeSpan.Zero
         }, handler, CancellationToken.None);
         Assert.Equal("downloaded", batch.Results[0].Status);
-        Assert.Equal("zip-manifest", batch.Results[0].Verification);
+        Assert.Equal("content-integrity", batch.Results[0].Verification);
         Assert.True(PackageDownloader.ValidArchive(Path.Combine(cache, "Author-Mod-1.2.3.zip")));
 
         var again = await new PackageDownloader().FetchAsync(new DownloadRequest
@@ -72,14 +72,14 @@ public class DownloadTests
         WriteZip(Path.Combine(read, "Author-Old-1.0.0.zip"));
         var cache = Temp();
         var calls = 0;
-        var handler = new ScriptHandler(_ =>
+        var handler = new ScriptHandler(request =>
         {
             calls++;
             if (calls == 1) return new HttpResponseMessage((HttpStatusCode)429)
             {
                 Headers = { RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.Zero) }
             };
-            return ZipResponse();
+            return ZipResponse(request);
         });
         var batch = await new PackageDownloader().FetchAsync(new DownloadRequest
         {
@@ -108,6 +108,102 @@ public class DownloadTests
         }, new FailHandler(), CancellationToken.None).GetAwaiter().GetResult());
     }
 
+    [Fact]
+    public async Task DoesNotRetryAMissingPackage()
+    {
+        var calls = 0;
+        var batch = await new PackageDownloader().FetchAsync(new DownloadRequest
+        {
+            CacheDirectory = Temp(),
+            Packages = ["Author-Gone-1.0.0"],
+            Delay = _ => TimeSpan.Zero
+        }, new ScriptHandler(_ =>
+        {
+            calls++;
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        }), CancellationToken.None);
+        Assert.Equal("failed", batch.Results[0].Status);
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public async Task DownloadsARepeatedIdOnce()
+    {
+        var calls = 0;
+        var batch = await new PackageDownloader().FetchAsync(new DownloadRequest
+        {
+            CacheDirectory = Temp(),
+            Packages = ["Author-Mod-1.0.0", "Author-Mod-1.0.0"],
+            Delay = _ => TimeSpan.Zero
+        }, new ScriptHandler(request =>
+        {
+            calls++;
+            return ZipResponse(request);
+        }), CancellationToken.None);
+        Assert.Single(batch.Results);
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public async Task RejectsACaseCollisionAndABadManifest()
+    {
+        await Assert.ThrowsAsync<InvalidOperationException>(() => new PackageDownloader().FetchAsync(new DownloadRequest
+        {
+            CacheDirectory = Temp(),
+            Packages = ["Author-Mod-1.0.0", "author-mod-1.0.0"]
+        }, new FailHandler(), CancellationToken.None));
+
+        var cache = Temp();
+        var mismatched = Path.Combine(cache, "Author-Mod-1.0.0.zip");
+        WriteZip(mismatched, "Other", "9.9.9");
+        Assert.False(PackageDownloader.ValidArchive(mismatched));
+
+        var duplicate = Path.Combine(cache, "Author-Copy-1.0.0.zip");
+        using (var zip = ZipFile.Open(duplicate, ZipArchiveMode.Create))
+        {
+            using (var writer = new StreamWriter(zip.CreateEntry("manifest.json").Open()))
+                writer.Write("{\"name\":\"Copy\",\"version_number\":\"1.0.0\"}");
+            zip.CreateEntry("A.txt");
+            zip.CreateEntry("a.txt");
+        }
+        Assert.False(PackageDownloader.ValidArchive(duplicate));
+    }
+
+    [Fact]
+    public async Task UsesTheValidCopyWhenThePrimaryArchiveIsCorrupt()
+    {
+        var read = Temp();
+        WriteZip(Path.Combine(read, "Author-Old-1.0.0.zip"));
+        var cache = Temp();
+        File.WriteAllBytes(Path.Combine(cache, "Author-Old-1.0.0.zip"), [1, 2, 3]);
+        var batch = await new PackageDownloader().FetchAsync(new DownloadRequest
+        {
+            CacheDirectory = cache,
+            ReadCaches = [read],
+            Packages = ["Author-Old-1.0.0"],
+            Delay = _ => TimeSpan.Zero
+        }, new FailHandler(), CancellationToken.None);
+        Assert.Equal("reused", batch.Results[0].Status);
+        Assert.Equal(Path.Combine(read, "Author-Old-1.0.0.zip"), batch.Results[0].Path);
+    }
+
+    [Fact]
+    public async Task ExtractsAVerifiedPackageOnce()
+    {
+        var cache = Temp();
+        var batch = await new PackageDownloader().FetchAsync(new DownloadRequest
+        {
+            CacheDirectory = cache,
+            Packages = ["Author-Mod-1.0.0"],
+            Delay = _ => TimeSpan.Zero
+        }, new ScriptHandler(ZipResponse), CancellationToken.None);
+        var first = await new PackageExtractor().ExtractAsync(cache, batch.Results, 2, CancellationToken.None);
+        var second = await new PackageExtractor().ExtractAsync(cache, batch.Results, 2, CancellationToken.None);
+        Assert.Equal("extracted", first[0].Status);
+        Assert.Equal("cached", second[0].Status);
+        Assert.True(File.Exists(Path.Combine(first[0].Path, "manifest.json")));
+    }
+
     static string Temp()
     {
         var path = Path.Combine(Path.GetTempPath(), "cega-download-" + Guid.NewGuid().ToString("N"));
@@ -115,23 +211,23 @@ public class DownloadTests
         return path;
     }
 
-    static void WriteZip(string path)
+    static void WriteZip(string path, string? name = null, string? version = null)
     {
+        var parts = Path.GetFileNameWithoutExtension(path).Split('-');
+        name ??= parts[1];
+        version ??= parts[2];
         using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
-        var entry = zip.CreateEntry("manifest.json");
-        using var writer = new StreamWriter(entry.Open());
-        writer.Write("{\"name\":\"Mod\"}");
+        using var writer = new StreamWriter(zip.CreateEntry("manifest.json").Open());
+        writer.Write("{\"name\":\"" + name + "\",\"version_number\":\"" + version + "\"}");
     }
 
-    static HttpResponseMessage ZipResponse()
+    static HttpResponseMessage ZipResponse(HttpRequestMessage request)
     {
+        var parts = request.RequestUri!.AbsolutePath.Trim('/').Split('/');
         var memory = new MemoryStream();
         using (var zip = new ZipArchive(memory, ZipArchiveMode.Create, true))
-        {
-            var entry = zip.CreateEntry("manifest.json");
-            using var writer = new StreamWriter(entry.Open());
-            writer.Write("{\"name\":\"Mod\"}");
-        }
+        using (var writer = new StreamWriter(zip.CreateEntry("manifest.json").Open()))
+            writer.Write("{\"name\":\"" + parts[^2] + "\",\"version_number\":\"" + parts[^1] + "\"}");
         memory.Position = 0;
         return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(memory) };
     }

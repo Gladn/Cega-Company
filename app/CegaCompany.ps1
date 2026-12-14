@@ -39,7 +39,7 @@ function Show-CegaEngine([string]$ReleaseRoot) {
     $download = if (Test-Path -LiteralPath $cli -PathType Leaf) { 'C#' } else { 'PowerShell' }
     Write-Host 'Installer Engine : Hybrid'
     Write-Host "Installer Version: $installerVersion"
-    if ($download -eq 'C#') { Write-Host 'Runtime          : .NET 10 (в составе CLI)' }
+    if ($download -eq 'C#') { Write-Host 'Runtime          : .NET 10, отдельный каталог, не внутри архива сборки' }
     else { Write-Host 'Runtime          : не используется, скачивание на PowerShell' }
     Write-Host "Download Engine  : $download"
     Write-Host 'Install Engine   : PowerShell'

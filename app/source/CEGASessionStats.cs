@@ -8,7 +8,7 @@ using HarmonyLib;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.sessionstats", "CEGA Session Stats", "1.3.1")]
+    [BepInPlugin("cega.company.sessionstats", "CEGA Session Stats", "1.3.2")]
     [BepInDependency("OreoM.StatsTracker", BepInDependency.DependencyFlags.HardDependency)]
     public sealed class SessionStats : BaseUnityPlugin
     {

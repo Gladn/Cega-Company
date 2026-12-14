@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.mimicbalance", "CEGA Mimic Balance", "1.7.6")]
+    [BepInPlugin("cega.company.mimicbalance", "CEGA Mimic Balance", "1.7.7")]
     [BepInDependency("me.swipez.melonloader.morecompany", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("ALAN_TEAM.SkinwalkersCompat", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("Slayer6409.NightOfTheLivingMimic", BepInDependency.DependencyFlags.HardDependency)]
@@ -42,7 +42,8 @@ namespace CEGACompany
             MethodInfo revivalCheck = bodyCheck == null ? null : AccessTools.Method(bodyCheck, "becomeZombieCheck");
             if (revivalCheck == null) throw new MissingMethodException("NightOfTheLivingMimic 1.2.1 revival check is missing.");
             VoiceProfile.Configure(Config, Logger);
-            VoiceLibrary.Open(VoiceProfile.LibraryEnabled, VoiceProfile.LibraryPersist, VoiceProfile.LibraryDeleteOnDisable, 30, VoiceLibrary.DefaultDirectory(), VoiceLibrary.ReadLocalPeerFile());
+            VoiceLibrary.Notice = delegate(string message) { Logger.LogInfo(message); };
+            VoiceLibrary.Open(VoiceProfile.LibraryEnabled, VoiceProfile.LibraryPersist, VoiceProfile.LibraryDeleteOnDisable, VoiceProfile.LibraryMaxAge, VoiceLibrary.DefaultDirectory(), VoiceLibrary.ReadLocalPeerFile());
             harmony = new Harmony("cega.company.mimicbalance");
             try
             {
@@ -115,8 +116,15 @@ namespace CEGACompany
             }
         }
 
+        private void Update()
+        {
+            VoiceLibrary.Maintain();
+        }
+
         private void OnDestroy()
         {
+            VoiceLibrary.Maintain();
+            VoiceLibrary.Close();
             if (harmony != null) harmony.UnpatchSelf();
         }
     }

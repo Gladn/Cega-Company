@@ -150,8 +150,19 @@ static class VoiceHarness {
   AudioClip firstClip = VoiceLibrary.ChooseClip();
   AudioClip secondClip = VoiceLibrary.ChooseClip();
   Assert(!ReferenceEquals(firstClip, null) && firstClip.destroyed && !ReferenceEquals(secondClip, null) && !secondClip.destroyed, "The previous library clip was not released");
+  AudioClip kept = VoiceLibrary.ChooseClip(1);
+  AudioClip beside = VoiceLibrary.ChooseClip(2);
+  Assert(!ReferenceEquals(kept, null) && !kept.destroyed && !ReferenceEquals(beside, null) && !beside.destroyed, "Another mimic released a clip that was still in use");
+  Assert(VoiceLibrary.PeerForRecording("", own, "Alice") == null && VoiceLibrary.PeerForRecording("random-file", own, "Alice") == null, "An unknown clip was treated as this computer");
+  string legacy = Path.Combine(Path.GetTempPath(), "cega-voice-legacy-" + Guid.NewGuid().ToString("N"));
+  VoiceLibrary.UseFolder(legacy, own);
+  Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.51), 8000, own, DateTime.UtcNow.Ticks) == 1, "Own legacy phrase was not stored");
+  Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.52), 8000, bobPeer, DateTime.UtcNow.Ticks) == 1, "Foreign legacy phrase was not stored");
+  File.WriteAllText(Path.Combine(legacy, "notes.txt"), "keep");
+  VoiceLibrary.Open(true, true, false, 30, legacy, own);
+  Assert(VoiceLibrary.Count == 1 && VoiceLibrary.Phrases[0].PeerId == own && File.Exists(Path.Combine(legacy, "notes.txt")), "Legacy library kept a foreign phrase or a user file");
   VoiceLibrary.Open(false, false, true, 30, disk, own);
   Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.37), 8000, own, 80) == 0 && !File.Exists(Path.Combine(disk, "index.tsv")) && !Directory.Exists(Path.Combine(disk, "clips")), "Disabling the library left files or kept recording");
-  try { Directory.Delete(dir, true); Directory.Delete(splitDir, true); Directory.Delete(dupDir, true); Directory.Delete(fifoDir, true); Directory.Delete(pickDir, true); Directory.Delete(playDir, true); Directory.Delete(consent, true); Directory.Delete(disk, true); } catch (Exception) {}
+  try { Directory.Delete(dir, true); Directory.Delete(splitDir, true); Directory.Delete(dupDir, true); Directory.Delete(fifoDir, true); Directory.Delete(pickDir, true); Directory.Delete(playDir, true); Directory.Delete(consent, true); Directory.Delete(disk, true); Directory.Delete(legacy, true); } catch (Exception) {}
  }
 }

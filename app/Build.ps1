@@ -42,6 +42,10 @@ function Add-Package([string]$id) {
         $queue.Enqueue($id)
     }
 }
+$script:validatedPackages = @{}
+$script:extractedPackages = @{}
+$script:downloadEngine = 'PowerShell'
+$script:installLock = $null
 function Get-Package([string]$id) {
     if ($id -like 'Y4NGZ313-Y4NGZContent-*') {
         # The original content archive is ~1 GB. Distribute its verified 1.3 MB
@@ -51,6 +55,13 @@ function Get-Package([string]$id) {
         if ((Get-FileHash -LiteralPath (Join-Path $subset 'y4ngz-stranger-voice.bundle')).Hash -ne '89404C23978DB35FDC9B6A8E16CA8E1A957BC0EA1C7FB8BC9FE242A2F649434F') { throw 'Bundled Stranger voice content failed its checksum.' }
         return $subset
     }
+    if ($script:validatedPackages.ContainsKey($id)) {
+        $chosen = [string]$script:validatedPackages[$id]
+        if (!(Test-Path -LiteralPath $chosen -PathType Leaf)) { throw "Validated package is missing: $id" }
+        Write-Host "Using validated $id"
+        return $chosen
+    }
+    if ($script:downloadEngine -eq 'C#') { throw "C# did not return a validated path for $id" }
     New-Item -ItemType Directory -Force -Path $cache | Out-Null
     $file = Join-Path $cache ($id + '.zip')
     if (!(Test-Path -LiteralPath $file)) {
@@ -164,27 +175,117 @@ function Test-ConfigCollision {
         $script:gameRoot = ''
     }
 }
+function Test-CegaCliHealth([string]$cli) {
+    & $cli doctor | Out-Null
+    return $LASTEXITCODE -eq 0
+}
+function Initialize-CegaRuntime {
+    $specPath = Join-Path $base 'source\runtime.json'
+    if (!(Test-Path -LiteralPath $specPath -PathType Leaf)) { return $false }
+    $spec = Get-Content -LiteralPath $specPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $home = Join-Path $env:LOCALAPPDATA ("CEGA Company\Runtime\" + $spec.version)
+    $marker = Join-Path $home '.cega-runtime-ok'
+    $dotnet = Join-Path $home 'dotnet.exe'
+    if ((Test-Path -LiteralPath $dotnet -PathType Leaf) -and (Test-Path -LiteralPath $marker -PathType Leaf) -and ((Get-Content -LiteralPath $marker -Raw).Trim() -eq $spec.sha512)) {
+        $env:DOTNET_ROOT = $home
+        return $true
+    }
+    $temp = Join-Path ([IO.Path]::GetTempPath()) ("cega-runtime-" + [guid]::NewGuid().ToString('N') + '.zip')
+    $stage = Join-Path ([IO.Path]::GetTempPath()) ("cega-runtime-" + [guid]::NewGuid().ToString('N'))
+    try {
+        for ($attempt = 1; $attempt -le 3; $attempt++) {
+            try {
+                Invoke-WebRequest -UseBasicParsing -Uri $spec.url -OutFile $temp -TimeoutSec 1800
+                $hash = (Get-FileHash -LiteralPath $temp -Algorithm SHA512).Hash.ToLowerInvariant()
+                if ($hash -ne $spec.sha512) { throw "Runtime hash does not match the pinned value." }
+                break
+            } catch {
+                if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force }
+                if ($attempt -eq 3) { throw }
+                Start-Sleep -Seconds (2 * $attempt)
+            }
+        }
+        New-Item -ItemType Directory -Force -Path $stage | Out-Null
+        [IO.Compression.ZipFile]::ExtractToDirectory($temp, $stage)
+        if (Test-Path -LiteralPath $home) { Remove-Item -LiteralPath $home -Recurse -Force }
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $home) | Out-Null
+        Move-Item -LiteralPath $stage -Destination $home
+        Set-Content -LiteralPath $marker -Value $spec.sha512 -Encoding ASCII
+        $env:DOTNET_ROOT = $home
+        return $true
+    } catch {
+        Write-Host ("Runtime не получен: " + $_.Exception.Message)
+        return $false
+    } finally {
+        if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force }
+        if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+    }
+}
+function Enter-CegaInstallLock {
+    New-Item -ItemType Directory -Force -Path $cache | Out-Null
+    try {
+        $script:installLock = [IO.File]::Open((Join-Path $cache '.cega-install.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    } catch [System.IO.IOException] {
+        throw 'Другая установка уже выполняется.'
+    }
+}
 function Invoke-CegaPackageDownload([string[]]$PackageIds) {
     $cli = Join-Path $base 'installer\CEGA.Cli.exe'
-    if (!(Test-Path -LiteralPath $cli -PathType Leaf)) {
+    $ready = $false
+    if (Test-Path -LiteralPath $cli -PathType Leaf) {
+        $previousRoot = $env:DOTNET_ROOT
+        if (Test-CegaCliHealth $cli) { $ready = $true }
+        else {
+            if (Initialize-CegaRuntime -and (Test-CegaCliHealth $cli)) { $ready = $true }
+            else { if ($null -eq $previousRoot) { Remove-Item Env:DOTNET_ROOT -ErrorAction SilentlyContinue } else { $env:DOTNET_ROOT = $previousRoot } }
+        }
+    }
+    if (!$ready) {
+        $script:downloadEngine = 'PowerShell'
         Write-Host 'Download Engine : PowerShell'
-        Write-Host 'C# CLI нет в этой копии. Скачивание остаётся на прежнем коде.'
+        if (Test-Path -LiteralPath $cli -PathType Leaf) { Write-Host 'C# CLI не запустился. Скачивание остаётся на прежнем коде. Проверка архива при ошибке C# не обходится.' }
+        else { Write-Host 'C# CLI нет в этой копии. Скачивание остаётся на прежнем коде.' }
         return
     }
-    New-Item -ItemType Directory -Force -Path $cache | Out-Null
-    $list = Join-Path $cache 'cega-download-list.txt'
+    $operation = [guid]::NewGuid().ToString('N')
+    $list = Join-Path $cache ("cega-download-" + $operation + '.txt')
+    $extractList = $null
     try {
         $PackageIds | Set-Content -LiteralPath $list -Encoding UTF8
-        $arguments = @('download', '--cache', $cache, '--list', $list, '--json')
+        $arguments = @('download', '--cache', $cache, '--list', $list, '--json', '--parent-lock')
         foreach ($readCache in $readCaches) { $arguments += @('--read-cache', $readCache) }
-        & $cli @arguments
+        $output = & $cli @arguments
         if ($LASTEXITCODE -ne 0) { throw "C# download failed with exit $LASTEXITCODE. A second downloader will not continue." }
+        $batch = $output | ConvertFrom-Json
+        if ($batch.engine -ne 'C#') { throw 'C# download returned an unexpected response.' }
+        foreach ($item in @($batch.results)) {
+            if ($item.status -eq 'failed') { throw ("Package failed validation: " + $item.id + ": " + $item.error) }
+            $script:validatedPackages[[string]$item.id] = [string]$item.path
+        }
+        foreach ($id in $PackageIds) {
+            if (!$script:validatedPackages.ContainsKey($id)) { throw "C# did not return a validated path for $id" }
+        }
+        $extractList = Join-Path $cache ("cega-extract-" + $operation + '.txt')
+        $lines = foreach ($item in @($batch.results)) { [string]$item.id + "`t" + [string]$item.path + "`t" + [string]$item.status + "`t" + [string]$item.sha256 }
+        $lines | Set-Content -LiteralPath $extractList -Encoding UTF8
+        $extracted = & $cli extract --cache $cache --list $extractList --json --parent-lock
+        if ($LASTEXITCODE -ne 0) { throw "C# extract failed with exit $LASTEXITCODE. A second extractor will not continue." }
+        $extractBatch = $extracted | ConvertFrom-Json
+        foreach ($item in @($extractBatch.results)) {
+            if ($item.status -eq 'failed') { throw ("Package extract failed: " + $item.id + ": " + $item.error) }
+            $script:extractedPackages[[string]$item.id] = [string]$item.path
+        }
+        $script:downloadEngine = 'C#'
         Write-Host 'Download Engine : C#'
     } finally {
-        if (Test-Path -LiteralPath $list) { Remove-Item -LiteralPath $list -Force }
+        foreach ($path in @($list, $extractList)) {
+            if ($path -and (Test-Path -LiteralPath $path)) { Remove-Item -LiteralPath $path -Force }
+        }
     }
 }
 function Build {
+    Enter-CegaInstallLock
+    try {
     $locked = @(Get-Content -LiteralPath (Join-Path $base 'MODS-LOCK.txt') | Where-Object { $_.Trim() })
     Invoke-CegaPackageDownload @($locked | Where-Object { $_ -notlike 'Y4NGZ313-Y4NGZContent-*' })
     foreach ($id in $roots) { Add-Package $id.Trim() }
@@ -219,6 +320,7 @@ function Build {
     try {
         # Extract all selected archives in one run, each to its own directory.
         foreach ($id in $ids) {
+            if ($script:extractedPackages.ContainsKey($id)) { continue }
             $file = Get-Package $id
             $source = Join-Path $unpack $id
             Write-Host "Extracting $id"
@@ -228,7 +330,7 @@ function Build {
         foreach ($id in $ids) {
             $script:currentPackage = $id
             $key = $id.Substring(0,$id.LastIndexOf('-'))
-            $source = Join-Path $unpack $id
+            $source = if ($script:extractedPackages.ContainsKey($id)) { $script:extractedPackages[$id] } else { Join-Path $unpack $id }
             if ($key -eq 'BepInEx-BepInExPack') {
                 $pack = Join-Path $source 'BepInExPack'
                 if (!(Test-Path -LiteralPath $pack -PathType Container)) { throw 'Unexpected BepInExPack layout.' }
@@ -340,6 +442,9 @@ function Build {
 
     } finally {
         if (Test-Path -LiteralPath $stage) { Assert-DirectChild $stage ([IO.Path]::GetTempPath()); Remove-Item -LiteralPath $stage -Recurse -Force }
+    }
+    } finally {
+        if ($script:installLock) { $script:installLock.Dispose(); $script:installLock = $null }
     }
 }
 try {

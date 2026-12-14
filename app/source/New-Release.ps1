@@ -26,7 +26,7 @@ try {
     $cliProject = Join-Path $repoRoot 'installer\src\CEGA.Cli\CEGA.Cli.csproj'
     if (!(Test-Path -LiteralPath $cliProject -PathType Leaf)) { throw 'C# installer project is missing.' }
     $cliOut = Join-Path $target 'installer'
-    & dotnet publish $cliProject -c Release -r win-x64 --self-contained true -p:UseAppHost=true -o $cliOut --nologo
+    & dotnet publish $cliProject -c Release -r win-x64 --self-contained false -p:UseAppHost=true -o $cliOut --nologo
     if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath (Join-Path $cliOut 'CEGA.Cli.exe') -PathType Leaf)) { throw 'C# installer publish failed.' }
     Get-ChildItem -LiteralPath $cliOut -Recurse -File -Force | Where-Object { $_.Extension -in '.pdb','.xml' } | Remove-Item -Force
     Copy-Item -LiteralPath $license -Destination (Join-Path $target 'LICENSE') -ErrorAction Stop

@@ -7,6 +7,13 @@ var json = args.Any(arg => arg == "--json");
 var earlyCommand = args.FirstOrDefault(arg => !arg.StartsWith("--", StringComparison.Ordinal));
 if (earlyCommand == "download")
     return await CEGA.Cli.DownloadCommand.Run(args);
+if (earlyCommand == "extract")
+    return await CEGA.Cli.ExtractCommand.Run(args);
+if (earlyCommand == "doctor")
+{
+    Console.WriteLine(JsonSerializer.Serialize(new { engine = "C#", installer = InstallerVersion.Current, ok = true }));
+    return 0;
+}
 if (!KnownArguments(args))
 {
     Fail(json, "Команды: info, verify. Ключи: --root, --game, --json.");

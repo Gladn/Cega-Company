@@ -21,7 +21,7 @@ namespace CEGACompany
 
         private static void PrepareCartNode(ScanNodeProperties __0)
         {
-            if (__0 == null || ProbeKind(__0.headerText) != "payload-cart" || __0.GetComponent<BoxCollider>() != null) return;
+            if (__0 == null || !IsPayloadCart(__0) || __0.GetComponent<BoxCollider>() != null) return;
             // GoodItemScan expects a box on the scan-node object itself. Keep it
             // a trigger so the cart's physical collision remains unchanged.
             BoxCollider scanBox = __0.gameObject.AddComponent<BoxCollider>();
@@ -43,10 +43,16 @@ namespace CEGACompany
         {
             if (header == null) return null;
             string name = header.Trim();
-            if (string.Equals(name, "PAYLOAD CART", StringComparison.OrdinalIgnoreCase)) return "payload-cart";
+            if (string.Equals(name, "PAYLOAD CART", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "ГРУЗОВАЯ ТЕЛЕЖКА", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "PayloadCart", StringComparison.OrdinalIgnoreCase)) return "payload-cart";
             if (string.Equals(name, "BEER", StringComparison.OrdinalIgnoreCase) || name == "Пиво") return "beer";
             if (string.Equals(name, "SHOVEL", StringComparison.OrdinalIgnoreCase) || name == "Лопата") return "shovel";
             return null;
+        }
+
+        private static bool IsPayloadCart(ScanNodeProperties node)
+        {
+            if (ProbeKind(node.headerText) == "payload-cart") return true;
+            return node.gameObject != null && ProbeKind(node.gameObject.name) == "payload-cart";
         }
     }
 }
