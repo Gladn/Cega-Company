@@ -38,6 +38,28 @@ static class SessionStatsHarness
         queued.WaitForIdle();
         queued.Complete();
         if (DayCount(queued.Directory) != 1 || !File.Exists(Path.Combine(queued.Directory, "day-seed--3.json"))) Fail("queued repeat created another day");
+        string diag = Path.Combine(root, "diagnostics-bind");
+        Directory.CreateDirectory(diag);
+        File.WriteAllText(Path.Combine(diag, "session-id"), "session-aaaaaaaa");
+        SessionStatsArchive.DiagnosticsRootOverride = diag;
+        SessionStatsArchive.UploadOverride = true;
+        SessionStatsArchive bound = new SessionStatsArchive(root, new DateTime(2026, 12, 14, 6, 0, 0, DateTimeKind.Utc));
+        File.WriteAllText(Path.Combine(diag, "session-id"), "session-bbbbbbbb");
+        bound.Save("{\"Seed\":9,\"note\":\"bound\"}");
+        string[] reports = Directory.GetFiles(diag, "report-*.json");
+        if (reports.Length != 1) Fail("bound report was not written");
+        string reportText = File.ReadAllText(reports[0]);
+        if (reportText.IndexOf("session-aaaaaaaa", StringComparison.Ordinal) < 0 || reportText.IndexOf("session-bbbbbbbb", StringComparison.Ordinal) >= 0) Fail("report did not keep the session captured at run start");
+        bound.Save("{\"Seed\":9,\"note\":\"revised\"}");
+        if (Directory.GetFiles(diag, "report-*.json").Length != 2) Fail("a changed report reused the old id");
+        SessionStatsArchive.UploadOverride = false;
+        SessionStatsArchive quiet = new SessionStatsArchive(root, new DateTime(2026, 12, 14, 6, 1, 0, DateTimeKind.Utc));
+        int before = Directory.GetFiles(diag, "report-*.json").Length;
+        quiet.Save("{\"Seed\":11,\"note\":\"local only\"}");
+        if (Directory.GetFiles(diag, "report-*.json").Length != before) Fail("disabled upload still created a server report");
+        if (!File.Exists(Path.Combine(quiet.Directory, "day-seed-11.json"))) Fail("local stats stopped when upload was off");
+        SessionStatsArchive.DiagnosticsRootOverride = null;
+        SessionStatsArchive.UploadOverride = null;
         Console.WriteLine(archive.Directory);
     }
 

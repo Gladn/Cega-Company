@@ -5,7 +5,7 @@ $fixture = Join-Path (Resolve-Path -LiteralPath $FixtureParent).ProviderPath ('c
 New-Item -ItemType Directory -Path $fixture | Out-Null
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework/v4.0.30319/csc.exe'
 $exe = Join-Path $fixture 'SessionStats.exe'
-& $compiler /nologo /target:exe ('/out:' + $exe) (Join-Path $ReleaseRoot 'source/CEGASessionStatsArchive.cs') (Join-Path $PSScriptRoot 'SessionStats.Harness.cs')
+& $compiler /nologo /target:exe ('/out:' + $exe) (Join-Path $ReleaseRoot 'source/CEGADiagnosticPreferences.cs') (Join-Path $ReleaseRoot 'source/CEGASessionStatsArchive.cs') (Join-Path $PSScriptRoot 'SessionStats.Harness.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Session stats fixture compilation failed.' }
 $output = & $exe $fixture
 if ($LASTEXITCODE -ne 0) { throw 'Repeated stats publish was stored as another day.' }

@@ -36,6 +36,21 @@ static class DiagnosticsHarness
         for (int i = 0; i < 160; i++) outbox.Add(new DiagnosticEvent { Level = "Error", Source = "Game", Message = "n" + i, Utc = "2026-12-14T00:00:02Z" });
         string chunk = outbox.Flush();
         if (chunk == null || outbox.Pending == 0 || outbox.Pending > 20) Fail("batch split");
+        DiagnosticEvent remainder = new DiagnosticEvent { EventId = "event-same", Repeats = 125 };
+        DiagnosticsOutbox.KeepRemainder(remainder, 100);
+        if (remainder.Repeats != 25 || remainder.EventId == "event-same") Fail("repeat remainder kept the delivered id");
+        DiagnosticsOutbox repeats = new DiagnosticsOutbox(root, "session-00999999", "peer-00999999");
+        for (int i = 0; i < 100; i++) repeats.Add(new DiagnosticEvent { Level = "Error", Source = "Game", Message = "same-fault", Utc = "2026-12-14T00:00:03Z" });
+        string firstBatch = repeats.Flush();
+        for (int i = 0; i < 25; i++) repeats.Add(new DiagnosticEvent { Level = "Error", Source = "Game", Message = "same-fault", Utc = "2026-12-14T00:00:04Z" });
+        string secondBatch = repeats.Flush();
+        string firstText = File.ReadAllText(firstBatch);
+        string secondText = File.ReadAllText(secondBatch);
+        if (!firstText.Contains("\"repeats\":100") || !secondText.Contains("\"repeats\":25")) Fail("repeat batches did not split 100 and 25");
+        int idAt = firstText.IndexOf("event-", StringComparison.Ordinal);
+        if (idAt < 0 || idAt + 38 > firstText.Length) Fail("first repeat batch has no event id");
+        string deliveredId = firstText.Substring(idAt, 38);
+        if (secondText.IndexOf(deliveredId, StringComparison.Ordinal) >= 0) Fail("repeat batches reused one event id");
         Console.WriteLine(path);
     }
 

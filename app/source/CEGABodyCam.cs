@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using BepInEx;
 using GameNetcodeStuff;
 using HarmonyLib;
@@ -8,7 +9,7 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.bodycam", "CEGA Body Cam", "1.1.0")]
+    [BepInPlugin("cega.company.bodycam", "CEGA Body Cam", "1.1.1")]
     [BepInDependency("Zaggy1024.OpenBodyCams", BepInDependency.DependencyFlags.HardDependency)]
     public sealed class BodyCam : BaseUnityPlugin
     {
@@ -23,7 +24,17 @@ namespace CEGACompany
         private static FieldInfo bodyCam;
         private static MethodInfo updateScreen;
         private static PropertyInfo betterMonitors;
-        private static PlayerControllerB viewedPlayer;
+        private static readonly ConditionalWeakTable<object, FeedTarget> feeds = new ConditionalWeakTable<object, FeedTarget>();
+
+        private sealed class FeedTarget
+        {
+            internal PlayerControllerB Player;
+            internal Transform Eyes;
+            internal Transform Camera;
+            internal Camera Lens;
+            internal PropertyInfo ForceInvalid;
+            internal bool ForceResolved;
+        }
 
         private void Awake()
         {
@@ -109,29 +120,71 @@ namespace CEGACompany
             if (__instance == null || bodyCam == null) return;
             object cam = bodyCam.GetValue(__instance);
             if (cam == null) return;
-            PropertyInfo force = cam.GetType().GetProperty("ForceTargetInvalid", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-            if (force != null && force.CanWrite) force.SetValue(cam, false, null);
-            AttachToEyes(cam, viewedPlayer);
+            FeedTarget feed = FeedFor(cam);
+            if (!ShouldClearInvalid(feed.Player)) return;
+            if (!feed.ForceResolved)
+            {
+                feed.ForceInvalid = cam.GetType().GetProperty("ForceTargetInvalid", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                feed.ForceResolved = true;
+            }
+            if (feed.ForceInvalid != null && feed.ForceInvalid.CanWrite) feed.ForceInvalid.SetValue(cam, false, null);
+            AttachToEyes(cam, feed);
         }
 
         private static void ShowPlayerEyes(object __instance, PlayerControllerB player)
         {
-            viewedPlayer = player;
-            AttachToEyes(__instance, player);
+            if (__instance == null) return;
+            FeedTarget feed = FeedFor(__instance);
+            if (!ReferenceEquals(feed.Player, player))
+            {
+                feed.Eyes = null;
+                feed.Camera = null;
+                feed.Lens = null;
+            }
+            feed.Player = player;
+            AttachToEyes(__instance, feed);
         }
 
-        private static void AttachToEyes(object component, PlayerControllerB player)
+        private static FeedTarget FeedFor(object component)
         {
+            FeedTarget feed;
+            if (!feeds.TryGetValue(component, out feed))
+            {
+                feed = new FeedTarget();
+                feeds.Add(component, feed);
+            }
+            return feed;
+        }
+
+        private static bool ShouldClearInvalid(PlayerControllerB player)
+        {
+            if (player == null || player.gameplayCamera == null) return false;
+            if (!player.isPlayerDead) return true;
+            return player.redirectToEnemy != null;
+        }
+
+        private static void AttachToEyes(object component, FeedTarget feed)
+        {
+            PlayerControllerB player = feed == null ? null : feed.Player;
             if (component == null || player == null || player.isPlayerDead || player.gameplayCamera == null) return;
-            Transform camera = cameraTransform.GetValue(component) as Transform;
+            if (feed.Camera == null) feed.Camera = cameraTransform.GetValue(component) as Transform;
+            Transform camera = feed.Camera;
             if (camera == null) return;
             Transform eyes = player.gameplayCamera.transform;
+            if (!ReferenceEquals(feed.Eyes, eyes))
+            {
+                feed.Eyes = eyes;
+                feed.Lens = null;
+            }
             if (camera.parent != eyes) camera.SetParent(eyes, false);
             camera.localPosition = Vector3.zero;
             camera.localRotation = Quaternion.identity;
-            Camera lens = camera.GetComponent<Camera>();
-            if (lens == null) lens = camera.GetComponentInChildren<Camera>();
-            if (lens != null) lens.fieldOfView = player.gameplayCamera.fieldOfView;
+            if (feed.Lens == null)
+            {
+                feed.Lens = camera.GetComponent<Camera>();
+                if (feed.Lens == null) feed.Lens = camera.GetComponentInChildren<Camera>();
+            }
+            if (feed.Lens != null) feed.Lens.fieldOfView = player.gameplayCamera.fieldOfView;
         }
 
         private static MethodInfo FindGetter(string propertyName)

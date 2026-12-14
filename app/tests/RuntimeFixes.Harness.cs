@@ -76,7 +76,7 @@ namespace UnityEngine {
  }
  public class Component:Object {public GameObject gameObject; public Transform transform {get{return gameObject.transform;}} public T GetComponent<T>() where T:Component {return gameObject.GetComponent<T>();}}
  public class GameObject:Object {
-  public static List<GameObject> all=new List<GameObject>(); public bool active=true; public Transform transform; public SceneManagement.Scene scene;
+  public static List<GameObject> all=new List<GameObject>(); public bool active=true; public Transform transform; public SceneManagement.Scene scene; public string assetBundle, packageId;
   public GameObject(string n){name=n;transform=new Transform {gameObject=this};all.Add(this);}
   public Dictionary<Type,Component> components=new Dictionary<Type,Component>();
   public T AddComponent<T>() where T:Component,new(){var c=new T {gameObject=this};components[typeof(T)]=c;return c;}
@@ -84,7 +84,7 @@ namespace UnityEngine {
   public T[] GetComponentsInChildren<T>(bool inactive) where T:Component {var result=new List<T>();foreach(var c in components.Values)if(c is T)result.Add((T)c);return result.ToArray();}
   public static GameObject Find(string p){foreach(var g in all)if(g.name==p && g.active && !g.destroyed)return g;return null;}
  }
- public class Transform:Component {public Dictionary<string,Transform> children=new Dictionary<string,Transform>();public Vector3 position;public bool throwOnParent,syncDuringParent; public int childCount {get{return children.Count;}} public void SetParent(Transform p,bool keep){var n=GetComponent<NetworkObject>();syncDuringParent=n!=null&&n.AutoObjectParentSync;if(throwOnParent)throw new InvalidOperationException("fixture");} public Transform Find(string p){Transform t;return children.TryGetValue(p,out t)?t:null;} }
+ public class Transform:Component {public Dictionary<string,Transform> children=new Dictionary<string,Transform>();public Vector3 position;public bool throwOnParent,syncDuringParent; public int childCount {get{return children.Count;}} public Transform GetChild(int index){int i=0;foreach(var pair in children){if(i==index)return pair.Value;i++;}return null;} public void SetParent(Transform p,bool keep){var n=GetComponent<NetworkObject>();syncDuringParent=n!=null&&n.AutoObjectParentSync;if(throwOnParent)throw new InvalidOperationException("fixture");} public Transform Find(string p){Transform t;return children.TryGetValue(p,out t)?t:null;} }
  public struct Vector3 {
   public float x,y,z;
   public float sqrMagnitude {get{return x*x+y*y+z*z;}}
@@ -135,7 +135,7 @@ namespace LethalLevelLoader {
 }
 namespace Unity.Netcode {
  public enum NetworkPrefabOverride {None,Prefab}
- public class NetworkPrefab {public GameObject Prefab;public NetworkPrefabOverride Override;public bool InvalidHash;public bool RejectWrite;public int Writes;uint hash;public uint SourcePrefabGlobalObjectIdHash {get {if(InvalidHash)throw new InvalidOperationException();return hash;}set{Writes++;if(RejectWrite)throw new InvalidOperationException();hash=value;}}}
+ public class NetworkPrefab {public GameObject Prefab;public NetworkPrefabOverride Override;public bool InvalidHash;public bool RejectWrite;public int Writes;public int AcceptWrites=int.MaxValue;uint hash;public uint SourcePrefabGlobalObjectIdHash {get {if(InvalidHash)throw new InvalidOperationException();return hash;}set{Writes++;if(RejectWrite||Writes>AcceptWrites)throw new InvalidOperationException();hash=value;}}}
  public class NetworkPrefabs {public Dictionary<uint,NetworkPrefab> NetworkPrefabOverrideLinks=new Dictionary<uint,NetworkPrefab>();public List<NetworkPrefab> registered=new List<NetworkPrefab>();public IReadOnlyList<NetworkPrefab> Prefabs {get{return registered;}}}
  public class NetworkConfig {public NetworkPrefabs Prefabs=new NetworkPrefabs();}
 }
@@ -157,6 +157,9 @@ class Harness {
   Assert(Math.Abs(level() - 0.12f) < 0.001f, "Ship/background reference volume changed");
   player.isInsideFactory = true;
   Assert(Math.Abs(level() - 0f) < 0.001f, "Facility background was not silenced");
+  player.isPlayerDead = true;
+  Assert(Math.Abs(level() - 0f) < 0.001f, "A dead player inside the facility resumed background music");
+  player.isPlayerDead = false;
   player.isInHangarShipRoom = true;
   Assert(Math.Abs(level() - 0.12f) < 0.001f, "Facility silence leaked onto ship");
   player.isInHangarShipRoom = false;
@@ -227,7 +230,7 @@ class Harness {
   var invalid=new NetworkPrefab {Prefab=new GameObject("invalid"),InvalidHash=true};Assert((bool)skip.Invoke(null,new object[]{prefabs,invalid,true}),"Malformed prefab must reach original validation");
   var zero=new NetworkPrefab {Prefab=new GameObject("zero-door"),SourcePrefabGlobalObjectIdHash=0};Assert((bool)skip.Invoke(null,new object[]{prefabs,zero,true})&&zero.SourcePrefabGlobalObjectIdHash!=0,"Zero hash must receive a stable hash");
   var flags=BindingFlags.Static|BindingFlags.NonPublic;var fixLog=(BepInEx.Logging.ManualLogSource)typeof(PrefabRegistrationFix).GetField("log",flags).GetValue(null);fixLog.Infos.Clear();fixLog.Warnings.Clear();fixLog.Errors.Clear();
-  typeof(PrefabRegistrationFix).GetField("reported",flags).SetValue(null,new HashSet<string>());typeof(PrefabRegistrationFix).GetField("poisonedHashes",flags).SetValue(null,new HashSet<uint>());typeof(PrefabRegistrationFix).GetField("registrationSequence",flags).SetValue(null,0);typeof(PrefabRegistrationFix).GetField("zeroHashEntries",flags).SetValue(null,0);typeof(PrefabRegistrationFix).GetField("conflictEntries",flags).SetValue(null,0);typeof(PrefabRegistrationFix).GetField("lastMapKey",flags).SetValue(null,null);
+  typeof(PrefabRegistrationFix).GetField("reported",flags).SetValue(null,new HashSet<string>());typeof(PrefabRegistrationFix).GetField("poisonedHashes",flags).SetValue(null,new HashSet<uint>());typeof(PrefabRegistrationFix).GetField("cohorts",flags).SetValue(null,new Dictionary<uint,List<NetworkPrefab>>());typeof(PrefabRegistrationFix).GetField("lastRestoreFailed",flags).SetValue(null,false);typeof(PrefabRegistrationFix).GetField("registrationSequence",flags).SetValue(null,0);typeof(PrefabRegistrationFix).GetField("zeroHashEntries",flags).SetValue(null,0);typeof(PrefabRegistrationFix).GetField("conflictEntries",flags).SetValue(null,0);typeof(PrefabRegistrationFix).GetField("lastMapKey",flags).SetValue(null,null);
   var fresh=new NetworkPrefabs();var keyObject=new GameObject("KeySpawner");keyObject.AddComponent<NetworkObject>();var key=new NetworkPrefab {Prefab=keyObject,SourcePrefabGlobalObjectIdHash=0};object[] keyArgs={fresh,key,true};Assert((bool)skip.Invoke(null,keyArgs)&&(bool)keyArgs[2]&&key.SourcePrefabGlobalObjectIdHash!=0,"Zero hash must be replaced before registration");
   Assert(fixLog.Warnings.Exists(w=>w.Contains("stable network hash")&&w.Contains("KeySpawner")&&w.Contains("net=1")&&w.Contains("scene=")&&w.Contains("caller=")),"Zero hash was not described");
   fresh.NetworkPrefabOverrideLinks[key.SourcePrefabGlobalObjectIdHash]=key;fresh.registered.Add(key);var nut=new NetworkPrefab {Prefab=new GameObject("NutcrackerSpawnerPrefab"),SourcePrefabGlobalObjectIdHash=0};object[] nutArgs={fresh,nut,true};Assert((bool)skip.Invoke(null,nutArgs)&&(bool)nutArgs[2]&&nut.SourcePrefabGlobalObjectIdHash!=0&&nut.SourcePrefabGlobalObjectIdHash!=key.SourcePrefabGlobalObjectIdHash,"Different zero hashes must not stay on one key");
@@ -239,8 +242,25 @@ class Harness {
   var plannedList=new NetworkPrefabs();var third=new NetworkPrefab{Prefab=new GameObject("third-loot"),SourcePrefabGlobalObjectIdHash=alphaStable};plannedList.NetworkPrefabOverrideLinks[alphaStable]=third;if(betaStable!=alphaStable)plannedList.NetworkPrefabOverrideLinks[betaStable]=third;
   var plan=typeof(PrefabRegistrationFix).GetMethod("TryPlanPair",flags);object[] forward={plannedList,new NetworkPrefab{Prefab=alphaGo,SourcePrefabGlobalObjectIdHash=12},new NetworkPrefab{Prefab=betaGo,SourcePrefabGlobalObjectIdHash=12},0u,0u};object[] reverse={plannedList,forward[2],forward[1],0u,0u};
   Assert((bool)plan.Invoke(null,forward)&&(bool)plan.Invoke(null,reverse)&&(uint)forward[3]==(uint)reverse[4]&&(uint)forward[4]==(uint)reverse[3]&&(uint)forward[3]!=(uint)forward[4]&&(uint)forward[3]!=alphaStable&&!plannedList.NetworkPrefabOverrideLinks.ContainsKey((uint)forward[3]),"Conflicting hashes are still order-dependent or collide");
-  var rollback=new NetworkPrefabs();var kept=new NetworkPrefab{Prefab=new GameObject("kept-loot"),SourcePrefabGlobalObjectIdHash=12};rollback.NetworkPrefabOverrideLinks[12]=kept;var blockedWrite=new NetworkPrefab{Prefab=new GameObject("blocked-loot"),SourcePrefabGlobalObjectIdHash=12,RejectWrite=true};kept.Writes=0;blockedWrite.Writes=0;
+  var rollback=new NetworkPrefabs();var kept=new NetworkPrefab{Prefab=new GameObject("aaa-kept"),SourcePrefabGlobalObjectIdHash=12};rollback.NetworkPrefabOverrideLinks[12]=kept;var blockedWrite=new NetworkPrefab{Prefab=new GameObject("zzz-blocked"),SourcePrefabGlobalObjectIdHash=12,RejectWrite=true};kept.Writes=0;blockedWrite.Writes=0;
   Assert((bool)skip.Invoke(null,new object[]{rollback,blockedWrite,true})&&kept.Writes==2&&blockedWrite.Writes==1&&kept.SourcePrefabGlobalObjectIdHash==12&&blockedWrite.SourcePrefabGlobalObjectIdHash==12&&rollback.NetworkPrefabOverrideLinks.ContainsKey(12)&&ReferenceEquals(rollback.NetworkPrefabOverrideLinks[12],kept)&&rollback.NetworkPrefabOverrideLinks.Count==1,"Failed hash retarget did not restore the first prefab");
+  string[][] orders=new string[][]{new[]{"alpha","bravo","charlie"},new[]{"charlie","bravo","alpha"},new[]{"bravo","alpha","charlie"},new[]{"alpha","charlie","bravo"}};
+  string expectedMap=null;
+  foreach(string[] order in orders){
+    typeof(PrefabRegistrationFix).GetField("reported",flags).SetValue(null,new HashSet<string>());typeof(PrefabRegistrationFix).GetField("poisonedHashes",flags).SetValue(null,new HashSet<uint>());typeof(PrefabRegistrationFix).GetField("cohorts",flags).SetValue(null,new Dictionary<uint,List<NetworkPrefab>>());
+    var list=new NetworkPrefabs();var made=new List<NetworkPrefab>();var first=new NetworkPrefab{Prefab=new GameObject(order[0]),SourcePrefabGlobalObjectIdHash=44};list.NetworkPrefabOverrideLinks[44]=first;made.Add(first);
+    for(int i=1;i<order.Length;i++){var next=new NetworkPrefab{Prefab=new GameObject(order[i]),SourcePrefabGlobalObjectIdHash=44};made.Add(next);Assert((bool)skip.Invoke(null,new object[]{list,next,true}),"Cohort registration did not reach validation");}
+    var lines=new List<string>();foreach(var entry in made)lines.Add(entry.Prefab.name+"="+entry.SourcePrefabGlobalObjectIdHash);lines.Sort(StringComparer.Ordinal);string map=string.Join(";",lines.ToArray());
+    if(expectedMap==null)expectedMap=map;else Assert(map==expectedMap,"Prefab hash map changed with registration order: "+map);
+  }
+  typeof(PrefabRegistrationFix).GetField("reported",flags).SetValue(null,new HashSet<string>());typeof(PrefabRegistrationFix).GetField("poisonedHashes",flags).SetValue(null,new HashSet<uint>());typeof(PrefabRegistrationFix).GetField("cohorts",flags).SetValue(null,new Dictionary<uint,List<NetworkPrefab>>());fixLog.Warnings.Clear();
+  var broken=new NetworkPrefabs();var owner=new NetworkPrefab{Prefab=new GameObject("aaa-owner"),SourcePrefabGlobalObjectIdHash=77};broken.NetworkPrefabOverrideLinks[77]=owner;var stopper=new NetworkPrefab{Prefab=new GameObject("zzz-stop"),SourcePrefabGlobalObjectIdHash=77,RejectWrite=true};owner.Writes=0;owner.AcceptWrites=1;stopper.Writes=0;
+  Assert((bool)skip.Invoke(null,new object[]{broken,stopper,true})&&owner.Writes==2&&owner.SourcePrefabGlobalObjectIdHash!=77,"Failed restore still reported the original hash");
+  foreach(var pair in broken.NetworkPrefabOverrideLinks)Assert(!(ReferenceEquals(pair.Value,owner)&&pair.Key!=owner.SourcePrefabGlobalObjectIdHash),"Dictionary key survived a failed hash restore");
+  Assert(fixLog.Warnings.Exists(w=>w.Contains("Critical")),"Failed hash restore was not logged");
+  var bare=new GameObject("boxed");var packed=new GameObject("boxed"){packageId="other.pack"};var child=new GameObject("leaf");packed.transform.children["leaf"]=child.transform;
+  var identify=typeof(PrefabRegistrationFix).GetMethod("Identity",flags);
+  Assert((string)identify.Invoke(null,new object[]{bare})!=(string)identify.Invoke(null,new object[]{packed}),"Hierarchy and package id were ignored");
   NetworkManager.Singleton=new NetworkManager {IsServer=true,NetworkConfig=new NetworkConfig{Prefabs=copies}};var round=new RoundManager {currentLevel=new SelectableLevel{PlanetName="Experimentation"}};Method(typeof(PrefabRegistrationFix),"LogLevelNetworkMap").Invoke(null,new object[]{round,58088356,7});Method(typeof(PrefabRegistrationFix),"LogLevelNetworkMap").Invoke(null,new object[]{round,58088356,7});Assert(fixLog.Infos.Count==1&&fixLog.Infos[0].Contains("phase=landing")&&fixLog.Infos[0].Contains("role=host")&&fixLog.Infos[0].Contains("seed=58088356")&&fixLog.Infos[0].Contains("mapHash=")&&fixLog.Infos[0].Contains("zeroHashes=")&&fixLog.Infos[0].Contains("collisions="),"Landing snapshot missing or duplicated");
   var ship=new StartOfRound {currentLevel=new SelectableLevel{PlanetName="Company"},currentLevelID=3};Method(typeof(PrefabRegistrationFix),"LogLobbyNetworkMap").Invoke(null,new object[]{ship});Assert(fixLog.Infos.Count==2&&fixLog.Infos[1].Contains("phase=lobby")&&fixLog.Infos[1].Contains("seed=0")&&fixLog.Infos[1].Contains("Company"),"Lobby snapshot missing");
   var call=new HarmonyLib.CodeInstruction(OpCodes.Call,typeof(GameObject).GetMethod("Find"));var untouched=new HarmonyLib.CodeInstruction(OpCodes.Nop,null);

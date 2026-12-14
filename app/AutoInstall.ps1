@@ -76,13 +76,29 @@ function Protect-CegaDiagnosticsChoice([string]$Game, [string]$StagedBep) {
     if (!(Test-Path -LiteralPath $old -PathType Leaf) -or !(Test-Path -LiteralPath $new -PathType Leaf)) { return }
     $text = [IO.File]::ReadAllText($old)
     $pref = Join-Path $env:LOCALAPPDATA 'CEGA Company\Preferences.json'
-    if (Test-Path -LiteralPath $pref -PathType Leaf) { return }
-    $off = $text -match '(?m)^Upload = false\s*$' -or $text -match '(?m)^Mode = Off\s*$'
-    if (-not $off) { return }
-    $folder = Join-Path $env:LOCALAPPDATA 'CEGA Company'
-    New-Item -ItemType Directory -Path $folder -Force | Out-Null
-    [IO.File]::WriteAllText($pref, '{"upload":false}')
-    $updated = [IO.File]::ReadAllText($new) -replace '(?m)^Upload = true\s*$', 'Upload = false'
+    $cfgOff = $text -match '(?m)^Upload = false\s*$' -or $text -match '(?m)^Mode = Off\s*$'
+    $prefOff = $false
+    if (Test-Path -LiteralPath $pref -PathType Leaf) {
+        $raw = [IO.File]::ReadAllText($pref)
+        if ($raw -match '"upload"\s*:\s*false') { $prefOff = $true }
+        elseif ($raw -notmatch '"upload"\s*:\s*true') { $prefOff = $true }
+    }
+    if (-not $cfgOff -and -not $prefOff) { return }
+    if ($cfgOff) {
+        $folder = Join-Path $env:LOCALAPPDATA 'CEGA Company'
+        New-Item -ItemType Directory -Path $folder -Force | Out-Null
+        $temp = $pref + '.tmp'
+        [IO.File]::WriteAllText($temp, '{"upload":false}')
+        if (Test-Path -LiteralPath $pref -PathType Leaf) {
+            $backup = $pref + '.bak'
+            [IO.File]::Replace($temp, $pref, $backup)
+            if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Force }
+        } else { [IO.File]::Move($temp, $pref) }
+    }
+    $updated = [IO.File]::ReadAllText($new)
+    $updated = [regex]::Replace($updated, '(?m)^Upload = true\s*$', 'Upload = false')
+    $updated = [regex]::Replace($updated, '(?m)^Mode = .*$', 'Mode = Off')
+    if ($updated -notmatch '(?m)^Upload = false\s*$') { $updated = $updated.TrimEnd() + "`r`nUpload = false`r`n" }
     [IO.File]::WriteAllText($new, $updated)
 }
 
