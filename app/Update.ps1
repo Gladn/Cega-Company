@@ -91,10 +91,60 @@ function Invoke-CegaReleaseInstall([string]$ReleaseRoot, [string]$Game, [string]
     if ($LASTEXITCODE -ne 0) { throw 'New release installation failed. The previous active installer is retained.' }
 }
 
+function Sync-CegaPublicDocuments([string]$ApplicationHome, [string]$ReleaseRoot) {
+    $documentHome=Get-CegaPublicHome $ApplicationHome
+    $payload=Get-CegaPayloadRoot $ReleaseRoot
+    if ($payload -ine $ReleaseRoot) {
+        $manifestRelative='app/release-manifest.json'
+    } else {
+        $manifestRelative='release-manifest.json'
+        $parent=Split-Path -Parent $payload
+        if ((Get-CegaPayloadRoot $parent) -ieq $payload) {
+            $ReleaseRoot=$parent
+            $manifestRelative='app/release-manifest.json'
+        }
+    }
+    if ([IO.Path]::GetFullPath($documentHome).TrimEnd('\') -ieq [IO.Path]::GetFullPath($ReleaseRoot).TrimEnd('\')) { return }
+    $manifestPath=Get-CegaChildPath $ReleaseRoot $manifestRelative
+    $manifest=Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($manifest.product -ne 'Cega Company' -or $manifest.schemaVersion -ne 1 -or
+        $manifest.version -ne (Get-CegaVersion $ReleaseRoot).version) { throw 'Invalid release document manifest.' }
+
+    $documents=foreach ($name in @('Lethal_Company_Mods.md','README.md')) {
+        $source=Get-CegaChildPath $ReleaseRoot $name
+        $destination=Get-CegaChildPath $documentHome $name
+        $entries=@($manifest.files | Where-Object path -ceq $name)
+        if ($entries.Count -ne 1 -or $entries[0].sha256 -ine (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash) {
+            throw "Release document checksum mismatch: $name"
+        }
+        if (Test-Path -LiteralPath $destination -PathType Container) { throw "Document path is a directory: $destination" }
+        [pscustomobject]@{Name=$name; Source=$source; Destination=$destination; Hash=$entries[0].sha256}
+    }
+    foreach ($document in $documents) {
+        if ([IO.File]::Exists($document.Destination) -and
+            (Get-FileHash -LiteralPath $document.Destination -Algorithm SHA256).Hash -ieq $document.Hash) { continue }
+        $temporary=Get-CegaChildPath $documentHome ('.cega-doc-'+[guid]::NewGuid().ToString('N')+'.tmp')
+        try {
+            [IO.File]::Copy($document.Source, $temporary)
+            if ((Get-FileHash -LiteralPath $temporary -Algorithm SHA256).Hash -ine $document.Hash) {
+                throw "Could not verify copied document: $($document.Name)"
+            }
+            if ([IO.File]::Exists($document.Destination)) {
+                [IO.File]::Replace($temporary, $document.Destination, [NullString]::Value)
+            } else {
+                [IO.File]::Move($temporary, $document.Destination)
+            }
+        } finally {
+            if ([IO.File]::Exists($temporary)) { [IO.File]::Delete($temporary) }
+        }
+    }
+}
+
 function Install-CegaUpdate([string]$ApplicationHome, [string]$CurrentRoot, [string]$Game) {
     $config = Get-CegaVersion $CurrentRoot
     $latest = Get-CegaLatestRelease $config
     if ([version]$latest.Version -le [version]$config.version) {
+        Sync-CegaPublicDocuments $ApplicationHome $CurrentRoot
         Write-Host "Установщик уже актуален: $($config.version)."
         if ((Get-CegaInstalledVersion $Game) -ne $config.version) {
             $cache=Get-CegaChildPath $ApplicationHome 'package-cache'
@@ -124,6 +174,7 @@ function Install-CegaUpdate([string]$ApplicationHome, [string]$CurrentRoot, [str
     Invoke-CegaReleaseInstall $next $Game $cache
     # Do not switch the startup pointer if downloading, verification or installation failed.
     Write-CegaJson (Join-Path $stateRoot 'active.json') ([ordered]@{version=$latest.Version;relativePath=$relative;activatedAtUtc=[DateTime]::UtcNow.ToString('o')})
+    Sync-CegaPublicDocuments $ApplicationHome $next
     Set-CegaReleaseVisibility $ApplicationHome
     Write-Host "ГОТОВО: установлена Cega Company $($latest.Version)." -ForegroundColor Green
     return $next

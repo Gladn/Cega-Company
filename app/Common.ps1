@@ -11,6 +11,13 @@ function Get-CegaPayloadRoot([string]$Root) {
     return $Root
 }
 
+function Get-CegaPublicHome([string]$ApplicationHome) {
+    $parent=Split-Path -Parent $ApplicationHome
+    if ($parent -and (Get-CegaPayloadRoot $parent) -ieq $ApplicationHome -and
+        (Test-Path -LiteralPath (Join-Path $parent 'START.cmd') -PathType Leaf)) { return $parent }
+    return $ApplicationHome
+}
+
 function Test-CegaServiceName([string]$Name) {
     return ($Name -in @('CegaCompany.ps1','Common.ps1','AutoInstall.ps1','Build.ps1','Remove.ps1','Update.ps1','Validation.ps1','Presets.ps1','Compatibility.ps1','COMPATIBILITY.md','version.json','mods.txt','MODS-LOCK.txt','release-manifest.json','extras','source','tests','package-cache','.cega','BepInEx','dist','LAST-INSTALL.txt') -or $Name -like 'BuildInfo-*' -or $Name -like 'BepInEx-backup-*')
 }

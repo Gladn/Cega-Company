@@ -7,12 +7,15 @@
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $root=$PSScriptRoot
+. (Join-Path $root 'Common.ps1')
 if (!$AppHome) {
     $AppHome=$root
-    if (Test-Path -LiteralPath (Join-Path $root '.source-layout')) { $AppHome=Split-Path -Parent $root }
+    # Older clean-layout launchers could store their active release under app/.cega.
+    if (!(Test-Path -LiteralPath (Join-Path $root '.cega/active.json') -PathType Leaf)) {
+        $AppHome=Get-CegaPublicHome $root
+    }
 }
 $AppHome=[IO.Path]::GetFullPath($AppHome).TrimEnd('\')
-. (Join-Path $root 'Common.ps1')
 . (Join-Path $root 'AutoInstall.ps1')
 . (Join-Path $root 'Remove.ps1')
 . (Join-Path $root 'Update.ps1')
@@ -26,8 +29,7 @@ function Start-CegaConsole([string]$ReleaseRoot, [string]$ApplicationHome, [stri
 }
 
 function Show-CegaInformation {
-    $documentRoot=$root
-    if (!(Test-Path -LiteralPath (Join-Path $root 'README.md'))) { $documentRoot=Split-Path -Parent $root }
+    $documentRoot=Get-CegaPublicHome $AppHome
     $packages=@(Get-Content -LiteralPath (Join-Path $root 'MODS-LOCK.txt') | Where-Object { $_.Trim() })
     $catalog=Get-Content -LiteralPath (Join-Path $root 'source/mod-descriptions.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     Write-Host ''
@@ -46,8 +48,13 @@ function Show-CegaInformation {
 try {
     Set-CegaReleaseVisibility $root
     if ($AppHome -ine $root) { Set-CegaReleaseVisibility $AppHome }
-    $active=Get-CegaPayloadRoot (Get-CegaActiveRelease $AppHome $root)
+    $activeRelease=Get-CegaActiveRelease $AppHome $root
+    $active=Get-CegaPayloadRoot $activeRelease
     if ($active -ine $root) { exit (Start-CegaConsole $active $AppHome $Action $GamePath) }
+    if (Test-Path -LiteralPath (Get-CegaChildPath $AppHome '.cega/active.json') -PathType Leaf) {
+        try { Sync-CegaPublicDocuments $AppHome $activeRelease }
+        catch { Write-Warning ('Не удалось обновить файлы рядом со START.cmd: '+$_.Exception.Message) }
+    }
     $config=Get-CegaVersion $root
     if ($Action -eq 'SelfTest') {
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Build.ps1') -SelfTestOnly
