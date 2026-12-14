@@ -40,8 +40,8 @@ namespace CEGACompany
             otherMax = config.Bind("Voices", "OtherMaximumSeconds", 70f, "Maximum interval for other enabled creatures.");
             sharedGap = config.Bind("Voices", "SharedMinimumGapSeconds", 10f, "Minimum gap between successful voice samples on this client.");
             normalizeRecordings = config.Bind("Voices", "NormalizeRecordings", true, "Match the level of recorded player voices during creature playback.");
-            libraryEnabled = config.Bind("VoiceLibrary", "Enabled", false, "Keep short mimic phrases on this computer. Off by default; Skinwalkers still plays voices during the current session.");
-            libraryPersist = config.Bind("VoiceLibrary", "PersistAcrossSessions", false, "Write the local player's phrases to disk. Requires VoiceLibrary/Enabled.");
+            libraryEnabled = config.Bind("VoiceLibrary", "Enabled", true, "Keep short mimic phrases on this computer between sessions.");
+            libraryPersist = config.Bind("VoiceLibrary", "PersistAcrossSessions", true, "Write the local player's phrases to disk. Requires VoiceLibrary/Enabled.");
             libraryDelete = config.Bind("VoiceLibrary", "DeleteOnDisable", true, "Delete the local voice library when VoiceLibrary/Enabled is false.");
             hideMasks = config.Bind("Appearance", "HideMaskedMasks", true, "Hide only Masked mask renderers and glowing eyes, keeping the body and AI.");
         }
