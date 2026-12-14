@@ -1,0 +1,89 @@
+using System.Text.Json;
+using CEGA.Core;
+
+namespace CEGA.Cli;
+
+static class DownloadCommand
+{
+    public static async Task<int> Run(string[] args)
+    {
+        var json = args.Any(arg => arg == "--json");
+        try
+        {
+            string? cache = null;
+            string? list = null;
+            var reads = new List<string>();
+            var packages = new List<string>();
+            var concurrency = 4;
+            for (var i = 0; i < args.Length; i++)
+            {
+                if (args[i] is "download" or "--json") continue;
+                if (args[i] is "--cache" or "--list" or "--read-cache" or "--package" or "--concurrency")
+                {
+                    if (i + 1 >= args.Length) throw new InvalidOperationException("Не хватает значения для " + args[i]);
+                    var value = args[++i];
+                    if (args[i - 1] == "--cache") cache = value;
+                    else if (args[i - 1] == "--list") list = value;
+                    else if (args[i - 1] == "--read-cache") reads.Add(value);
+                    else if (args[i - 1] == "--package") packages.Add(value);
+                    else if (!int.TryParse(value, out concurrency)) throw new InvalidOperationException("Некорректная конкуренция загрузок.");
+                    continue;
+                }
+                throw new InvalidOperationException("Неизвестный аргумент: " + args[i]);
+            }
+            if (string.IsNullOrWhiteSpace(cache)) throw new InvalidOperationException("Нужен каталог кеша: --cache.");
+            if (list != null)
+            {
+                foreach (var line in File.ReadAllLines(list))
+                    if (!string.IsNullOrWhiteSpace(line)) packages.Add(line.Trim());
+            }
+            var batch = await new PackageDownloader().FetchAsync(new DownloadRequest
+            {
+                CacheDirectory = cache,
+                ReadCaches = reads,
+                Packages = packages,
+                Concurrency = concurrency
+            }, null, CancellationToken.None);
+            Write(json, batch);
+            return batch.Results.Any(item => item.Status == "failed") ? 1 : 0;
+        }
+        catch (InvalidOperationException error)
+        {
+            Fail(json, error.Message);
+            return 2;
+        }
+        catch (Exception error)
+        {
+            Fail(json, error.Message);
+            return 3;
+        }
+    }
+
+    static void Write(bool json, DownloadBatch batch)
+    {
+        if (json)
+        {
+            Console.WriteLine(JsonSerializer.Serialize(new
+            {
+                engine = "C#",
+                installer = InstallerVersion.Current,
+                verification = "zip-manifest",
+                downloaded = batch.Downloaded,
+                cached = batch.Cached,
+                results = batch.Results.Select(item => new { item.Id, item.Path, item.Status, item.Verification, item.Error }).ToArray()
+            }));
+            return;
+        }
+        Console.WriteLine("Download Engine : C#");
+        Console.WriteLine("Installer Version: " + InstallerVersion.Current);
+        Console.WriteLine("Скачано: " + batch.Downloaded + ", уже было в кеше: " + batch.Cached + ".");
+        foreach (var item in batch.Results.Where(item => item.Status == "failed"))
+            Console.WriteLine(" - " + item.Id + ": " + item.Error);
+    }
+
+    static void Fail(bool json, string message)
+    {
+        if (json) Console.Error.WriteLine(JsonSerializer.Serialize(new { engine = "C#", error = message }));
+        else Console.Error.WriteLine(message);
+    }
+}

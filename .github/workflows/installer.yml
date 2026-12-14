@@ -26,9 +26,10 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: dotnet test installer/CEGA.Company.sln -c Release --nologo
-      - run: dotnet build installer/src/CEGA.Cli/CEGA.Cli.csproj -c Release --nologo
+      - run: dotnet publish installer/src/CEGA.Cli/CEGA.Cli.csproj -c Release -r win-x64 --self-contained true -p:UseAppHost=true -o artifacts/installer --nologo
+      - run: artifacts/installer/CEGA.Cli.exe info --root . --json
       - uses: actions/upload-artifact@v4
         with:
           name: cega-cli
-          path: installer/src/CEGA.Cli/bin/Release/net10.0-windows/CEGA.Cli.exe
+          path: artifacts/installer/
           if-no-files-found: error

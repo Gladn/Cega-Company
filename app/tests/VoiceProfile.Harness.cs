@@ -136,6 +136,22 @@ static class VoiceHarness {
   Call("SampleTaken", true, true);
   Call("PlayCreatureSample", emitter, custom);
   Assert(VoiceLibrary.Count == 1 && VoiceLibrary.Phrases[0].PeerId == own, "A recording was not archived under the speaker peer id");
-  try { Directory.Delete(dir, true); Directory.Delete(splitDir, true); Directory.Delete(dupDir, true); Directory.Delete(fifoDir, true); Directory.Delete(pickDir, true); Directory.Delete(playDir, true); } catch (Exception) {}
+  string consent = dir + "-consent";
+  VoiceLibrary.Open(true, false, false, 30, consent, own);
+  Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.33), 8000, bobPeer, 70) == 0, "Another person's phrase was archived");
+  Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.34), 8000, own, 71) == 1 && !File.Exists(Path.Combine(consent, "index.tsv")), "A session phrase was written to disk");
+  string disk = dir + "-disk";
+  VoiceLibrary.Open(true, true, false, 30, disk, own);
+  Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.35), 8000, own, DateTime.UtcNow.AddDays(-40).Ticks) == 1, "An old phrase was not stored");
+  VoiceLibrary.Open(true, true, false, 30, disk, own);
+  Assert(VoiceLibrary.Count == 0, "A phrase older than 30 days was kept");
+  VoiceLibrary.Open(true, true, false, 30, disk, own);
+  Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.36), 8000, own, DateTime.UtcNow.Ticks) == 1, "A current phrase was not stored");
+  AudioClip firstClip = VoiceLibrary.ChooseClip();
+  AudioClip secondClip = VoiceLibrary.ChooseClip();
+  Assert(!ReferenceEquals(firstClip, null) && firstClip.destroyed && !ReferenceEquals(secondClip, null) && !secondClip.destroyed, "The previous library clip was not released");
+  VoiceLibrary.Open(false, false, true, 30, disk, own);
+  Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.37), 8000, own, 80) == 0 && !File.Exists(Path.Combine(disk, "index.tsv")) && !Directory.Exists(Path.Combine(disk, "clips")), "Disabling the library left files or kept recording");
+  try { Directory.Delete(dir, true); Directory.Delete(splitDir, true); Directory.Delete(dupDir, true); Directory.Delete(fifoDir, true); Directory.Delete(pickDir, true); Directory.Delete(playDir, true); Directory.Delete(consent, true); Directory.Delete(disk, true); } catch (Exception) {}
  }
 }
