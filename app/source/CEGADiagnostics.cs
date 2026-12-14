@@ -28,7 +28,7 @@ namespace CEGACompany
                 "session-" + Guid.NewGuid().ToString("N"),
                 "peer-" + Guid.NewGuid().ToString("N"));
             outbox.Role = "unknown";
-            outbox.ProductVersion = "1.36";
+            outbox.ProductVersion = "1.37";
             listener = new DiagnosticsListener(outbox, mode.Value);
             BepInEx.Logging.Logger.Listeners.Add(listener);
             running = true;

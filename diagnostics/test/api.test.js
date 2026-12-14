@@ -41,11 +41,12 @@ test('rejects anonymous writes and duplicate batches', async () => {
   const store = openStore(':memory:')
   const { server, base } = await listen(store)
   try {
+    assert.equal((await call(base, 'GET', '/')).json.name, 'CEGA Company API')
     assert.equal((await call(base, 'GET', '/api/v1/health')).status, 200)
     const spec = await call(base, 'GET', '/api/v1/openapi.json')
     assert.equal(spec.status, 200)
-    for (const path of ['/api/v1/health', '/api/v1/diagnostics/sessions', '/api/v1/diagnostics/batches', '/api/v1/diagnostics/reports', '/api/v1/admin/sessions', '/api/v1/admin/sessions/{sessionId}']) {
-      assert.ok(spec.json.paths[path], path)
+    for (const route of ['/', '/api/v1/health', '/api/v1/diagnostics/sessions', '/api/v1/diagnostics/batches', '/api/v1/diagnostics/reports', '/api/v1/admin/sessions', '/api/v1/admin/sessions/{sessionId}']) {
+      assert.ok(spec.json.paths[route], route)
     }
     const docs = await fetch(base + '/api/docs')
     const html = await docs.text()

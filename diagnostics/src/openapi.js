@@ -1,9 +1,9 @@
 export const openApi = {
   openapi: '3.0.3',
   info: {
-    title: 'CEGA Diagnostics',
+    title: 'CEGA Company API',
     version: '1',
-    description: 'Приём технических ошибок сборки. Health и эта схема открыты. Запись и чтение журналов требуют разные Bearer-токены. IP машины в схему не входит.'
+    description: 'API сборки CEGA Company. Сейчас принимает технические ошибки игры. Позже сюда можно добавить другие методы интеграции. Health и эта схема открыты. Запись и чтение журналов требуют разные Bearer-токены.'
   },
   servers: [{ url: '/' }],
   components: {
@@ -17,6 +17,13 @@ export const openApi = {
     }
   },
   paths: {
+    '/': {
+      get: {
+        summary: 'Корень API',
+        security: [],
+        responses: { '200': { description: 'Имя сервиса и ссылки на health и документацию' } }
+      }
+    },
     '/api/v1/health': {
       get: {
         summary: 'Проверка живости',
@@ -119,7 +126,7 @@ export const docsPage = `<!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <title>CEGA Diagnostics API</title>
+  <title>CEGA Company API</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.18.2/swagger-ui.css">
 </head>
 <body>

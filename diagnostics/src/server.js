@@ -21,6 +21,9 @@ export function createServer(options) {
   return http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://diagnostics.local')
+      if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '')) {
+        return send(res, 200, { name: 'CEGA Company API', health: '/api/v1/health', docs: '/api/docs' })
+      }
       if (req.method === 'GET' && url.pathname === '/api/v1/health') return send(res, 200, { ok: true })
       if (req.method === 'GET' && url.pathname === '/api/v1/openapi.json') return send(res, 200, openApi)
       if (req.method === 'GET' && (url.pathname === '/api/docs' || url.pathname === '/api/docs/')) return sendText(res, 200, docsPage, 'text/html; charset=utf-8')
