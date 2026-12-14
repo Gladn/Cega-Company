@@ -3,7 +3,7 @@ export const openApi = {
   info: {
     title: 'CEGA Company API',
     version: '1',
-    description: 'API сборки CEGA Company. Принимает ошибки и снимки катки. У сессии есть client_ip — публичный адрес компьютера, который отправил отчёт. Катки старше 3 дней и сверх 40 последних удаляются. Health и эта схема открыты.'
+    description: 'API сборки CEGA Company. Принимает ошибки и снимки катки. Ключ из сборки только регистрирует компьютер. Запись идёт отдельным токеном этой установки. Участники одной катки лежат в одной сессии. Health и эта схема открыты.'
   },
   servers: [{ url: '/' }],
   components: {
@@ -29,6 +29,13 @@ export const openApi = {
         summary: 'Проверка живости',
         security: [],
         responses: { '200': { description: 'Сервис принимает запросы', content: { 'application/json': { schema: { type: 'object', properties: { ok: { type: 'boolean', example: true } } } } } } }
+      }
+    },
+    '/api/v1/diagnostics/installs': {
+      post: {
+        summary: 'Зарегистрировать компьютер и получить токен записи',
+        security: [{ writeToken: [] }],
+        responses: { '201': { description: 'Токен этой установки' }, '401': { description: 'Нет ключа регистрации' }, '409': { description: 'Установка уже зарегистрирована' } }
       }
     },
     '/api/v1/diagnostics/sessions': {

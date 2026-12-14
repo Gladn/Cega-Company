@@ -70,6 +70,19 @@ function Assert-GameClosed([string]$Target) {
     }
 }
 
+function Protect-CegaDiagnosticsChoice([string]$Game, [string]$StagedBep) {
+    $old = Join-Path $Game 'BepInEx\config\cega.company.diagnostics.cfg'
+    $new = Join-Path $StagedBep 'config\cega.company.diagnostics.cfg'
+    if (!(Test-Path -LiteralPath $old -PathType Leaf) -or !(Test-Path -LiteralPath $new -PathType Leaf)) { return }
+    $text = [IO.File]::ReadAllText($old)
+    if ($text -notmatch '(?m)^Upload = false\s*$') { return }
+    $folder = Join-Path $env:LOCALAPPDATA 'CEGA Company'
+    New-Item -ItemType Directory -Path $folder -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $folder 'Preferences.json'), '{"upload":false}')
+    $updated = [IO.File]::ReadAllText($new) -replace '(?m)^Upload = true\s*$', 'Upload = false'
+    [IO.File]::WriteAllText($new, $updated)
+}
+
 function Assert-DirectChild([string]$Path, [string]$Parent) {
     $full = [IO.Path]::GetFullPath($Path).TrimEnd('\')
     $expected = [IO.Path]::GetFullPath($Parent).TrimEnd('\')
@@ -134,6 +147,7 @@ function Install-LethalMods([string]$Target, [string]$BuiltBep, [string]$Report)
     $installed = New-Object 'System.Collections.Generic.List[string]'
     try {
         Copy-Item -LiteralPath $BuiltBep -Destination (Join-Path $stage 'BepInEx') -Recurse -ErrorAction Stop
+        Protect-CegaDiagnosticsChoice $Target (Join-Path $stage 'BepInEx')
         foreach ($name in @('winhttp.dll', 'doorstop_config.ini')) {
             Copy-Item -LiteralPath (Join-Path $Report $name) -Destination (Join-Path $stage $name) -ErrorAction Stop
         }
@@ -174,7 +188,8 @@ function Install-LethalMods([string]$Target, [string]$BuiltBep, [string]$Report)
         }
         Write-Host "INSTALLED: $Target" -ForegroundColor Green
         Write-Host "Previous mod files saved outside the game: $backup" -ForegroundColor Yellow
-        Remove-CegaOldChildren $backupRoot '*' 2
+        try { Remove-CegaOldChildren $backupRoot '*' 2 }
+        catch { Write-Warning "Old copies were kept: $($_.Exception.Message)" }
         return $backup
     } finally {
         # Remove only the empty directory created by this installation.

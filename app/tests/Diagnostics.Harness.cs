@@ -8,6 +8,8 @@ static class DiagnosticsHarness
     {
         string root = args[0];
         if (!DiagnosticsText.Keep("ErrorsOnly", 2) || DiagnosticsText.Keep("ErrorsOnly", 16)) Fail("error filter");
+        if (!DiagnosticsText.Want("ErrorsOnly", 16, "NetworkPrefab map snapshot: phase=landing") || DiagnosticsText.Want("Off", 2, "NetworkPrefab map snapshot")) Fail("prefab snapshot");
+        if (DiagnosticsText.Clean("https://example/x?token=secret&x=1").Contains("secret")) Fail("url secret");
         if (!DiagnosticsText.Keep("DiagnosticSession", 4) || DiagnosticsText.Keep("Off", 2)) Fail("mode filter");
         string cleaned = DiagnosticsText.Clean(@"C:\Users\Alex\secret Bearer abcdefghijklmnop");
         if (cleaned.Contains("Alex") || cleaned.Contains("abcdefghijklmnop") || !cleaned.Contains("player")) Fail("sanitizer");
@@ -28,6 +30,11 @@ static class DiagnosticsHarness
         if (outbox.SessionId != "round-42-" + outbox.PeerId.Substring(outbox.PeerId.Length - 12)) Fail("round id");
         DiagnosticEvent state = new DiagnosticEvent { Level = "State", Source = "World", Message = "phase=orbit moon=Company seed=42 crew=Ada#1@10.0.0.8" };
         if (!outbox.AddState(state) || outbox.AddState(state) || outbox.Pending != 1) Fail("state dedupe");
+        outbox.UseSession("lobby-123456789");
+        if (outbox.SessionId != "lobby-123456789") Fail("shared lobby");
+        for (int i = 0; i < 160; i++) outbox.Add(new DiagnosticEvent { Level = "Error", Source = "Game", Message = "n" + i, Utc = "2026-12-14T00:00:02Z" });
+        string chunk = outbox.Flush();
+        if (chunk == null || outbox.Pending == 0 || outbox.Pending > 20) Fail("batch split");
         Console.WriteLine(path);
     }
 

@@ -1,5 +1,5 @@
 import http from 'node:http'
-import { timingSafeEqual, randomBytes } from 'node:crypto'
+import { createHash, timingSafeEqual, randomBytes } from 'node:crypto'
 import { gunzipSync } from 'node:zlib'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -27,7 +27,17 @@ export function createServer(options) {
       if (req.method === 'GET' && url.pathname === '/api/v1/health') return send(res, 200, { ok: true })
       if (req.method === 'GET' && url.pathname === '/api/v1/openapi.json') return send(res, 200, openApi)
       if (req.method === 'GET' && (url.pathname === '/api/docs' || url.pathname === '/api/docs/')) return sendText(res, 200, docsPage, 'text/html; charset=utf-8')
-      if (!allow(hits, clientAddress(req, options.trustForwarded === true))) return send(res, 429, { error: 'rate_limited' })
+      const address = clientAddress(req, options.trustForwarded === true)
+      if (!allow(hits, address)) return send(res, 429, { error: 'rate_limited' })
+      if (req.method === 'POST' && url.pathname === '/api/v1/diagnostics/installs') {
+        if (!allow(hits, 'reg:' + address, 10)) return send(res, 429, { error: 'rate_limited' })
+        if (!authorized(req, writeToken)) return send(res, 401, { error: 'unauthorized' })
+        const registered = await readJson(req)
+        const installId = id(registered.installId, 'installId')
+        const uploadToken = randomBytes(32).toString('hex')
+        if (!store.saveInstall(installId, tokenHash(uploadToken), new Date().toISOString())) return send(res, 409, { error: 'install_exists' })
+        return send(res, 201, { uploadToken })
+      }
       if (req.method === 'GET' && url.pathname === '/api/v1/admin/sessions') {
         if (!authorized(req, adminToken)) return send(res, 401, { error: 'unauthorized' })
         return send(res, 200, { sessions: store.listSessions(50) })
@@ -39,7 +49,7 @@ export function createServer(options) {
         if (!found) return send(res, 404, { error: 'not_found' })
         return send(res, 200, found)
       }
-      if (!authorized(req, writeToken)) return send(res, 401, { error: 'unauthorized' })
+      if (!canWrite(req, store, writeToken)) return send(res, 401, { error: 'unauthorized' })
       const body = await readJson(req)
       const receivedAt = new Date().toISOString()
       const clientIp = clientAddress(req, options.trustForwarded === true)
@@ -84,6 +94,8 @@ function readBatch(body, receivedAt) {
     batchId: id(body.batchId, 'batchId'),
     sessionId: id(body.sessionId, 'sessionId'),
     peerId: id(body.peerId, 'peerId'),
+    role: optionalText(body.role, 16),
+    productVersion: optionalText(body.productVersion, 32),
     dropped: Math.max(0, Math.min(1000000, Number(body.dropped) || 0)),
     receivedAt
   }
@@ -101,7 +113,8 @@ function readEvents(body) {
     role: optionalText(event.role, 16),
     phase: optionalText(event.phase, 32),
     moon: optionalText(event.moon, 64),
-    seed: Number.isInteger(event.seed) ? event.seed : null
+    seed: Number.isInteger(event.seed) ? event.seed : null,
+    fingerprint: fingerprintOf(event)
   }))
 }
 
@@ -159,15 +172,45 @@ function clientAddress(req, trustForwarded) {
   return peer
 }
 
-function allow(hits, ip) {
+function allow(hits, ip, limit = 60) {
   const now = Date.now()
+  if (hits.size > 2000) {
+    for (const [key, row] of hits) {
+      if (now - row.start > 60000) hits.delete(key)
+    }
+    if (hits.size > 2000) {
+      const oldest = hits.keys().next().value
+      if (oldest) hits.delete(oldest)
+    }
+  }
   const row = hits.get(ip)
   if (!row || now - row.start > 60000) {
     hits.set(ip, { start: now, count: 1 })
     return true
   }
   row.count += 1
-  return row.count <= 60
+  return row.count <= limit
+}
+
+function tokenHash(token) {
+  return createHash('sha256').update(token).digest('hex')
+}
+
+function presentedToken(req) {
+  const match = /^Bearer\s+([A-Za-z0-9._~+/-]{16,200})$/.exec(req.headers.authorization || '')
+  return match ? match[1] : ''
+}
+
+function canWrite(req, store, bootstrap) {
+  const token = presentedToken(req)
+  if (!token || token === bootstrap) return false
+  const row = store.findInstall(tokenHash(token))
+  return !!(row && row.revoked !== 1)
+}
+
+function fingerprintOf(event) {
+  const message = String(event.message || '').replace(/\d+/g, '#').slice(0, 300)
+  return createHash('sha256').update([event.level || '', event.source || '', message].join('\n')).digest('hex').slice(0, 16)
 }
 
 function requiredSecret(value, name) {

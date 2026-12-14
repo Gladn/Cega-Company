@@ -27,11 +27,18 @@ async function call(base, method, pathname, token, body, headers = {}) {
   return { status: response.status, json: text ? JSON.parse(text) : null }
 }
 
-function batch(id = 'batch-0001') {
+async function register(base, id = 'install-000000000001') {
+  const created = await call(base, 'POST', '/api/v1/diagnostics/installs', writeToken, JSON.stringify({ installId: id }))
+  assert.equal(created.status, 201)
+  assert.match(created.json.uploadToken, /^[0-9a-f]{64}$/)
+  return created.json.uploadToken
+}
+
+function batch(id = 'batch-0001', peerId = 'peer-00001') {
   return JSON.stringify({
     batchId: id,
     sessionId: 'session-001',
-    peerId: 'peer-00001',
+    peerId,
     dropped: 2,
     events: [{ eventId: 'event-0001', sequence: 1, level: 'Error', source: 'Game', message: 'C:\\Users\\Alex\\log failed', utc: '2026-12-14T00:00:00Z' }]
   })
@@ -45,7 +52,7 @@ test('rejects anonymous writes and duplicate batches', async () => {
     assert.equal((await call(base, 'GET', '/api/v1/health')).status, 200)
     const spec = await call(base, 'GET', '/api/v1/openapi.json')
     assert.equal(spec.status, 200)
-    for (const route of ['/', '/api/v1/health', '/api/v1/diagnostics/sessions', '/api/v1/diagnostics/batches', '/api/v1/diagnostics/reports', '/api/v1/admin/sessions', '/api/v1/admin/sessions/{sessionId}']) {
+    for (const route of ['/', '/api/v1/health', '/api/v1/diagnostics/installs', '/api/v1/diagnostics/sessions', '/api/v1/diagnostics/batches', '/api/v1/diagnostics/reports', '/api/v1/admin/sessions', '/api/v1/admin/sessions/{sessionId}']) {
       assert.ok(spec.json.paths[route], route)
     }
     const docs = await fetch(base + '/api/docs')
@@ -54,20 +61,22 @@ test('rejects anonymous writes and duplicate batches', async () => {
     assert.match(html, /swagger-ui/)
     assert.match(html, /\/api\/v1\/openapi\.json/)
     assert.equal((await call(base, 'POST', '/api/v1/diagnostics/batches', null, batch())).status, 401)
-    const first = await call(base, 'POST', '/api/v1/diagnostics/batches', writeToken, batch())
+    assert.equal((await call(base, 'POST', '/api/v1/diagnostics/batches', writeToken, batch())).status, 401)
+    const uploadToken = await register(base)
+    const first = await call(base, 'POST', '/api/v1/diagnostics/batches', uploadToken, batch())
     assert.equal(first.status, 200)
     assert.equal(first.json.stored, 1)
-    const second = await call(base, 'POST', '/api/v1/diagnostics/batches', writeToken, batch())
+    const second = await call(base, 'POST', '/api/v1/diagnostics/batches', uploadToken, batch())
     assert.equal(second.json.duplicate, true)
-    const created = await call(base, 'POST', '/api/v1/diagnostics/sessions', writeToken, JSON.stringify({
+    const created = await call(base, 'POST', '/api/v1/diagnostics/sessions', uploadToken, JSON.stringify({
       sessionId: 'session-002', peerId: 'peer-00002', role: 'host', productVersion: '1.35', lockHash: 'abc'
     }))
     assert.equal(created.status, 201)
-    const report = await call(base, 'POST', '/api/v1/diagnostics/reports', writeToken, JSON.stringify({
+    const report = await call(base, 'POST', '/api/v1/diagnostics/reports', uploadToken, JSON.stringify({
       reportId: 'report-0001', sessionId: 'session-002', runId: 'run-000001', dayId: 'day-000001', report: { seed: 7 }
     }))
     assert.equal(report.json.duplicate, false)
-    assert.equal((await call(base, 'POST', '/api/v1/diagnostics/reports', writeToken, JSON.stringify({
+    assert.equal((await call(base, 'POST', '/api/v1/diagnostics/reports', uploadToken, JSON.stringify({
       reportId: 'report-0001', sessionId: 'session-002', runId: 'run-000001', dayId: 'day-000001', report: { seed: 7 }
     }))).json.duplicate, true)
     assert.equal((await call(base, 'GET', '/api/v1/admin/sessions/session-001', writeToken)).status, 401)
@@ -86,14 +95,15 @@ test('rejects oversized and invalid payloads and expires old rows', async () => 
   const { server, base } = await listen(store)
   try {
     const huge = Buffer.alloc(300000, 1)
+    const uploadToken = await register(base)
     const tooBig = await fetch(base + '/api/v1/diagnostics/batches', {
       method: 'POST',
-      headers: { authorization: 'Bearer ' + writeToken, 'content-type': 'application/json' },
+      headers: { authorization: 'Bearer ' + uploadToken, 'content-type': 'application/json' },
       body: huge
     })
     assert.equal(tooBig.status, 413)
     const packed = gzipSync(Buffer.from(batch('batch-0002')))
-    const gzipped = await call(base, 'POST', '/api/v1/diagnostics/batches', writeToken, packed, { 'content-encoding': 'gzip' })
+    const gzipped = await call(base, 'POST', '/api/v1/diagnostics/batches', uploadToken, packed, { 'content-encoding': 'gzip' })
     assert.equal(gzipped.status, 200)
     store.purgeOlderThan(new Date(Date.now() + 60000).toISOString())
     const gone = await call(base, 'GET', '/api/v1/admin/sessions/session-001', adminToken)
@@ -108,10 +118,19 @@ test('stores the sender address and forgets old rounds', async () => {
   const store = openStore(':memory:')
   const { server, base } = await listen(store, true)
   try {
-    const sent = await call(base, 'POST', '/api/v1/diagnostics/batches', writeToken, batch('batch-0099'), { 'cf-connecting-ip': '203.0.113.10' })
+    const uploadToken = await register(base)
+    const sent = await call(base, 'POST', '/api/v1/diagnostics/batches', uploadToken, batch('batch-0099'), { 'cf-connecting-ip': '203.0.113.10' })
     assert.equal(sent.status, 200)
+    const mate = JSON.stringify({
+      batchId: 'batch-0100', sessionId: 'session-001', peerId: 'peer-00002', role: 'client', productVersion: '1.39', dropped: 0,
+      events: [{ eventId: 'event-0002', sequence: 1, level: 'Error', source: 'Game', message: 'C:\\Users\\Alex\\log failed', utc: '2026-12-14T00:00:01Z' }]
+    })
+    assert.equal((await call(base, 'POST', '/api/v1/diagnostics/batches', uploadToken, mate)).status, 200)
     const view = await call(base, 'GET', '/api/v1/admin/sessions/session-001', adminToken)
     assert.equal(view.json.session.client_ip, '203.0.113.10')
+    assert.equal(view.json.participants.length, 2)
+    assert.equal(view.json.session.product_version, '1.39')
+    assert.ok(view.json.groups[0].repeats >= 2)
     for (let i = 0; i < 45; i++) {
       store.saveSession({ sessionId: 'session-old-' + String(i).padStart(2, '0') + 'aaaa', peerId: 'peer-00001', role: 'host', productVersion: '1', lockHash: null, receivedAt: '2000-01-01T00:' + String(i).padStart(2, '0') + ':00.000Z', clientIp: '198.51.100.20' })
     }

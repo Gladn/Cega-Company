@@ -291,8 +291,10 @@ function Build {
             if ($backup -and !(Test-Path -LiteralPath $output)) { Move-Item -LiteralPath $backup -Destination $output }
             throw
         }
-        Remove-CegaOldChildren $base 'BepInEx-backup-*' 2
-        Remove-CegaOldChildren $base 'BuildInfo-*' 2
+        try {
+            Remove-CegaOldChildren $base 'BepInEx-backup-*' 2
+            Remove-CegaOldChildren $base 'BuildInfo-*' 2
+        } catch { Write-Warning "Old copies were kept: $($_.Exception.Message)" }
         Write-Host "SUCCESS: $(Join-Path $output 'plugins')" -ForegroundColor Green
         Write-Host "BepInEx folder: $output" -ForegroundColor Green
         Write-Host "Reports: $report"

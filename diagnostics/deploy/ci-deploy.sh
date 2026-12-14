@@ -34,6 +34,9 @@ for name in write-token admin-token; do
 done
 
 docker_config=$(mktemp -d)
+previous=$(docker inspect --format '{{.Config.Image}}' cega-diagnostics-diagnostics-1 2>/dev/null || true)
+cleanup() { rm -rf -- "$docker_config"; }
+trap cleanup EXIT
 IFS= read -r -t 20 token
 printf '%s' "$token" | timeout 30 docker --config "$docker_config" login ghcr.io \
   --username Gladn --password-stdin >/dev/null
@@ -44,15 +47,25 @@ if [[ "$(docker image inspect --format '{{index .Config.Labels "org.opencontaine
   exit 1
 fi
 export CEGA_DIAGNOSTICS_IMAGE="$image"
-"${compose[@]}" up -d --no-build --pull never --force-recreate
+restore() {
+  if [[ -n "$previous" && "$previous" != "$CEGA_DIAGNOSTICS_IMAGE" ]]; then
+    export CEGA_DIAGNOSTICS_IMAGE="$previous"
+    "${compose[@]}" up -d --no-build --pull never --force-recreate || true
+  fi
+}
+if ! "${compose[@]}" up -d --no-build --pull never --force-recreate; then
+  echo 'Diagnostics container did not start.' >&2
+  restore
+  exit 1
+fi
 for _ in {1..30}; do
   if curl --fail --silent --max-time 3 http://127.0.0.1:8787/api/v1/health >/dev/null \
     && curl --fail --silent --max-time 3 http://127.0.0.1:8787/api/v1/openapi.json | grep -q '/api/v1/health' \
     && curl --fail --silent --max-time 3 http://127.0.0.1:8787/api/docs | grep -q 'swagger-ui'; then
-    rm -rf -- "$docker_config"
     exit 0
   fi
   sleep 2
 done
 echo 'Diagnostics health check failed.' >&2
+restore
 exit 1

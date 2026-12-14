@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.IO.Compression;
 using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -27,6 +28,7 @@ namespace CEGACompany
         static readonly Regex UserPath = new Regex(@"[A-Za-z]:\\Users\\[^\\]+", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         static readonly Regex HomePath = new Regex(@"/home/[^/\s]+", RegexOptions.Compiled);
         static readonly Regex Bearer = new Regex(@"Bearer\s+[A-Za-z0-9._~+/-]+", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        static readonly Regex UrlSecret = new Regex(@"(?i)([?&](?:token|access_token|password|auth)=)[^&\s]+", RegexOptions.Compiled);
 
         internal static string Clean(string value)
         {
@@ -34,6 +36,7 @@ namespace CEGACompany
             string text = UserPath.Replace(value, @"C:\Users\player");
             text = HomePath.Replace(text, "/home/player");
             text = Bearer.Replace(text, "Bearer [redacted]");
+            text = UrlSecret.Replace(text, "$1[redacted]");
             if (text.IndexOf("PRIVATE KEY", StringComparison.OrdinalIgnoreCase) >= 0) return "[redacted key]";
             if (text.Length > 2000) text = text.Substring(0, 2000);
             return text;
@@ -45,6 +48,13 @@ namespace CEGACompany
             int mask = 1 | 2;
             if (string.Equals(mode, "DiagnosticSession", StringComparison.OrdinalIgnoreCase)) mask |= 4 | 8;
             return (level & mask) != 0;
+        }
+
+        internal static bool Want(string mode, int level, string message)
+        {
+            if (string.Equals(mode, "Off", StringComparison.OrdinalIgnoreCase)) return false;
+            if (!string.IsNullOrEmpty(message) && message.IndexOf("NetworkPrefab map snapshot", StringComparison.Ordinal) >= 0) return true;
+            return Keep(mode, level);
         }
 
         internal static bool CanUpload(string endpoint)
@@ -67,7 +77,11 @@ namespace CEGACompany
         internal string SessionId;
         internal string PeerId;
         internal string Role;
+        internal string Phase;
+        internal string Moon;
+        internal int? Seed;
         internal string ProductVersion;
+        internal string Folder { get { return directory; } }
 
         internal DiagnosticsOutbox(string directory, string sessionId, string peerId)
         {
@@ -82,6 +96,18 @@ namespace CEGACompany
             string next = seed == 0 ? "menu-" + tail : "round-" + seed.ToString(CultureInfo.InvariantCulture) + "-" + tail;
             if (next.Length > 80) next = next.Substring(0, 80);
             SessionId = next;
+        }
+
+        internal void UseSession(string sessionId)
+        {
+            if (string.IsNullOrEmpty(sessionId) || sessionId.Length < 8 || sessionId.Length > 80) return;
+            for (int i = 0; i < sessionId.Length; i++)
+            {
+                char c = sessionId[i];
+                bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-';
+                if (!ok) return;
+            }
+            SessionId = sessionId;
         }
 
         internal bool AddState(DiagnosticEvent item)
@@ -109,6 +135,10 @@ namespace CEGACompany
                 if (string.IsNullOrEmpty(item.EventId)) item.EventId = "event-" + Guid.NewGuid().ToString("N");
                 item.Message = DiagnosticsText.Clean(item.Message);
                 item.Source = DiagnosticsText.Clean(item.Source);
+                if (string.IsNullOrEmpty(item.Role)) item.Role = Role;
+                if (string.IsNullOrEmpty(item.Phase)) item.Phase = Phase;
+                if (string.IsNullOrEmpty(item.Moon)) item.Moon = Moon;
+                if (!item.Seed.HasValue) item.Seed = Seed;
                 pending.Add(item);
             }
         }
@@ -120,20 +150,54 @@ namespace CEGACompany
             lock (gate)
             {
                 if (pending.Count == 0) return null;
-                batch = pending.ToArray();
-                pending.Clear();
+                int take = pending.Count < 150 ? pending.Count : 150;
+                batch = new DiagnosticEvent[take];
+                pending.CopyTo(0, batch, 0, take);
                 lost = dropped;
-                dropped = 0;
             }
-            Directory.CreateDirectory(directory);
             string batchId = "batch-" + Guid.NewGuid().ToString("N");
-            string path = Path.Combine(directory, batchId + ".json");
-            string temporary = path + ".tmp";
-            File.WriteAllText(temporary, Build(batchId, batch, lost), new UTF8Encoding(false));
-            if (File.Exists(path)) File.Delete(path);
-            File.Move(temporary, path);
-            Trim();
-            return path;
+            string json = Fit(batchId, ref batch, lost);
+            try
+            {
+                Directory.CreateDirectory(directory);
+                string path = Path.Combine(directory, batchId + ".json");
+                string temporary = path + ".tmp";
+                File.WriteAllText(temporary, json, new UTF8Encoding(false));
+                if (File.Exists(path)) File.Delete(path);
+                File.Move(temporary, path);
+                lock (gate)
+                {
+                    for (int i = 0; i < batch.Length; i++) pending.Remove(batch[i]);
+                    dropped = 0;
+                }
+                Trim();
+                return path;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        string Fit(string batchId, ref DiagnosticEvent[] batch, int lost)
+        {
+            string json = Build(batchId, batch, lost);
+            while (batch.Length > 1 && new UTF8Encoding(false).GetByteCount(json) > 200000)
+            {
+                DiagnosticEvent[] smaller = new DiagnosticEvent[batch.Length / 2];
+                Array.Copy(batch, smaller, smaller.Length);
+                batch = smaller;
+                json = Build(batchId, batch, lost);
+            }
+            return json;
+        }
+
+        internal string[] QueuedFiles()
+        {
+            if (!Directory.Exists(directory)) return new string[0];
+            string[] files = Directory.GetFiles(directory, "batch-*.json");
+            Array.Sort(files, delegate(string left, string right) { return File.GetLastWriteTimeUtc(left).CompareTo(File.GetLastWriteTimeUtc(right)); });
+            return files;
         }
 
         internal int Pending
@@ -184,21 +248,59 @@ namespace CEGACompany
             }
         }
 
-        internal static bool Upload(string endpoint, string token, string body)
+        internal static int Upload(string endpoint, string token, string pathSuffix, string body, out string responseText)
         {
-            if (!DiagnosticsText.CanUpload(endpoint) || string.IsNullOrWhiteSpace(token)) return false;
+            responseText = "";
+            return UploadRequest(endpoint, token, pathSuffix, body, out responseText);
+        }
+
+        static int UploadRequest(string endpoint, string token, string pathSuffix, string body, out string responseText)
+        {
+            responseText = "";
+            if (!DiagnosticsText.CanUpload(endpoint) || string.IsNullOrWhiteSpace(token)) return 0;
             ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;
-            HttpWebRequest request = (HttpWebRequest)WebRequest.Create(endpoint.Trim().TrimEnd('/') + "/api/v1/diagnostics/batches");
+            HttpWebRequest request = (HttpWebRequest)WebRequest.Create(endpoint.Trim().TrimEnd('/') + pathSuffix);
             request.Method = "POST";
             request.ContentType = "application/json";
             request.Timeout = 10000;
             request.Headers[HttpRequestHeader.Authorization] = "Bearer " + token.Trim();
-            byte[] bytes = new UTF8Encoding(false).GetBytes(body);
+            byte[] raw = new UTF8Encoding(false).GetBytes(body);
+            byte[] bytes = Gzip(raw);
+            if (bytes != raw) request.Headers["Content-Encoding"] = "gzip";
             request.ContentLength = bytes.Length;
-            using (Stream stream = request.GetRequestStream()) stream.Write(bytes, 0, bytes.Length);
-            using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
+            try
             {
-                return (int)response.StatusCode >= 200 && (int)response.StatusCode < 300;
+                using (Stream stream = request.GetRequestStream()) stream.Write(bytes, 0, bytes.Length);
+                using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
+                {
+                    int status = (int)response.StatusCode;
+                    using (StreamReader reader = new StreamReader(response.GetResponseStream())) responseText = reader.ReadToEnd();
+                    return status >= 200 && status < 300 ? 1 : 0;
+                }
+            }
+            catch (WebException error)
+            {
+                HttpWebResponse response = error.Response as HttpWebResponse;
+                if (response == null) return 0;
+                int status = (int)response.StatusCode;
+                if (status == 400 || status == 413) return -1;
+                return 0;
+            }
+        }
+
+        static byte[] Gzip(byte[] raw)
+        {
+            try
+            {
+                using (MemoryStream memory = new MemoryStream())
+                {
+                    using (GZipStream gzip = new GZipStream(memory, CompressionMode.Compress, true)) gzip.Write(raw, 0, raw.Length);
+                    return memory.ToArray();
+                }
+            }
+            catch (Exception)
+            {
+                return raw;
             }
         }
 
