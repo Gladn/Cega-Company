@@ -65,7 +65,7 @@ namespace CEGACompany
                 prefix: new HarmonyMethod(typeof(VoiceProfile), "BeforeAttempt"),
                 postfix: new HarmonyMethod(typeof(VoiceProfile), "AfterAttempt"),
                 transpiler: new HarmonyMethod(typeof(VoiceProfile), "MatchPlaybackLevel"));
-            harmony.Patch(sample, postfix: new HarmonyMethod(typeof(VoiceProfile), "SampleTaken"));
+            harmony.Patch(sample, postfix: new HarmonyMethod(typeof(VoiceProfile), "CompleteSample"));
             Type multimedia = AccessTools.TypeByName("UnityEngine.Networking.UnityWebRequestMultimedia");
             MethodInfo loadClip = multimedia == null ? null : AccessTools.Method(multimedia, "GetAudioClip", new[] { typeof(string), typeof(AudioType) });
             Type handler = AccessTools.TypeByName("UnityEngine.Networking.DownloadHandlerAudioClip");
@@ -86,6 +86,7 @@ namespace CEGACompany
 
         private static void OnLibraryChanged(object sender, EventArgs args)
         {
+            LocalVoiceCapture.Discard();
             string peer = VoiceLibrary.LocalPeer;
             if (peer == null || peer.Length == 0) peer = VoiceLibrary.ReadLocalPeerFile();
             VoiceLibrary.Open(LibraryEnabled, LibraryPersist, LibraryDeleteOnDisable, LibraryMaxAge, VoiceLibrary.DefaultDirectory(), peer);
@@ -139,6 +140,29 @@ namespace CEGACompany
             EnsureVoice(__instance, enemy); attempting = enemy; return true;
         }
         private static void AfterAttempt() { attempting = null; normalizeSample = false; archiveSample = false; }
+        private static void CompleteSample(ref AudioClip __0, ref bool __1, ref bool __result)
+        {
+            bool fromLibrary = false;
+            if (!__result && attempting is MaskedPlayerEnemy)
+            {
+                var mimic = (MaskedPlayerEnemy)attempting;
+                StartOfRound round = StartOfRound.Instance;
+                bool ownOrNatural = mimic.mimickingPlayer == null ||
+                    (round != null && mimic.mimickingPlayer == round.localPlayerController);
+                int owner = mimic.GetInstanceID();
+                if (ownOrNatural && VoiceLibrary.LibraryVoiceAllowed(owner))
+                {
+                    __0 = VoiceLibrary.ChooseClip(owner);
+                    if (__0 != null)
+                    {
+                        __result = fromLibrary = true;
+                        __1 = false;
+                    }
+                }
+            }
+            SampleTaken(__result, ref __1);
+            if (fromLibrary) normalizeSample = normalizeRecordings.Value;
+        }
         private static void SampleTaken(bool __result, ref bool shouldDestroyAfterPlay)
         {
             if (!__result || attempting == null) return;
