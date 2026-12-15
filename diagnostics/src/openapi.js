@@ -37,6 +37,21 @@ export const openApi = {
     '/api/v1/health/ready': {
       get: { summary: 'База готова принимать отчёты', security: [], responses: { '200': { description: 'SQLite отвечает' }, '503': { description: 'База недоступна' } } }
     },
+    '/api/v1/package-cache/{lockHash}/status': {
+      get: {
+        summary: 'Проверить наличие кеша для набора пакетов',
+        description: 'Возвращает только наличие готового ZIP и его контрольной суммы.',
+        security: [],
+        parameters: [{ name: 'lockHash', in: 'path', required: true, schema: { type: 'string', pattern: '^[a-f0-9]{64}$' } }],
+        responses: {
+          '200': { description: 'Наличие кеша', content: { 'application/json': { schema: {
+            type: 'object', required: ['available'], properties: { available: { type: 'boolean' } }
+          } } } },
+          '429': { description: 'Слишком много проверок' },
+          '503': { description: 'Хранилище кеша недоступно' }
+        }
+      }
+    },
     '/api/v1/package-cache/{lockHash}/{asset}': {
       parameters: [
         { name: 'lockHash', in: 'path', required: true, schema: { type: 'string', pattern: '^[a-f0-9]{64}$' } },

@@ -8,6 +8,31 @@
     } finally { $sha.Dispose() }
 }
 
+function Get-CegaDownloadPackageIds([string[]]$LockedPackages) {
+    $LockedPackages | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -notlike 'Y4NGZ313-Y4NGZContent-*' }
+}
+
+function Show-CegaPackageCacheStatus([string]$ReleaseRoot) {
+    try {
+        $payload = Get-CegaPayloadRoot $ReleaseRoot
+        $version = (Get-CegaVersion $payload).version
+        $ids = @(Get-CegaDownloadPackageIds (Get-Content -LiteralPath (Join-Path $payload 'MODS-LOCK.txt') -ErrorAction Stop))
+        if (!$ids.Count) { throw 'Empty package list.' }
+        $key = Get-CegaPackageCacheKey $ids
+        $uri = "https://cega-company.glladn.xyz/api/v1/package-cache/$key/status"
+        $result = Invoke-RestMethod -UseBasicParsing -Uri $uri -TimeoutSec 5 -MaximumRedirection 0 -ErrorAction Stop
+        if ($result.available -isnot [bool]) { throw 'Invalid cache status response.' }
+        if ($result.available) {
+            Write-Host "Кеш CEGA API для $version доступен. Перезаливать архив не нужно." -ForegroundColor Green
+        } else {
+            Write-Host "Кеш CEGA API для $version отсутствует. Нужно загрузить архив на сервер." -ForegroundColor Yellow
+            Write-Host "Ключ пакетов для загрузки: $key"
+        }
+    } catch {
+        Write-Host 'Кеш CEGA API: не удалось проверить наличие на сервере.' -ForegroundColor Yellow
+    }
+}
+
 function Expand-CegaPackageCache([string]$Zip, [string]$Cache, [string[]]$PackageIds) {
     $expected = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($id in $PackageIds) {

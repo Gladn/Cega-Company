@@ -8,7 +8,7 @@ const hex = /^[a-f0-9]{64}$/
 const chunkLimit = 16 * 1024 ** 2
 const archiveLimit = 4 * 1024 ** 3
 const prefix = '/api/v1/package-cache/'
-const route = /^\/api\/v1\/package-cache\/([a-f0-9]{64})\/(package-cache\.zip(?:\.sha256)?|upload)$/
+const route = /^\/api\/v1\/package-cache\/([a-f0-9]{64})\/(package-cache\.zip(?:\.sha256)?|upload|status)$/
 
 function reply(res, status, body, headers = {}) {
   res.writeHead(status, { 'Cache-Control': 'no-store, no-transform', 'Content-Type': 'application/json', ...headers })
@@ -61,7 +61,7 @@ async function download(req, res, file, asset) {
   await pipeline(createReadStream(file, { start, end }), res)
 }
 
-export function createPackageCache({ directory, downloadPassword, uploadPassword } = {}) {
+export function createPackageCache({ directory, downloadPassword, uploadPassword, allowStatus = () => true } = {}) {
   const busy = new Set()
   return async (req, res, url) => {
     if (!url.pathname.startsWith(prefix)) return false
@@ -69,6 +69,15 @@ export function createPackageCache({ directory, downloadPassword, uploadPassword
       const match = route.exec(url.pathname)
       if (!match) { reply(res, 404, { error: 'not_found' }); return true }
       const [, key, asset] = match
+      if (asset === 'status') {
+        if (req.method !== 'GET') { reply(res, 405, { error: 'method_not_allowed' }, { Allow: 'GET' }); return true }
+        if (!allowStatus(req)) { reply(res, 429, { error: 'rate_limited' }); return true }
+        if (!directory || !hex.test(downloadPassword ?? '')) { reply(res, 503, { error: 'cache_unavailable' }); return true }
+        const [zipSize, hashSize] = await Promise.all(['package-cache.zip', 'package-cache.zip.sha256']
+          .map(name => sizeOf(path.join(directory, key, name))))
+        reply(res, 200, { available: zipSize > 0 && hashSize > 0 })
+        return true
+      }
       const upload = asset === 'upload'
       if (!authorized(req, upload ? uploadPassword : downloadPassword)) {
         reply(res, 401, { error: 'unauthorized' }, { 'WWW-Authenticate': 'Bearer' })

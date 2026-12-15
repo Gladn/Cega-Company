@@ -23,7 +23,10 @@ export function createServer(options) {
   const adminToken = requiredSecret(options.adminToken, 'admin')
   const store = options.store
   const hits = new Map()
-  const packageCache = createPackageCache(options.packageCache)
+  const packageCache = createPackageCache({
+    ...options.packageCache,
+    allowStatus: req => allow(hits, 'cache-status:' + clientAddress(req, options.trustForwarded === true))
+  })
   const latestVersion = options.latestVersion ?? createLatestVersionLookup()
   let archiveActive = false
   return http.createServer(async (req, res) => {

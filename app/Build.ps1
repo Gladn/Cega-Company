@@ -327,7 +327,7 @@ function Build {
     Enter-CegaInstallLock
     try {
     $locked = @(Get-Content -LiteralPath (Join-Path $base 'MODS-LOCK.txt') | Where-Object { $_.Trim() })
-    $downloadIds = @($locked | ForEach-Object {$_.Trim()} | Where-Object { $_ -notlike 'Y4NGZ313-Y4NGZContent-*' })
+    $downloadIds = @(Get-CegaDownloadPackageIds $locked)
     if ($UseCegaPackageCache) {
         Write-Host 'Download Engine : CEGA API'
         Import-CegaPackageCache $cache $downloadIds
