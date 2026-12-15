@@ -1,14 +1,16 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
-import { mkdir, readFile, open, rename, rm, stat, truncate, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, rm, stat, truncate, writeFile } from 'node:fs/promises'
 import { pipeline } from 'node:stream/promises'
 import path from 'node:path'
+import { inspectPackageArchive } from './package-inventory.js'
 
 const hex = /^[a-f0-9]{64}$/
 const chunkLimit = 16 * 1024 ** 2
 const archiveLimit = 4 * 1024 ** 3
 const prefix = '/api/v1/package-cache/'
-const route = /^\/api\/v1\/package-cache\/([a-f0-9]{64})\/(package-cache\.zip(?:\.sha256)?|upload)$/
+const latestStatus = prefix + 'latest/status'
+const route = /^\/api\/v1\/package-cache\/([a-f0-9]{64})\/(package-cache\.zip(?:\.sha256)?|upload|status)$/
 
 function reply(res, status, body, headers = {}) {
   res.writeHead(status, { 'Cache-Control': 'no-store, no-transform', 'Content-Type': 'application/json', ...headers })
@@ -28,6 +30,16 @@ function integer(value) {
 async function sizeOf(file) {
   try { return (await stat(file)).size }
   catch (error) { if (error.code === 'ENOENT') return 0; throw error }
+}
+
+async function cacheStatus(directory, key) {
+  const folder = path.join(directory, key)
+  const file = path.join(folder, 'package-cache.zip')
+  const [zipSize, hashSize] = await Promise.all([sizeOf(file), sizeOf(file + '.sha256')])
+  if (!zipSize) return 'missing'
+  if (!hashSize) return 'mismatch'
+  try { return (await inspectPackageArchive(file)).lockHash === key ? 'current' : 'mismatch' }
+  catch { return 'mismatch' }
 }
 
 async function uploadState(file) {
@@ -61,13 +73,24 @@ async function download(req, res, file, asset) {
   await pipeline(createReadStream(file, { start, end }), res)
 }
 
-export function createPackageCache({ directory, downloadPassword, uploadPassword } = {}) {
+export function createPackageCache({ directory, downloadPassword, uploadPassword, latestPackages, allowStatus = () => true } = {}) {
   const busy = new Set()
   return async (req, res, url) => {
     if (!url.pathname.startsWith(prefix)) return false
     try {
       const match = route.exec(url.pathname)
-      if (!match) { reply(res, 404, { error: 'not_found' }); return true }
+      const latest = url.pathname === latestStatus
+      if (!match && !latest) { reply(res, 404, { error: 'not_found' }); return true }
+      if (latest || match[2] === 'status') {
+        if (req.method !== 'GET') { reply(res, 405, { error: 'method_not_allowed' }, { Allow: 'GET' }); return true }
+        if (!allowStatus(req)) { reply(res, 429, { error: 'rate_limited' }); return true }
+        if (!directory || !hex.test(downloadPassword ?? '')) { reply(res, 503, { error: 'cache_unavailable' }); return true }
+        const expected = latest ? await latestPackages?.() : { lockHash: match[1] }
+        if (!expected) { reply(res, 503, { error: 'release_inventory_unavailable' }); return true }
+        const state = await cacheStatus(directory, expected.lockHash)
+        reply(res, 200, { ...expected, state, available: state === 'current' })
+        return true
+      }
       const [, key, asset] = match
       const upload = asset === 'upload'
       if (!authorized(req, upload ? uploadPassword : downloadPassword)) {
@@ -136,12 +159,12 @@ export function createPackageCache({ directory, downloadPassword, uploadPassword
           reply(res, 204, null, { 'Upload-Offset': next })
           return true
         }
-        const file = await open(zip, 'r')
-        const signature = Buffer.alloc(4)
-        try { await file.read(signature) } finally { await file.close() }
+        const archive = await inspectPackageArchive(zip).catch(() => null)
         const hash = createHash('sha256')
-        for await (const chunk of createReadStream(zip)) hash.update(chunk)
-        if (signature.readUInt32LE() !== 0x04034b50 || hash.digest('hex') !== sha256) {
+        if (archive?.lockHash === key) {
+          for await (const chunk of createReadStream(zip)) hash.update(chunk)
+        }
+        if (archive?.lockHash !== key || hash.digest('hex') !== sha256) {
           await rm(stage, { recursive: true, force: true })
           reply(res, 422, { error: 'invalid_archive_or_checksum' }); return true
         }

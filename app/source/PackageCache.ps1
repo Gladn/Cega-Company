@@ -8,6 +8,46 @@
     } finally { $sha.Dispose() }
 }
 
+function Get-CegaDownloadPackageIds([string[]]$LockedPackages) {
+    $LockedPackages | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -notlike 'Y4NGZ313-Y4NGZContent-*' }
+}
+
+function Show-CegaPackageCacheStatus([string]$ReleaseRoot) {
+    try {
+        $base = 'https://cega-company.glladn.xyz/api/v1/package-cache'
+        if ($ReleaseRoot) {
+            $payload = Get-CegaPayloadRoot $ReleaseRoot
+            $version = (Get-CegaVersion $payload).version
+            $ids = @(Get-CegaDownloadPackageIds (Get-Content -LiteralPath (Join-Path $payload 'MODS-LOCK.txt') -ErrorAction Stop))
+            if (!$ids.Count) { throw 'Empty package list.' }
+            $key = Get-CegaPackageCacheKey $ids
+            $uri = "$base/$key/status"
+        } else {
+            $uri = "$base/latest/status"
+        }
+        $result = Invoke-RestMethod -UseBasicParsing -Uri $uri -TimeoutSec 12 -MaximumRedirection 0 -ErrorAction Stop
+        if ($result.lockHash -cnotmatch '^[a-f0-9]{64}$' -or ($ReleaseRoot -and $result.lockHash -cne $key)) { throw 'Invalid cache status response.' }
+        if (!$ReleaseRoot) {
+            if ($result.version -notmatch '^\d+\.\d+$') { throw 'Invalid release version.' }
+            $version = $result.version
+        }
+        switch -CaseSensitive ($result.state) {
+            'current' { Write-Host "Кеш CEGA API актуален для релиза $version. Список пакетов в ZIP совпадает." -ForegroundColor Green }
+            'missing' {
+                Write-Host "Кеш CEGA API неактуален для релиза $version. Нужен ZIP с его набором пакетов." -ForegroundColor Yellow
+                Write-Host "Ключ пакетов для загрузки: $($result.lockHash)"
+            }
+            'mismatch' {
+                Write-Host "Кеш CEGA API для $version не прошёл сверку. Проверь ZIP и его файл SHA-256 на сервере." -ForegroundColor Yellow
+                Write-Host "Ключ архива для замены: $($result.lockHash)"
+            }
+            default { throw 'Unknown cache status.' }
+        }
+    } catch {
+        Write-Host 'Кеш CEGA API: актуальность проверить не удалось.' -ForegroundColor Yellow
+    }
+}
+
 function Expand-CegaPackageCache([string]$Zip, [string]$Cache, [string[]]$PackageIds) {
     $expected = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($id in $PackageIds) {

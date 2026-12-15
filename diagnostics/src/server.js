@@ -10,6 +10,7 @@ import { parseEnv } from 'node:util'
 import { createPackageCache } from './package-cache.js'
 import { compareVersions, createLatestVersionLookup, versionPattern } from './release-version.js'
 import { sendSessionArchive } from './session-archive.js'
+import { createLatestPackageLookup } from './package-inventory.js'
 
 const MAX_BODY = 262144
 const MAX_INFLATED = 1048576
@@ -23,8 +24,12 @@ export function createServer(options) {
   const adminToken = requiredSecret(options.adminToken, 'admin')
   const store = options.store
   const hits = new Map()
-  const packageCache = createPackageCache(options.packageCache)
   const latestVersion = options.latestVersion ?? createLatestVersionLookup()
+  const packageCache = createPackageCache({
+    ...options.packageCache,
+    latestPackages: createLatestPackageLookup(latestVersion),
+    allowStatus: req => allow(hits, 'cache-status:' + clientAddress(req, options.trustForwarded === true))
+  })
   let archiveActive = false
   return http.createServer(async (req, res) => {
     try {

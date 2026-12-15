@@ -25,6 +25,7 @@ function Get-CegaReleaseNotes([string]$ChangelogPath, [string]$Version) {
 
 $ReleaseRoot=(Resolve-Path -LiteralPath $ReleaseRoot).ProviderPath
 . (Join-Path $ReleaseRoot 'Common.ps1')
+. (Join-Path $PSScriptRoot 'PackageCache.ps1')
 $config=Get-CegaVersion $ReleaseRoot
 $artifactRoot=$ReleaseRoot
 if (Test-Path -LiteralPath (Join-Path $ReleaseRoot '.source-layout')) { $artifactRoot=Split-Path -Parent $ReleaseRoot }
@@ -50,5 +51,6 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Cannot publish the release commit to origin.' }
     & gh release create $tag $zip ($zip+'.sha256') $powerShellZip ($powerShellZip+'.sha256') --repo $config.repository --target $commit --title ('Cega Company '+$config.version) --notes-file $notes --latest
     if ($LASTEXITCODE -ne 0) { throw 'GitHub release publication failed.' }
+    Show-CegaPackageCacheStatus $ReleaseRoot
     Write-Host 'ГОТОВО: релиз опубликован.' -ForegroundColor Green
 } finally { Pop-Location }
