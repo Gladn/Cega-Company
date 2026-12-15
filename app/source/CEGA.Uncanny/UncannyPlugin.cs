@@ -56,7 +56,11 @@ namespace CEGACompany
         bool doorLooked;
         bool dropLooked;
         bool stepLooked;
+        float nextStepLook;
+        float nextDoorLook;
+        float nextDropLook;
         bool loggedAdapter;
+        bool loggedRead;
         float catLoudness = 0.5f;
         AudioClip meowClip;
         AudioClip alarmClip;
@@ -266,15 +270,8 @@ namespace CEGACompany
             }
             if (visual)
             {
-                if (phantom == null || phantom.GetComponent<Collider>() != null) return false;
-                phantom.transform.position = spot;
-                phantom.SetActive(true);
-                phantomKind = id;
-                phantomBorn = Time.time;
-                phantomUntil = Time.time + HorrorEvents.Life(id, NextRoll());
-                UncannyStats.Phantoms = 1;
-                Logger.LogInfo("CEGA outcome: Uncanny.HallucinationStarted op=horror-" + id.ToString() + " stage=started reason=visual");
-                return true;
+                Logger.LogInfo("CEGA outcome: Uncanny.HallucinationRejected op=horror-" + id.ToString() + " stage=failed reason=asset_missing");
+                return false;
             }
             AudioClip clip = ClipFor(id);
             if (clip == null)
@@ -598,6 +595,11 @@ namespace CEGACompany
                 {
                     insanityValue = null;
                     UncannyStats.AdapterErrors++;
+                    if (!loggedRead)
+                    {
+                        loggedRead = true;
+                        Logger.LogInfo("CEGA outcome: Uncanny.AdapterStatus op=horror-adapter stage=failed reason=read");
+                    }
                 }
             }
             return HorrorScale.Blend(insanity, fear);
@@ -611,7 +613,8 @@ namespace CEGACompany
             if (!loggedAdapter)
             {
                 loggedAdapter = true;
-                Logger.LogInfo("CEGA outcome: Uncanny.AdapterStatus op=horror-adapter stage=" + (fearMod == null && insanityValue == null ? "missing" : "partial") + " reason=adapter");
+                string stage = fearMod == null && insanityValue == null ? "missing" : "partial";
+                Logger.LogInfo("CEGA outcome: Uncanny.AdapterStatus op=horror-adapter stage=" + stage + " reason=discovery");
             }
             Assembly[] loaded = AppDomain.CurrentDomain.GetAssemblies();
             for (int i = 0; i < loaded.Length; i++)
@@ -620,7 +623,11 @@ namespace CEGACompany
                 if (insanityValue == null)
                 {
                     Type manager = loaded[i].GetType("InsanityMod.Managers.InsanityManager");
-                    if (manager != null) insanityValue = manager.GetProperty("Insanity", BindingFlags.Public | BindingFlags.Static).GetGetMethod();
+                    if (manager != null)
+                    {
+                        PropertyInfo property = manager.GetProperty("Insanity", BindingFlags.Public | BindingFlags.Static);
+                        if (property != null) insanityValue = property.GetGetMethod();
+                    }
                 }
             }
         }
@@ -676,8 +683,8 @@ namespace CEGACompany
         bool CacheStep(StartOfRound round)
         {
             if (stepClip != null) return true;
-            if (stepLooked && Time.time < nextTick) return false;
-            stepLooked = true;
+            if (Time.time < nextStepLook) return false;
+            nextStepLook = Time.time + 2f;
             PlayerControllerB local = round == null ? null : round.localPlayerController;
             if (local != null && local.movementAudio != null) stepClip = local.movementAudio.clip;
             return stepClip != null;
@@ -685,7 +692,8 @@ namespace CEGACompany
 
         AudioClip ClipFor(int id)
         {
-            if (id == HorrorEvents.Footsteps || id == HorrorEvents.Run) return CacheStep(StartOfRound.Instance) ? stepClip : null;
+            if (id == HorrorEvents.Footsteps) return CacheStep(StartOfRound.Instance) ? stepClip : null;
+            if (id == HorrorEvents.Run) return null;
             if (id == HorrorEvents.Door) return Door();
             if (id == HorrorEvents.Meow)
             {
@@ -702,8 +710,9 @@ namespace CEGACompany
 
         AudioClip Door()
         {
-            if (doorLooked) return doorClip;
-            doorLooked = true;
+            if (doorClip != null) return doorClip;
+            if (Time.time < nextDoorLook) return null;
+            nextDoorLook = Time.time + 5f;
             SoundManager sound = SoundManager.Instance;
             if (sound != null && sound.woodDoorOpenSFX != null && sound.woodDoorOpenSFX.Length > 0) doorClip = sound.woodDoorOpenSFX[0];
             return doorClip;
@@ -711,8 +720,9 @@ namespace CEGACompany
 
         AudioClip Drop()
         {
-            if (dropClip != null || dropLooked) return dropClip;
-            dropLooked = true;
+            if (dropClip != null) return dropClip;
+            if (Time.time < nextDropLook) return null;
+            nextDropLook = Time.time + 5f;
             UnityEngine.Object[] found = UnityEngine.Object.FindObjectsOfType(typeof(GrabbableObject));
             for (int i = 0; i < found.Length; i++)
             {
@@ -997,12 +1007,7 @@ namespace CEGACompany
                 source.dopplerLevel = 0f;
                 voices[i] = source;
             }
-            phantom = GameObject.CreatePrimitive(PrimitiveType.Capsule);
-            phantom.name = "CEGA Phantom";
-            phantom.transform.SetParent(rig.transform, false);
-            Collider body = phantom.GetComponent<Collider>();
-            if (body != null) Destroy(body);
-            phantom.SetActive(false);
+            phantom = null;
         }
 
         int NextRoll()

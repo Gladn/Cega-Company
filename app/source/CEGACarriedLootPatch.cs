@@ -39,6 +39,15 @@ namespace CEGACompany
             public int ShownValue;
             public int DroppedValue;
             public int SyncGeneration;
+            public string Noted;
+        }
+
+        static void NoteVisual(MaskedPlayerEnemy enemy, Carry carry, string reason)
+        {
+            if (carry.Noted == reason) return;
+            carry.Noted = reason;
+            if (log == null) log = BepInEx.Logging.Logger.CreateLogSource("CEGA Mimic Balance");
+            log.LogInfo("CEGA outcome: Carry.VisualRejected op=carry-" + enemy.NetworkObjectId.ToString() + " stage=failed reason=" + reason + " attempts=" + carry.Tries.ToString());
         }
 
         internal static void Install(Harmony harmony)
@@ -117,10 +126,13 @@ namespace CEGACompany
             carry.NextSearch = Time.time + 0.5f;
             StartOfRound round = StartOfRound.Instance;
             int index = IndexFor(enemy.NetworkObjectId);
-            if (round == null || round.allItemsList == null || index < 0 || index >= round.allItemsList.itemsList.Count) return;
+            if (enemy.NetworkObjectId == 0UL) { NoteVisual(enemy, carry, "network_unassigned"); return; }
+            if (round == null || round.allItemsList == null || index < 0 || index >= round.allItemsList.itemsList.Count) { NoteVisual(enemy, carry, "catalog_missing"); return; }
             Item item = round.allItemsList.itemsList[index];
+            if (item == null) { NoteVisual(enemy, carry, "catalog_missing"); return; }
+            if (item.spawnPrefab == null) { NoteVisual(enemy, carry, "resource_missing"); return; }
             Transform holder = FindHolder(enemy.transform);
-            if (item == null || item.spawnPrefab == null || holder == null) return;
+            if (holder == null) { NoteVisual(enemy, carry, "holder_missing"); return; }
             carry.Visual = BuildVisual(item.spawnPrefab, holder);
             if (carry.Visual == null)
             {
@@ -128,8 +140,7 @@ namespace CEGACompany
                 if (carry.Tries >= 8)
                 {
                     carry.Unsupported = true;
-                    if (log == null) log = BepInEx.Logging.Logger.CreateLogSource("CEGA Mimic Balance");
-                    log.LogInfo("CEGA outcome: Carry.VisualRejected op=carry-" + enemy.NetworkObjectId.ToString() + " stage=failed reason=holder_missing attempts=8");
+                    NoteVisual(enemy, carry, "build_failed");
                 }
                 return;
             }

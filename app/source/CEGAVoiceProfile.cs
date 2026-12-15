@@ -15,6 +15,7 @@ namespace CEGACompany
     internal static class VoiceProfile
     {
         private static ConfigEntry<float> maskedMin, maskedMax, otherMin, otherMax, sharedGap;
+        private static ConfigEntry<bool> profilesEnabled;
         private static ConfigEntry<bool> hideMasks, normalizeRecordings, libraryEnabled, libraryPersist, libraryDelete;
         private static ConfigEntry<int> libraryAge;
         private static FieldInfo voiceField, enemyField;
@@ -29,6 +30,7 @@ namespace CEGACompany
         private const float PeakLimit = 0.85f;
         private static readonly HashSet<string> reported = new HashSet<string>();
         private static int voiceOp;
+        internal static int CurrentPlaybackOp;
         private static readonly Dictionary<int, string> clipUris = new Dictionary<int, string>();
         private sealed class Emitter { public AudioSource Source; }
         private sealed class MaskVisuals { public readonly List<Renderer> Renderers = new List<Renderer>(); }
@@ -43,6 +45,7 @@ namespace CEGACompany
             otherMin = config.Bind("Voices", "OtherMinimumSeconds", 27.27f, "Minimum interval for other enabled creatures.");
             otherMax = config.Bind("Voices", "OtherMaximumSeconds", 63.64f, "Maximum interval for other enabled creatures.");
             sharedGap = config.Bind("Voices", "SharedMinimumGapSeconds", 9.09f, "Minimum gap between successful voice samples on this client.");
+            profilesEnabled = config.Bind("VoiceProfiles", "Enabled", true, "Use creature speech profiles. SharedMinimumGapSeconds still applies after every successful sample.");
             normalizeRecordings = config.Bind("Voices", "NormalizeRecordings", true, "Match the level of recorded player voices during creature playback.");
             libraryEnabled = config.Bind("VoiceLibrary", "Enabled", true, "Keep short mimic phrases on this computer between sessions.");
             libraryPersist = config.Bind("VoiceLibrary", "PersistAcrossSessions", true, "Write crew phrases to disk. Requires VoiceLibrary/Enabled. Each speaker keeps their own voice, and the host keeps the shared shelf.");
@@ -126,17 +129,34 @@ namespace CEGACompany
                 emitter.Source.outputAudioMixerGroup = enemy.creatureVoice.outputAudioMixerGroup;
             voiceField.SetValue(behaviour, emitter.Source);
         }
+        private sealed class VoiceSlot
+        {
+            public float NextAttempt;
+            public int Attempts;
+            public int Plays;
+        }
+        private static readonly ConditionalWeakTable<EnemyAI, VoiceSlot> voiceSlots = new ConditionalWeakTable<EnemyAI, VoiceSlot>();
+        private static int seenCreatures;
+        private static float nextVoiceReport;
+
         private static bool BeforeAttempt(object __instance)
         {
             AfterAttempt();
             if (Time.time < nextVoice) return false;
             EnemyAI enemy = enemyField.GetValue(__instance) as EnemyAI;
             if (enemy == null) return false;
+            VoiceSlot slot = voiceSlots.GetValue(enemy, delegate(EnemyAI key) { seenCreatures++; return new VoiceSlot(); });
+            if (Time.time < slot.NextAttempt) return false;
             string speechProfile = VoicePolicy.Profile(enemy.GetType().Name);
-            if (!VoicePolicy.MayStart(speechProfile, false, false, false, false))
+            if (profilesEnabled != null && profilesEnabled.Value)
             {
-                NoteBlocked(speechProfile);
-                return false;
+                VoicePolicy.Gate gate = CreatureVoiceState.Read(enemy);
+                if (!VoicePolicy.MayStart(speechProfile, gate.Known, gate.Stalking, gate.Attacking, false))
+                {
+                    string block = speechProfile == "Silent" ? "silent" : (gate.Known ? "state_blocked" : "ai_state_unknown");
+                    NoteBlocked(speechProfile, block);
+                    return false;
+                }
             }
             if (enemy is MaskedPlayerEnemy && RemoteClient()) return false;
             StartOfRound round = StartOfRound.Instance;
@@ -170,11 +190,10 @@ namespace CEGACompany
             return (enemy.transform.position - listener.position).sqrMagnitude < VoiceRange * VoiceRange;
         }
         private static float nextBlockNote;
-        private static void NoteBlocked(string profile)
+        private static void NoteBlocked(string profile, string reason)
         {
             if (log == null || Time.time < nextBlockNote) return;
             nextBlockNote = Time.time + 30f;
-            string reason = profile == "Silent" ? "silent" : "ai_state_unknown";
             log.LogInfo("CEGA outcome: CreatureVoice.Rejected op=voice-policy stage=skipped reason=" + reason + " profile=" + profile);
         }
         private static void AfterAttempt() { attempting = null; normalizeSample = false; archiveSample = false; }
@@ -185,6 +204,8 @@ namespace CEGACompany
             {
                 var mimic = (MaskedPlayerEnemy)attempting;
                 int owner = mimic.GetInstanceID();
+                voiceOp++;
+                CurrentPlaybackOp = voiceOp;
                 VoiceLibrary.Phrase phrase = PhraseForMimic(mimic, owner);
                 VoiceLibrary.WireClip shared = phrase == null ? null : SharedClip(phrase, mimic.NetworkObjectId);
                 if (shared != null && shared.Pcm != null)
@@ -210,9 +231,21 @@ namespace CEGACompany
             archiveSample = shouldDestroyAfterPlay;
             normalizeSample = normalizeRecordings.Value && shouldDestroyAfterPlay;
             string profile = VoicePolicy.Profile(attempting.GetType().Name);
-            float gap = VoicePolicy.Gap(profile, UnityEngine.Random.value);
-            nextVoice = Time.time + gap;
-            voiceOp++;
+            bool masked = attempting is MaskedPlayerEnemy;
+            float individual = VoicePolicy.AdjustVoiceInterval(profile, UnityEngine.Random.value, profilesEnabled == null || profilesEnabled.Value, masked ? maskedMin.Value : otherMin.Value, masked ? maskedMax.Value : otherMax.Value);
+            VoiceSlot slot = voiceSlots.GetValue(attempting, delegate(EnemyAI key) { return new VoiceSlot(); });
+            slot.NextAttempt = Time.time + individual;
+            slot.Attempts++;
+            slot.Plays++;
+            float gap = sharedGap == null ? 9.09f : sharedGap.Value;
+            if (float.IsNaN(gap) || float.IsInfinity(gap)) gap = 9.09f;
+            nextVoice = Time.time + Math.Max(0f, Math.Min(60f, gap));
+            if (!(attempting is MaskedPlayerEnemy)) voiceOp++;
+            if (log != null && Time.time >= nextVoiceReport)
+            {
+                nextVoiceReport = Time.time + 60f;
+                log.LogInfo("CEGA outcome: CreatureVoice.Window op=voice-window stage=aggregate attempts=" + slot.Attempts.ToString() + " pack=" + seenCreatures.ToString() + " profile=" + profile);
+            }
             if (log != null && attempting is MaskedPlayerEnemy) log.LogInfo("CEGA outcome: Mimic.VoiceSelected op=voice-" + voiceOp.ToString() + " stage=selected profile=" + profile);
         }
 
@@ -292,7 +325,7 @@ namespace CEGACompany
 
         private static VoiceLibrary.WireClip SharedClip(VoiceLibrary.Phrase phrase, ulong objectId)
         {
-            byte[][] chunks = VoiceLibrary.PackPhrase(phrase, 3, objectId);
+            byte[][] chunks = VoiceLibrary.PackPhrase(phrase, 3, objectId, CurrentPlaybackOp);
             VoiceLibrary.WireClip shared = VoiceLibrary.Unpack(chunks);
             if (shared != null && VoiceLibrary.BroadcastReady != null) VoiceLibrary.BroadcastReady(chunks);
             return shared;

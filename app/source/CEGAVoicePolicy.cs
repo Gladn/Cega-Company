@@ -42,6 +42,61 @@ namespace CEGACompany
             return true;
         }
 
+        internal struct Gate
+        {
+            public bool Known;
+            public bool Stalking;
+            public bool Attacking;
+        }
+
+        internal static Gate Read(string typeName, bool anger, bool kill, bool carrying, float angerMeter, bool haunting, bool approached, bool clinging, bool dropping, bool chasing)
+        {
+            Gate gate = new Gate();
+            string profile = Profile(typeName);
+            if (profile == "Stealth" && (Contains(typeName, "Flowerman") || Contains(typeName, "Bracken")))
+            {
+                gate.Known = true;
+                gate.Attacking = anger || kill || carrying;
+                gate.Stalking = !gate.Attacking && angerMeter > 0f;
+            }
+            else if (profile == "Stealth" && (Contains(typeName, "DressGirl") || Contains(typeName, "Ghost")))
+            {
+                gate.Known = true;
+                gate.Attacking = approached;
+                gate.Stalking = haunting && !approached;
+            }
+            else if (profile == "Stealth" && (Contains(typeName, "Centipede") || Contains(typeName, "Snare")))
+            {
+                gate.Known = true;
+                gate.Attacking = clinging || dropping;
+                gate.Stalking = !gate.Attacking && chasing;
+            }
+            else if (profile == "Aggressive")
+            {
+                gate.Known = true;
+                gate.Attacking = chasing || kill || carrying;
+            }
+            return gate;
+        }
+
+        internal static float AdjustVoiceInterval(string profile, float unit, bool profilesEnabled, float legacyMin, float legacyMax)
+        {
+            if (!profilesEnabled) return Span(legacyMin, legacyMax, unit);
+            return Gap(profile, unit);
+        }
+
+        static float Span(float min, float max, float unit)
+        {
+            if (float.IsNaN(min) || float.IsInfinity(min)) min = 5f;
+            if (float.IsNaN(max) || float.IsInfinity(max)) max = min;
+            if (min < 5f) min = 5f;
+            if (max < min) max = min;
+            if (max > 300f) max = 300f;
+            if (float.IsNaN(unit) || float.IsInfinity(unit) || unit < 0f) unit = 0f;
+            if (unit > 1f) unit = 1f;
+            return min + (max - min) * unit;
+        }
+
         internal static float Gap(string profile, float unit)
         {
             if (float.IsNaN(unit) || float.IsInfinity(unit)) unit = 0f;

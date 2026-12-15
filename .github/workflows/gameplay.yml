@@ -10,6 +10,8 @@ on:
       - app/tests/SessionStats.Harness.cs
       - app/tests/Uncanny.Tests.ps1
       - app/tests/Baboon.Tests.ps1
+      - app/tests/VoicePolicy.Tests.ps1
+      - app/tests/VoicePolicy.Harness.cs
       - app/tests/Baboon.Harness.cs
       - app/tests/Uncanny.Harness.cs
       - app/tests/BodyCam.Tests.ps1
@@ -25,6 +27,8 @@ on:
       - app/tests/SessionStats.Harness.cs
       - app/tests/Uncanny.Tests.ps1
       - app/tests/Baboon.Tests.ps1
+      - app/tests/VoicePolicy.Tests.ps1
+      - app/tests/VoicePolicy.Harness.cs
       - app/tests/Baboon.Harness.cs
       - app/tests/Uncanny.Harness.cs
       - app/tests/BodyCam.Tests.ps1
@@ -63,3 +67,6 @@ jobs:
       - name: Baboon fear fixture
         shell: pwsh
         run: ./app/tests/Baboon.Tests.ps1
+      - name: Creature voice policy fixture
+        shell: pwsh
+        run: ./app/tests/VoicePolicy.Tests.ps1

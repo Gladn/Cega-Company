@@ -151,7 +151,7 @@ namespace CEGACompany
             if (queuedReasons == 0) return;
             int reasons = queuedReasons;
             queuedReasons = 0;
-            Recover(ReasonText(reasons));
+            Recover(reasons);
         }
 
         static void Note(int reason)
@@ -198,10 +198,18 @@ namespace CEGACompany
         }
 
         private static int recoverOp;
+        private static int failedRecovers;
+        private static float recoverBlockedUntil;
 
-        private static void Recover(string why)
+        private static void Recover(int reasons)
         {
             if (quitting || mainBodyCam == null) return;
+            bool manual = (reasons & 1) != 0;
+            if (!manual && Time.time < recoverBlockedUntil)
+            {
+                Cam("BodyCam.RecoverResult", "cancelled", failedRecovers >= 6 ? "exhausted" : "backoff");
+                return;
+            }
             recoverOp++;
             try
             {
@@ -241,14 +249,31 @@ namespace CEGACompany
                 if (forceInvalid != null) forceInvalid.SetValue(cam, false, null);
                 MethodInfo powered = cam.GetType().GetMethod("SetScreenPowered", new[] { typeof(bool) });
                 if (powered != null) powered.Invoke(cam, new object[] { true });
+                CheckMainMonitor(cam, feed);
                 string bind = DescribeFeed(cam);
-                Cam("BodyCam.TextureStatus", bind == "texture_missing" || bind == "texture_not_created" ? "failed" : "ready", bind == "texture_missing" || bind == "texture_not_created" ? bind : "present");
-                Cam("BodyCam.BindingResult", bind == "monitor_not_found" || bind == "material_missing" ? "failed" : "applied", bind);
-                Cam("BodyCam.RecoverResult", bind == "ready" ? "partial" : "failed", bind == "ready" ? "render_not_observed" : bind);
+                bool textureReady = bind != "texture_missing" && bind != "texture_not_created" && bind != "camera_disabled";
+                bool bound = feed.LargeSlot >= 0 || (betterMonitors != null && (bool)betterMonitors.GetValue(null, null));
+                Cam("BodyCam.TextureStatus", textureReady ? "ready" : "failed", textureReady ? "present" : bind);
+                Cam("BodyCam.BindingResult", bound ? "applied" : "failed", bound ? "monitor_bound" : (bind == "ready" ? "binding_mismatch" : bind));
+                bool technical = textureReady && (bound || bind == "ready");
+                if (technical)
+                {
+                    failedRecovers = 0;
+                    Cam("BodyCam.RecoverResult", "partial", "render_not_observed");
+                }
+                else
+                {
+                    failedRecovers++;
+                    recoverBlockedUntil = Time.time + (failedRecovers >= 6 ? 30f : Math.Min(8f, 0.5f * failedRecovers));
+                    Cam("BodyCam.RecoverResult", failedRecovers >= 6 ? "exhausted" : "failed", bind);
+                }
             }
-            catch (Exception)
+            catch (Exception error)
             {
-                if (telemetry != null) telemetry.LogInfo("CEGA outcome: BodyCam.RecoverResult op=cam-" + recoverOp.ToString() + " stage=failed reason=exception");
+                failedRecovers++;
+                recoverBlockedUntil = Time.time + (failedRecovers >= 6 ? 30f : 1f);
+                if (telemetry != null) telemetry.Log(BepInEx.Logging.LogLevel.Error, error);
+                Cam("BodyCam.RecoverResult", "failed", "exception");
             }
         }
 

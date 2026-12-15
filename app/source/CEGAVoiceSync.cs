@@ -24,6 +24,8 @@ namespace CEGACompany
         private static readonly Dictionary<string, Bag> bags = new Dictionary<string, Bag>();
         private static readonly Queue<byte[]> outbound = new Queue<byte[]>();
         private static readonly Queue<ulong> outboundClient = new Queue<ulong>();
+        private static readonly Queue<TransferMark> outboundMark = new Queue<TransferMark>();
+        private sealed class TransferMark { public int Left; public int Op; public bool Playback; }
         private static CustomMessagingManager handled;
         private static NetworkManager boundManager;
         private static int buffered;
@@ -161,7 +163,7 @@ namespace CEGACompany
                 if (shelf[i].PeerId != VoiceLibrary.LocalPeer) continue;
                 byte[][] parts = VoiceLibrary.PackPhrase(shelf[i], 2, 0);
                 if (parts == null) continue;
-                for (int part = 0; part < parts.Length; part++) Enqueue(NetworkManager.ServerClientId, parts[part]);
+                Admit(NetworkManager.ServerClientId, parts, 0, false);
             }
         }
 
@@ -171,7 +173,7 @@ namespace CEGACompany
             if (phrase == null || manager == null || !manager.IsListening || manager.IsServer) return;
             byte[][] parts = VoiceLibrary.PackPhrase(phrase, 2, 0);
             if (parts == null) return;
-            for (int i = 0; i < parts.Length; i++) Send(manager, NetworkManager.ServerClientId, parts[i]);
+            Admit(NetworkManager.ServerClientId, parts, 0, false);
         }
 
         private static void SendPlayback(byte[][] chunks)
@@ -179,21 +181,34 @@ namespace CEGACompany
             NetworkManager manager = NetworkManager.Singleton;
             if (chunks == null || manager == null || !manager.IsListening || !manager.IsServer) return;
             IReadOnlyList<ulong> clients = manager.ConnectedClientsIds;
-            voiceSyncOp++;
             if (log == null) log = BepInEx.Logging.Logger.CreateLogSource("CEGA Mimic Balance");
-            int expected = 0;
-            int submitted = 0;
+            int op = VoiceProfile.CurrentPlaybackOp;
+            int peers = 0;
             for (int i = 0; i < clients.Count; i++)
             {
                 if (clients[i] == manager.LocalClientId) continue;
-                for (int part = 0; part < chunks.Length; part++)
-                {
-                    expected++;
-                    if (Send(manager, clients[i], chunks[part])) submitted++;
-                }
+                peers++;
+                if (!Admit(clients[i], chunks, op, true))
+                    log.LogInfo("CEGA outcome: Voice.TransferRejected op=voice-" + op.ToString() + " stage=failed reason=queue_full peers=" + peers.ToString());
             }
-            if (expected > 0 && submitted == expected) log.LogInfo("CEGA outcome: Mimic.VoiceSent op=voice-sync-" + voiceSyncOp.ToString() + " peers=" + Math.Max(0, clients.Count - 1).ToString() + " stage=sent");
-            else if (expected > 0) log.LogInfo("CEGA outcome: Mimic.VoiceRejected op=voice-sync-" + voiceSyncOp.ToString() + " stage=failed reason=partial_send");
+            if (peers > 0) log.LogInfo("CEGA outcome: Mimic.VoiceQueued op=voice-" + op.ToString() + " stage=queued peers=" + peers.ToString() + " chunks=" + chunks.Length.ToString());
+        }
+
+        private static bool Admit(ulong clientId, byte[][] parts, int op, bool playback)
+        {
+            if (parts == null || parts.Length == 0) return false;
+            if (outbound.Count + parts.Length > 256) return false;
+            TransferMark mark = new TransferMark();
+            mark.Left = parts.Length;
+            mark.Op = op;
+            mark.Playback = playback;
+            for (int i = 0; i < parts.Length; i++)
+            {
+                outbound.Enqueue(parts[i]);
+                outboundClient.Enqueue(clientId);
+                outboundMark.Enqueue(mark);
+            }
+            return true;
         }
 
         private static void Enqueue(ulong clientId, byte[] payload)
@@ -203,16 +218,22 @@ namespace CEGACompany
                 if (payload != null) NoteVoice("Voice.TransferRejected", "queue_full");
                 return;
             }
+            TransferMark mark = new TransferMark();
+            mark.Left = 1;
             outbound.Enqueue(payload);
             outboundClient.Enqueue(clientId);
+            outboundMark.Enqueue(mark);
         }
 
         private static void Pump(NetworkManager manager)
         {
             int sent = 0;
-            while (sent < 4 && outbound.Count > 0 && outboundClient.Count > 0)
+            while (sent < 4 && outbound.Count > 0 && outboundClient.Count > 0 && outboundMark.Count > 0)
             {
-                Send(manager, outboundClient.Dequeue(), outbound.Dequeue());
+                TransferMark mark = outboundMark.Dequeue();
+                if (Send(manager, outboundClient.Dequeue(), outbound.Dequeue())) mark.Left--;
+                if (mark.Playback && mark.Left == 0)
+                    NoteVoice("Mimic.VoiceSent", "sent", mark.Op);
                 sent++;
             }
         }
@@ -280,7 +301,7 @@ namespace CEGACompany
                 AcceptPhrase(sender, manager, clip);
             else if (clip.Kind == 3 && !manager.IsServer)
             {
-                NoteVoice("Mimic.VoiceReceived", "validated");
+                NoteVoice("Mimic.VoiceReceived", "validated", clip.PlaybackOp);
                 Play(clip);
             }
         }
@@ -302,6 +323,7 @@ namespace CEGACompany
 
         private static void Play(VoiceLibrary.WireClip clip)
         {
+            playingOp = clip == null ? 0 : clip.PlaybackOp;
             MaskedPlayerEnemy known;
             if (knownEnemies.TryGetValue(clip.ObjectId, out known) && known != null)
             {
@@ -323,17 +345,23 @@ namespace CEGACompany
             NoteVoice("Mimic.VoiceRejected", "object_not_ready");
         }
 
+        static int playingOp;
         static void NotePlay(string reason)
         {
-            if (reason == null) NoteVoice("Mimic.VoicePlayStarted", "started");
-            else NoteVoice("Mimic.VoiceRejected", reason);
+            if (reason == null) NoteVoice("Mimic.VoicePlayStarted", "started", playingOp);
+            else NoteVoice("Mimic.VoiceRejected", reason, playingOp);
         }
 
         static void NoteVoice(string type, string stage)
         {
+            NoteVoice(type, stage, voiceSyncOp);
+        }
+
+        static void NoteVoice(string type, string stage, int op)
+        {
             if (log == null) log = BepInEx.Logging.Logger.CreateLogSource("CEGA Mimic Balance");
-            string tail = type == "Mimic.VoiceRejected" ? " stage=failed reason=" + stage : " stage=" + stage;
-            log.LogInfo("CEGA outcome: " + type + " op=voice-sync-" + voiceSyncOp.ToString() + tail);
+            string tail = type == "Mimic.VoiceRejected" || type == "Voice.TransferRejected" ? " stage=failed reason=" + stage : " stage=" + stage;
+            log.LogInfo("CEGA outcome: " + type + " op=voice-" + op.ToString() + tail);
         }
     }
 }

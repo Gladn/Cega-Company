@@ -14,7 +14,7 @@
 Происхождение: RUNTIME_PENDING
 Implementation: CODE_FIXED; fixture: PASS (разбор строки outcome); telemetry: PARTIAL; runtime: WAITING_GAMEPLAY_LOGS
 Симптом: выбор записи логировался текстом BepInEx и не доказывал цепочку хост → клиент → Play.
-Ожидание: `Mimic.VoiceSelected` и `Mimic.VoicePlayStarted` пишутся только после реального выбора и `PlayOneShot`. `PlayShared` без источника даёт `Mimic.VoiceRejected`. `Mimic.VoiceSent` пишется после успешной подачи всех фрагментов. Ключ в архиве — `operationId`. Локальные счётчики хоста и клиента всё ещё разные: общий wire id не добавлен, корреляция между архивами partial.
+Ожидание: одна реплика несёт `PlaybackOp` в первом пакете kind=3. Хост пишет `Mimic.VoiceQueued`, а `Mimic.VoiceSent` — когда насос очереди отправил все фрагменты этого peer. Клиент пишет `Mimic.VoiceReceived` и `Mimic.VoicePlayStarted` с тем же `op=voice-N`. Общая пауза `SharedMinimumGapSeconds` не заменяется профилем.
 Условие: живой мимик, общая фраза, отправка логов включена.
 PASS: цепочка selected → sent → started на участниках одного `op`.
 FAIL: selected или sent есть, терминальный исход rejected без последующего started.
@@ -66,7 +66,7 @@ FAIL: второй spawned на тот же id.
 
 ### RV-VOICE-03 — Профили речи
 Implementation: CODE_FIXED для таблицы профилей и запрета Silent/неподтверждённого Stealth; fixture: PASS (`VoicePolicy.Tests.ps1`); telemetry: PARTIAL; runtime: WAITING_GAMEPLAY_LOGS
-Адаптер состояния Bracken не подтверждён, поэтому Stealth не начинает человеческую речь. Это ожидаемый запрет, не измеренный баланс. HORROR-08 формулы 75/25 не менялись.
+Состояние читается с полей: Bracken `angerMeter`/`isInAngerMode`/`inKillAnimation`, Ghost Girl `hauntingPlayer`/`playerApproachedThisTime`, Snare Flea `clingingToPlayer`, Aggressive `movingTowardsTargetPlayer`. Неизвестное состояние по-прежнему не начинает Stealth. Визуальная галлюцинация не ставит капсулу и пишет `asset_missing`. HORROR-08 не менялся.
 
 ### RV-HORROR-01 — Галлюцинация
 Связанные ID: STAB-01, LOGRUN-04, RT-06

@@ -152,7 +152,7 @@ namespace CEGACompany
         {
             return name == "Mimic.VoiceSelected" || name == "Mimic.VoiceSent" || name == "Mimic.VoiceReceived"
                 || name == "Mimic.VoicePlayStarted" || name == "Mimic.VoiceRejected" || name == "Mimic.VoiceQueued"
-                || name == "Mimic.VoiceWindow" || name == "CreatureVoice.PlayStarted" || name == "CreatureVoice.Rejected"
+                || name == "Mimic.VoiceWindow" || name == "CreatureVoice.PlayStarted" || name == "CreatureVoice.Rejected" || name == "CreatureVoice.Window"
                 || name == "Carry.DropResult" || name == "Carry.PriceResult" || name == "Carry.VisualRejected"
                 || name == "BodyCam.RecoverResult" || name == "BodyCam.ReceiverStatus" || name == "BodyCam.TargetResult"
                 || name == "BodyCam.BindingResult" || name == "BodyCam.TextureStatus"
@@ -174,6 +174,7 @@ namespace CEGACompany
         static bool SafeToken(string value)
         {
             if (string.IsNullOrEmpty(value) || value.Length > 64) return false;
+            if (value.Length >= 17 && value.StartsWith("7656", StringComparison.Ordinal)) return false;
             for (int i = 0; i < value.Length; i++)
             {
                 char c = value[i];

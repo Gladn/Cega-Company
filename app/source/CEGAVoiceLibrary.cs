@@ -477,6 +477,7 @@ namespace CEGACompany
             public long CreatedUtc;
             public int Frequency;
             public float[] Pcm;
+            public int PlaybackOp;
         }
 
         internal struct WireChunk
@@ -512,6 +513,11 @@ namespace CEGACompany
 
         internal static byte[][] PackPhrase(Phrase phrase, int kind, ulong objectId)
         {
+            return PackPhrase(phrase, kind, objectId, 0);
+        }
+
+        internal static byte[][] PackPhrase(Phrase phrase, int kind, ulong objectId, int operationId)
+        {
             if (phrase == null || phrase.Pcm == null || (kind != 2 && kind != 3) || !ValidPeer(phrase.PeerId)) return null;
             Guid parsed;
             if (!Guid.TryParseExact(phrase.Id, "N", out parsed)) return null;
@@ -540,7 +546,7 @@ namespace CEGACompany
             for (int index = 0; index < count; index++)
             {
                 int take = Math.Min(WireChunkSamples, pcm.Length - offset);
-                int header = index == 0 ? 20 + (kind == 3 ? 8 : 0) + 1 + name.Length + 8 + 4 + 4 : 20;
+                int header = index == 0 ? 20 + (kind == 3 ? 12 : 0) + 1 + name.Length + 8 + 4 + 4 : 20;
                 byte[] packet = new byte[header + take * 2];
                 packet[0] = 1;
                 packet[1] = (byte)kind;
@@ -554,6 +560,8 @@ namespace CEGACompany
                     {
                         WriteULong(packet, cursor, objectId);
                         cursor += 8;
+                        WriteInt(packet, cursor, operationId);
+                        cursor += 4;
                     }
                     packet[cursor] = (byte)name.Length;
                     cursor++;
@@ -838,6 +846,8 @@ namespace CEGACompany
                 if (packet.Length < cursor + 8) return null;
                 clip.ObjectId = unchecked((ulong)ReadLong(packet, cursor));
                 cursor += 8;
+                clip.PlaybackOp = ReadInt(packet, cursor);
+                cursor += 4;
             }
             int nameLength = packet[cursor];
             cursor++;
@@ -865,7 +875,7 @@ namespace CEGACompany
             int header = 20;
             if (first)
             {
-                int cursor = 20 + (kind == 3 ? 8 : 0);
+                int cursor = 20 + (kind == 3 ? 12 : 0);
                 if (packet.Length <= cursor) return 0;
                 cursor += 1 + packet[cursor];
                 cursor += 16;
