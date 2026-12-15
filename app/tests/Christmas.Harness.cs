@@ -29,6 +29,7 @@ static class ChristmasHarness
 
         ChristmasLatch latch = new ChristmasLatch();
         latch.Begin("Auto", true, true, true, true, 12, 14);
+        Assert(latch.Set && !latch.Applied, "Choosing the season marked it applied.");
         latch.Begin("Auto", true, true, true, true, 1, 7);
         Assert(latch.Choice.Active, "The lobby recalculated the season after midnight.");
         latch.End();

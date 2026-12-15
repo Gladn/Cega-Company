@@ -60,5 +60,13 @@ namespace CEGACompany
             int quarter = Math.Max(1, basis / 4);
             return Math.Min(DropValueCap, quarter);
         }
+
+        // A delayed price sync is valid only for the generation that scheduled it.
+        // A drop bumps the generation, so the old coroutine must not send the carried price.
+        public static int DelayedScrapValue(int scheduledGeneration, int currentGeneration, int liveValue)
+        {
+            if (scheduledGeneration != currentGeneration) return -1;
+            return liveValue;
+        }
     }
 }

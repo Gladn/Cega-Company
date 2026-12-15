@@ -13,13 +13,17 @@ namespace CEGACompany
 
         private sealed class Bag
         {
+            public ulong Sender;
             public byte[][] Parts;
             public int Got;
+            public int Bytes;
             public float Started;
         }
 
         private static readonly Dictionary<string, Bag> bags = new Dictionary<string, Bag>();
         private static CustomMessagingManager handled;
+        private static NetworkManager boundManager;
+        private static int buffered;
         private static bool announced;
 
         internal static void Install()
@@ -32,13 +36,11 @@ namespace CEGACompany
         {
             VoiceLibrary.PhraseStored = null;
             VoiceLibrary.BroadcastReady = null;
+            Detach();
             bags.Clear();
+            buffered = 0;
+            VoiceLibrary.EndConnection();
             announced = false;
-            if (handled != null)
-            {
-                handled.UnregisterNamedMessageHandler(MessageName);
-                handled = null;
-            }
         }
 
         internal static void Tick()
@@ -47,10 +49,29 @@ namespace CEGACompany
             if (manager == null || !manager.IsListening || manager.CustomMessagingManager == null)
             {
                 announced = false;
+                bags.Clear();
+                buffered = 0;
+                VoiceLibrary.EndConnection();
                 return;
+            }
+            if (!ReferenceEquals(boundManager, manager))
+            {
+                Detach();
+                bags.Clear();
+                buffered = 0;
+                VoiceLibrary.BeginLobby();
+                VoiceLibrary.EndConnection();
+                manager.OnClientDisconnectCallback += OnClientLeft;
+                boundManager = manager;
+                announced = false;
             }
             if (handled != manager.CustomMessagingManager)
             {
+                if (handled != null)
+                {
+                    try { handled.UnregisterNamedMessageHandler(MessageName); }
+                    catch (Exception) { }
+                }
                 manager.CustomMessagingManager.RegisterNamedMessageHandler(MessageName, OnMessage);
                 handled = manager.CustomMessagingManager;
                 announced = false;
@@ -66,7 +87,59 @@ namespace CEGACompany
             List<string> expired = new List<string>();
             foreach (KeyValuePair<string, Bag> entry in bags)
                 if (Time.unscaledTime - entry.Value.Started > 8f) expired.Add(entry.Key);
-            for (int i = 0; i < expired.Count; i++) bags.Remove(expired[i]);
+            for (int i = 0; i < expired.Count; i++)
+            {
+                Bag stale;
+                if (bags.TryGetValue(expired[i], out stale)) RemoveBag(expired[i], stale);
+            }
+        }
+
+        private static void Detach()
+        {
+            if (boundManager != null)
+            {
+                boundManager.OnClientDisconnectCallback -= OnClientLeft;
+                boundManager = null;
+            }
+            if (handled != null)
+            {
+                try { handled.UnregisterNamedMessageHandler(MessageName); }
+                catch (Exception) { }
+                handled = null;
+            }
+        }
+
+        private static void OnClientLeft(ulong clientId)
+        {
+            VoiceLibrary.ForgetClient(clientId);
+            DropSender(clientId);
+        }
+
+        private static void RemoveBag(string key, Bag bag)
+        {
+            if (bag != null) buffered -= bag.Bytes;
+            if (buffered < 0) buffered = 0;
+            bags.Remove(key);
+        }
+
+        private static int BagsFrom(ulong sender)
+        {
+            int count = 0;
+            foreach (KeyValuePair<string, Bag> entry in bags)
+                if (entry.Value.Sender == sender) count++;
+            return count;
+        }
+
+        private static void DropSender(ulong sender)
+        {
+            List<string> keys = new List<string>();
+            foreach (KeyValuePair<string, Bag> entry in bags)
+                if (entry.Value.Sender == sender) keys.Add(entry.Key);
+            for (int i = 0; i < keys.Count; i++)
+            {
+                Bag bag;
+                if (bags.TryGetValue(keys[i], out bag)) RemoveBag(keys[i], bag);
+            }
         }
 
         private static void PublishShelf(NetworkManager manager)
@@ -125,27 +198,43 @@ namespace CEGACompany
             VoiceLibrary.WireChunk head = VoiceLibrary.Peek(payload);
             if (!head.Ok) return;
             NetworkManager manager = NetworkManager.Singleton;
+            if (manager == null) return;
+            if (!VoiceLibrary.VoiceAdmission.DirectionAllows(head.Kind, manager.IsServer, sender == NetworkManager.ServerClientId, sender == manager.LocalClientId)) return;
             if (head.Kind == 1)
             {
-                if (manager == null || !manager.IsServer || sender == manager.LocalClientId) return;
                 string peer = VoiceLibrary.ReadHello(payload);
                 if (peer != null) VoiceLibrary.RegisterClient(sender, peer);
                 return;
             }
+            string key = VoiceLibrary.VoiceAdmission.BagKey(VoiceLibrary.LobbyGeneration, sender, head.Kind, head.Key);
             Bag bag;
-            if (!bags.TryGetValue(head.Key, out bag) || bag.Parts.Length != head.Count)
+            bool exists = bags.TryGetValue(key, out bag);
+            bool slotFilled = exists && head.Index >= 0 && head.Index < bag.Parts.Length && bag.Parts[head.Index] != null;
+            bool sameBytes = slotFilled && VoiceLibrary.VoiceAdmission.SameChunk(bag.Parts[head.Index], payload);
+            VoiceLibrary.VoiceAdmission.BagDecision decision = VoiceLibrary.VoiceAdmission.DecideBag(exists, exists ? bag.Parts.Length : 0, head.Count, slotFilled, sameBytes, bags.Count, BagsFrom(sender), buffered, payload.Length);
+            if (decision == VoiceLibrary.VoiceAdmission.BagDecision.DropConflict)
+            {
+                if (exists) RemoveBag(key, bag);
+                return;
+            }
+            if (decision == VoiceLibrary.VoiceAdmission.BagDecision.IgnoreDuplicate || decision == VoiceLibrary.VoiceAdmission.BagDecision.Reject) return;
+            if (!exists)
             {
                 bag = new Bag();
+                bag.Sender = sender;
                 bag.Parts = new byte[head.Count][];
                 bag.Started = Time.unscaledTime;
-                bags[head.Key] = bag;
+                bags[key] = bag;
             }
-            if (bag.Parts[head.Index] == null) bag.Got++;
+            if (head.Index < 0 || head.Index >= bag.Parts.Length) return;
             bag.Parts[head.Index] = payload;
+            bag.Got++;
+            bag.Bytes += payload.Length;
+            buffered += payload.Length;
             if (bag.Got < bag.Parts.Length) return;
-            bags.Remove(head.Key);
+            RemoveBag(key, bag);
             VoiceLibrary.WireClip clip = VoiceLibrary.Unpack(bag.Parts);
-            if (clip == null || manager == null) return;
+            if (clip == null) return;
             if (clip.Kind == 2 && manager.IsServer)
                 AcceptPhrase(sender, manager, clip);
             else if (clip.Kind == 3 && !manager.IsServer)
@@ -158,7 +247,7 @@ namespace CEGACompany
             string bound = VoiceLibrary.PeerForClient(sender);
             if (bound == null)
             {
-                VoiceLibrary.RegisterClient(sender, clip.PeerId);
+                if (!VoiceLibrary.RegisterClient(sender, clip.PeerId)) return;
                 bound = clip.PeerId;
             }
             if (bound != clip.PeerId) return;

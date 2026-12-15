@@ -171,18 +171,18 @@ namespace CEGACompany
                 var mimic = (MaskedPlayerEnemy)attempting;
                 int owner = mimic.GetInstanceID();
                 VoiceLibrary.Phrase phrase = PhraseForMimic(mimic, owner);
-                if (phrase != null)
+                VoiceLibrary.WireClip shared = phrase == null ? null : SharedClip(phrase, mimic.NetworkObjectId);
+                if (shared != null && shared.Pcm != null)
+                    __0 = VoiceLibrary.ClipFromSamples(shared.Pcm, shared.Frequency, owner);
+                if (__0 != null && shared != null && shared.Pcm != null)
                 {
-                    VoiceLibrary.WireClip shared = SharedClip(phrase, mimic.NetworkObjectId);
-                    if (shared != null && shared.Pcm != null)
-                    {
-                        __0 = VoiceLibrary.ClipFromSamples(shared.Pcm, shared.Frequency, owner);
-                        if (__0 != null)
-                        {
-                            __result = fromLibrary = true;
-                            __1 = false;
-                        }
-                    }
+                    __result = fromLibrary = true;
+                    __1 = false;
+                }
+                else
+                {
+                    __result = false;
+                    __0 = null;
                 }
             }
             SampleTaken(__result, ref __1);

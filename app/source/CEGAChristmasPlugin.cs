@@ -5,10 +5,11 @@ using BepInEx;
 using BepInEx.Configuration;
 using Unity.Collections;
 using Unity.Netcode;
+using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.christmas", "CEGA Christmas", "1.0.0")]
+    [BepInPlugin("cega.company.christmas", "CEGA Christmas", "1.0.1")]
     [BepInDependency("daniel.lethalcompany.snowday", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("butterystancakes.lethalcompany.snowyholidaydropship", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("rkadery.ChristmasTreeDecor", BepInDependency.DependencyFlags.SoftDependency)]
@@ -29,6 +30,8 @@ namespace CEGACompany
         ConfigEntry<bool> holidaySuits;
         ChristmasLatch latch;
         bool announced;
+        bool reported;
+        float nextApply;
         bool snowRemembered;
         bool blizzardRemembered;
         int snowBaseline;
@@ -68,6 +71,8 @@ namespace CEGACompany
                 }
                 announced = false;
                 if (latch.Set) latch.End();
+                reported = false;
+                nextApply = 0f;
                 return;
             }
             if (handled != manager.CustomMessagingManager)
@@ -75,14 +80,23 @@ namespace CEGACompany
                 manager.CustomMessagingManager.RegisterNamedMessageHandler(MessageName, OnMessage);
                 handled = manager.CustomMessagingManager;
             }
-            if (!manager.IsServer || StartOfRound.Instance == null) return;
-            if (!latch.Set)
+            if (manager.IsServer && StartOfRound.Instance != null && !latch.Set)
             {
                 DateTime today = DateTime.Now;
                 latch.Begin(mode.Value, decorations.Value, decorativeSnow.Value, weatherBoost.Value, holidayDropship.Value, today.Month, today.Day);
-                Apply(latch.Choice);
-                Logger.LogInfo(latch.Choice.Active ? "Christmas season latched on for this lobby." : "Christmas season latched off for this lobby.");
+                nextApply = 0f;
             }
+            if (latch.Set && !latch.Applied && Time.unscaledTime >= nextApply)
+            {
+                nextApply = Time.unscaledTime + 2f;
+                latch.Applied = Apply(latch.Choice);
+                if (latch.Applied && !reported)
+                {
+                    Logger.LogInfo(latch.Choice.Active ? "Christmas season latched on for this lobby." : "Christmas season latched off for this lobby.");
+                    reported = true;
+                }
+            }
+            if (!manager.IsServer || StartOfRound.Instance == null || !latch.Applied) return;
             if (announced) return;
             if (subscribed != manager)
             {
@@ -105,12 +119,20 @@ namespace CEGACompany
         {
             NetworkManager manager = NetworkManager.Singleton;
             if (manager != null && manager.IsServer) return;
-            byte packed = 0;
-            reader.ReadByteSafe(out packed);
-            ChristmasChoice choice = ChristmasCalendar.Unpack(packed);
-            latch.Set = true;
-            latch.Choice = choice;
-            Apply(choice);
+            try
+            {
+                if (reader.Length - reader.Position < 1) return;
+                byte packed = 0;
+                reader.ReadByteSafe(out packed);
+                ChristmasChoice choice = ChristmasCalendar.Unpack(packed);
+                latch.Set = true;
+                latch.Choice = choice;
+                latch.Applied = Apply(choice);
+            }
+            catch (Exception ex)
+            {
+                Note("message", ex.Message);
+            }
         }
 
         void Broadcast(NetworkManager manager)
@@ -133,42 +155,53 @@ namespace CEGACompany
             finally { writer.Dispose(); }
         }
 
-        void Apply(ChristmasChoice choice)
+        bool Apply(ChristmasChoice choice)
         {
-            Set(SnowDayGuid, "Local", "Show snow", choice.ShowSnow());
-            Set(SnowDayGuid, "Local", "Falling snow", choice.FallingSnow());
-            Set(SnowDayGuid, "Local", "Entrance lights", choice.EntranceLights());
-            Set(SnowDayGuid, "Local", "Extra decor", choice.ExtraDecor());
+            bool ok = true;
+            if (!Set(SnowDayGuid, "Local", "Show snow", choice.ShowSnow())) ok = false;
+            if (!Set(SnowDayGuid, "Local", "Falling snow", choice.FallingSnow())) ok = false;
+            if (!Set(SnowDayGuid, "Local", "Entrance lights", choice.EntranceLights())) ok = false;
+            if (!Set(SnowDayGuid, "Local", "Extra decor", choice.ExtraDecor())) ok = false;
             string flakes = ReadString(SnowDayGuid, "Local", "Suppress flakes in");
-            if (ChristmasCalendar.NeedsFlakeSuppress(flakes)) Set(SnowDayGuid, "Local", "Suppress flakes in", "Snowfall,Blizzard");
-            Set(SnowDayGuid, "Holiday", "Christmas", choice.ChristmasMode());
-            Set(DropshipGuid, "Random", "SnowyChance", choice.DropshipSnowyChance());
-            ApplyWeather(choice);
+            if (ChristmasCalendar.NeedsFlakeSuppress(flakes) && !Set(SnowDayGuid, "Local", "Suppress flakes in", "Snowfall,Blizzard")) ok = false;
+            if (!Set(SnowDayGuid, "Holiday", "Christmas", choice.ChristmasMode())) ok = false;
+            if (!Set(DropshipGuid, "Random", "SnowyChance", choice.DropshipSnowyChance())) ok = false;
+            if (!ApplyWeather(choice)) ok = false;
+            return ok;
         }
 
-        void ApplyWeather(ChristmasChoice choice)
+        bool ApplyWeather(ChristmasChoice choice)
         {
-            object snowEntry;
-            ConfigFile snowFile;
-            if (TryEntry(WeatherGuid, "Modded Weather: Snowfall", "Default weight", out snowEntry, out snowFile))
+            try
             {
-                if (!snowRemembered)
+                object snowEntry;
+                ConfigFile snowFile;
+                if (TryEntry(WeatherGuid, "Modded Weather: Snowfall", "Default weight", out snowEntry, out snowFile))
                 {
-                    snowBaseline = Convert.ToInt32(ReadEntry(snowEntry));
-                    snowRemembered = true;
+                    if (!snowRemembered)
+                    {
+                        snowBaseline = Convert.ToInt32(ReadEntry(snowEntry));
+                        snowRemembered = true;
+                    }
+                    SetEntry(snowFile, snowEntry, choice.SnowfallWeight(snowBaseline));
                 }
-                SetEntry(snowFile, snowEntry, choice.SnowfallWeight(snowBaseline));
+                object blizzardEntry;
+                ConfigFile blizzardFile;
+                if (TryEntry(WeatherGuid, "Modded Weather: Blizzard", "Default weight", out blizzardEntry, out blizzardFile))
+                {
+                    if (!blizzardRemembered)
+                    {
+                        blizzardBaseline = Convert.ToInt32(ReadEntry(blizzardEntry));
+                        blizzardRemembered = true;
+                    }
+                    SetEntry(blizzardFile, blizzardEntry, choice.BlizzardWeight(blizzardBaseline));
+                }
+                return true;
             }
-            object blizzardEntry;
-            ConfigFile blizzardFile;
-            if (TryEntry(WeatherGuid, "Modded Weather: Blizzard", "Default weight", out blizzardEntry, out blizzardFile))
+            catch (Exception ex)
             {
-                if (!blizzardRemembered)
-                {
-                    blizzardBaseline = Convert.ToInt32(ReadEntry(blizzardEntry));
-                    blizzardRemembered = true;
-                }
-                SetEntry(blizzardFile, blizzardEntry, choice.BlizzardWeight(blizzardBaseline));
+                Note("weather", ex.Message);
+                return false;
             }
         }
 
@@ -205,12 +238,21 @@ namespace CEGACompany
             }
         }
 
-        void Set(string guid, string section, string key, object value)
+        bool Set(string guid, string section, string key, object value)
         {
-            object entry;
-            ConfigFile file;
-            if (!TryEntry(guid, section, key, out entry, out file)) return;
-            SetEntry(file, entry, value);
+            try
+            {
+                object entry;
+                ConfigFile file;
+                if (!TryEntry(guid, section, key, out entry, out file)) return true;
+                SetEntry(file, entry, value);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Note(guid + ":" + section + ":" + key + ":error", ex.Message);
+                return false;
+            }
         }
 
         static void SetEntry(ConfigFile file, object entry, object value)

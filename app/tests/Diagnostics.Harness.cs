@@ -54,6 +54,12 @@ static class DiagnosticsHarness
         if (idAt < 0 || idAt + 38 > firstText.Length) Fail("first repeat batch has no event id");
         string deliveredId = firstText.Substring(idAt, 38);
         if (secondText.IndexOf(deliveredId, StringComparison.Ordinal) >= 0) Fail("repeat batches reused one event id");
+        DiagnosticsOutbox phases = new DiagnosticsOutbox(root, "session-00888888", "peer-00888888");
+        phases.Add(new DiagnosticEvent { Level = "Error", Source = "Game", Message = "same-fault", Phase = "Lobby", Role = "host", Moon = "A", Seed = 1 });
+        phases.Add(new DiagnosticEvent { Level = "Error", Source = "Game", Message = "same-fault", Phase = "Landing", Role = "host", Moon = "A", Seed = 1 });
+        if (phases.Pending != 2) Fail("different phases were merged");
+        phases.Add(new DiagnosticEvent { Level = "Error", Source = "Game", Message = "same-fault", Phase = "Landing", Role = "host", Moon = "A", Seed = 1 });
+        if (phases.Pending != 2) Fail("the same context did not merge");
         Console.WriteLine(path);
     }
 

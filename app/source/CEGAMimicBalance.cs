@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.mimicbalance", "CEGA Mimic Balance", "1.7.11")]
+    [BepInPlugin("cega.company.mimicbalance", "CEGA Mimic Balance", "1.7.12")]
     [BepInDependency("me.swipez.melonloader.morecompany", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("ALAN_TEAM.SkinwalkersCompat", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("Slayer6409.NightOfTheLivingMimic", BepInDependency.DependencyFlags.HardDependency)]
@@ -140,6 +140,7 @@ namespace CEGACompany
             var comms = round == null ? null : round.voiceChatModule;
             bool accept = VoiceProfile.LibraryEnabled && round != null && round.localPlayerController != null &&
                 comms != null && comms.IsNetworkInitialized && !comms.IsMuted;
+            VoiceLibrary.DeferDisk = true;
             LocalVoiceCapture.Drain(accept, false, System.Diagnostics.Stopwatch.GetTimestamp());
             if (voiceTick != null) voiceTick.Invoke(null, null);
             VoiceLibrary.Maintain();

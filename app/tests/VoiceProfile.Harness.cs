@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using System.Threading;
 using System.Reflection.Emit;
 using BepInEx.Configuration;
 using CEGACompany;
@@ -173,6 +174,11 @@ static class VoiceHarness {
   AudioClip kept = VoiceLibrary.ChooseClip(1);
   AudioClip beside = VoiceLibrary.ChooseClip(2);
   Assert(!ReferenceEquals(kept, null) && !kept.destroyed && !ReferenceEquals(beside, null) && !beside.destroyed, "Another mimic released a clip that was still in use");
+  AudioClip live = VoiceLibrary.ChooseClip(9);
+  VoiceLibrary.ReleaseOwner(9);
+  Assert(!ReferenceEquals(live, null) && !live.destroyed, "The clip that is playing was destroyed with its mimic");
+  VoiceLibrary.ReleaseClip();
+  Assert(live.destroyed, "A retired clip survived the end of the lobby");
   Assert(VoiceLibrary.PeerForRecording("", own, "Alice") == null && VoiceLibrary.PeerForRecording("random-file", own, "Alice") == null, "An unknown clip was treated as this computer");
   string legacy = Path.Combine(Path.GetTempPath(), "cega-voice-legacy-" + Guid.NewGuid().ToString("N"));
   VoiceLibrary.UseFolder(legacy, own);
@@ -202,6 +208,35 @@ static class VoiceHarness {
   float drift = Math.Abs(roundTrip.Pcm[roundTrip.Pcm.Length / 2] - fresh.Pcm[fresh.Pcm.Length / 2]);
   Assert(drift < 0.001f, "The shared phrase changed the recorded voice");
   VoiceLibrary.Unit = null;
+  Assert(VoiceLibrary.RegisterClient(7, bobPeer) && !VoiceLibrary.RegisterClient(7, own) && VoiceLibrary.PeerForClient(7) == bobPeer, "A second hello rebound the sender");
+  int archived = VoiceLibrary.Count;
+  int generation = VoiceLibrary.LobbyGeneration;
+  VoiceLibrary.BeginLobby();
+  Assert(VoiceLibrary.LobbyGeneration == generation + 1 && VoiceLibrary.Count == archived && VoiceLibrary.PeerForClient(7) == bobPeer, "A new lobby deleted the phrase archive");
+  VoiceLibrary.EndConnection();
+  Assert(VoiceLibrary.PeerForClient(7) == null && VoiceLibrary.Count == archived, "Disconnect deleted the phrase archive");
+  Assert(VoiceLibrary.VoiceAdmission.DirectionAllows(2, true, false, false) && !VoiceLibrary.VoiceAdmission.DirectionAllows(2, true, false, true), "A phrase was accepted from the wrong side");
+  Assert(VoiceLibrary.VoiceAdmission.DirectionAllows(3, false, true, false) && !VoiceLibrary.VoiceAdmission.DirectionAllows(3, true, true, false), "Playback was accepted on the host");
+  Assert(VoiceLibrary.VoiceAdmission.BagKey(2, 9, 3, "abc") != VoiceLibrary.VoiceAdmission.BagKey(1, 9, 3, "abc"), "Two lobbies shared one transfer key");
+  Assert(VoiceLibrary.VoiceAdmission.DecideBag(true, 2, 2, true, true, 1, 1, 0, 20) == VoiceLibrary.VoiceAdmission.BagDecision.IgnoreDuplicate, "A repeated chunk was counted twice");
+  Assert(VoiceLibrary.VoiceAdmission.DecideBag(true, 2, 2, true, false, 1, 1, 0, 20) == VoiceLibrary.VoiceAdmission.BagDecision.DropConflict, "A conflicting chunk replaced the transfer");
+  Assert(VoiceLibrary.VoiceAdmission.DecideBag(false, 0, 2, false, false, 64, 1, 0, 20) == VoiceLibrary.VoiceAdmission.BagDecision.Reject, "The global transfer cap was ignored");
+  int fullShelfBytes = 24 * ((6 * 16000 + 1499) / 1500) * 4096;
+  Assert(24 <= VoiceLibrary.VoiceAdmission.MaxBagsPerSender && fullShelfBytes <= VoiceLibrary.VoiceAdmission.MaxBufferedBytes, "A full shelf of phrases no longer fits in the transfer caps");
+  string deferred = Path.Combine(Path.GetTempPath(), "cega-voice-defer-" + Guid.NewGuid().ToString("N"));
+  VoiceLibrary.DeferDisk = true;
+  VoiceLibrary.LastDiskThread = 0;
+  VoiceLibrary.Open(true, true, false, 30, deferred, own);
+  int caller = Thread.CurrentThread.ManagedThreadId;
+  Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.71), 8000, own, 90) == 1, "Deferred capture dropped the phrase");
+  int spun = 0;
+  while (VoiceLibrary.LastDiskThread == 0 && spun < 50) { Thread.Sleep(20); spun++; }
+  Assert(VoiceLibrary.LastDiskThread != 0 && VoiceLibrary.LastDiskThread != caller, "Phrase disk write stayed on the caller");
+  VoiceLibrary.FlushDisk();
+  Assert(File.Exists(Path.Combine(deferred, "index.tsv")), "Deferred phrase was not written");
+  VoiceLibrary.DeferDisk = false;
+  VoiceLibrary.Close();
+  try { Directory.Delete(deferred, true); } catch (Exception) {}
   VoiceLibrary.Open(false, false, true, 30, disk, own);
   Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.37), 8000, own, 80) == 0 && !File.Exists(Path.Combine(disk, "index.tsv")) && !Directory.Exists(Path.Combine(disk, "clips")), "Disabling the library left files or kept recording");
   try { Directory.Delete(dir, true); Directory.Delete(splitDir, true); Directory.Delete(dupDir, true); Directory.Delete(fifoDir, true); Directory.Delete(pickDir, true); Directory.Delete(playDir, true); Directory.Delete(consent, true); Directory.Delete(disk, true); Directory.Delete(legacy, true); } catch (Exception) {}
@@ -226,6 +261,9 @@ static class VoiceHarness {
    sample = new object[] { null, false, false };
    Call("CompleteSample", sample);
    Assert(!(bool)sample[2], "Mimic with a different voice donor used a local recording");
+   object[] fallback = new object[] { new AudioClip(), false, true };
+   Call("CompleteSample", fallback);
+   Assert(!(bool)fallback[2] && ReferenceEquals(fallback[0], null), "A mimic without a donor phrase kept a fallback clip");
    Call("AfterAttempt");
    File.WriteAllText(Path.Combine(dir, "index.tsv"), "damaged");
    VoiceLibrary.Close();

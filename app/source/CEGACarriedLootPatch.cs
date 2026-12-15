@@ -24,6 +24,7 @@ namespace CEGACompany
             public GrabbableObject Loot;
             public int ShownValue;
             public int DroppedValue;
+            public int SyncGeneration;
         }
 
         internal static void Install(Harmony harmony)
@@ -99,7 +100,8 @@ namespace CEGACompany
             carry.DroppedValue = dropped;
             if (__instance.creatureAnimator != null) __instance.creatureAnimator.SetTrigger("HoldOneItem");
             carry.Posed = true;
-            __instance.StartCoroutine(SyncValue(net, shown));
+            carry.SyncGeneration++;
+            __instance.StartCoroutine(SyncValue(net, carry, carry.SyncGeneration));
         }
 
         private static void DropLoot(MaskedPlayerEnemy __instance)
@@ -113,6 +115,7 @@ namespace CEGACompany
             if (net != null) net.TrySetParent((Transform)null, true);
             loot.transform.SetParent(null, true);
             Hold(loot, true);
+            carry.SyncGeneration++;
             loot.SetScrapValue(carry.DroppedValue);
             loot.startFallingPosition = loot.transform.position;
             loot.FallToGround(false, false, loot.transform.position);
@@ -173,10 +176,15 @@ namespace CEGACompany
             }
         }
 
-        private static IEnumerator SyncValue(NetworkObject net, int value)
+        private static IEnumerator SyncValue(NetworkObject net, Carry carry, int generation)
         {
             yield return new WaitForSeconds(0.25f);
-            if (net == null || RoundManager.Instance == null) yield break;
+            if (carry == null || carry.SyncGeneration != generation) yield break;
+            if (net == null || !net.IsSpawned || RoundManager.Instance == null || !RoundManager.Instance.IsServer) yield break;
+            GrabbableObject loot = net.GetComponent<GrabbableObject>();
+            if (loot == null) yield break;
+            int value = CarriedLoot.DelayedScrapValue(generation, carry.SyncGeneration, loot.scrapValue);
+            if (value < 0) yield break;
             RoundManager.Instance.SyncScrapValuesClientRpc(new[] { new NetworkObjectReference(net) }, new[] { value });
         }
     }

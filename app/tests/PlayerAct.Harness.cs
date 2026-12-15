@@ -20,6 +20,13 @@ static class PlayerActHarness
         Assert(!PlayerAct.Release(PlayerAct.Kind.Patient, 12f, false, 2f), "A patient mimic attacked before its pause.");
         Assert(PlayerAct.Release(PlayerAct.Kind.Patient, 12f, false, 2.5f), "A patient mimic never attacked once unseen.");
         Assert(PlayerAct.Release(PlayerAct.Kind.Patient, 61f, false, 1.2f), "A minute together did not end on the next look-away.");
+        Assert(!PlayerAct.Release(PlayerAct.Kind.Impatient, 20f, true, 5f), "A watched mimic ended the act at the impatience limit.");
+        Assert(PlayerAct.Limit(PlayerAct.Kind.Impatient) == 8f, "The impatient threshold changed.");
+        Assert(PlayerAct.Noticed(0f, 0f, 12f, false, true), "A visible player in range was ignored.");
+        Assert(PlayerAct.Noticed(0f, 4f, 12f, false, true), "A visible player on a nearby floor was ignored.");
+        Assert(!PlayerAct.Noticed(0f, 4f, 12f, true, true), "A player behind a wall started the act.");
+        Assert(!PlayerAct.Noticed(0f, 30f, 12f, false, true), "A player on a distant floor started the act.");
+        Assert(!PlayerAct.Noticed(0f, 0f, 12f, false, false), "A dead player started the act.");
         Assert(PlayerAct.Looking(0.6f, 10f, false) && !PlayerAct.Looking(0.2f, 10f, false), "Looking at the mimic was not detected.");
         Assert(!PlayerAct.Looking(0.9f, 10f, true) && !PlayerAct.Looking(0.9f, 20f, false), "A corner or a distant glance still counted as being watched.");
         Assert(PlayerAct.Charge(PlayerAct.Kind.Impatient, true, true), "An aggressive mimic kept the player's speed after committing.");
