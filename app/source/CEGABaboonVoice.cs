@@ -259,7 +259,7 @@ namespace CEGACompany
                 {
                     moodChanges++;
                     if (before != mind.Fear.Mood && (mind.Fear.Mood == BaboonMood.Retreat || mind.Fear.Mood == BaboonMood.Panic)) mind.Entered = true;
-                    if (log != null) log.LogInfo("Baboon voice mood " + before + " -> " + mind.Fear.Mood + " fear=" + mind.Fear.Level.ToString("0.00") + " pack=" + pack);
+                    if (log != null) log.LogInfo("CEGA outcome: Baboon.MoodChanged op=baboon-" + i.ToString() + " stage=" + mind.Fear.Mood.ToString() + " pack=" + pack.ToString());
                 }
             }
         }

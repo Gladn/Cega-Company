@@ -28,6 +28,7 @@ namespace CEGACompany
         private const float TargetRms = 0.11f;
         private const float PeakLimit = 0.85f;
         private static readonly HashSet<string> reported = new HashSet<string>();
+        private static int voiceOp;
         private static readonly Dictionary<int, string> clipUris = new Dictionary<int, string>();
         private sealed class Emitter { public AudioSource Source; }
         private sealed class MaskVisuals { public readonly List<Renderer> Renderers = new List<Renderer>(); }
@@ -197,8 +198,8 @@ namespace CEGACompany
             float gap = sharedGap.Value;
             if (float.IsNaN(gap) || float.IsInfinity(gap)) gap = 9.09f;
             nextVoice = Time.time + Math.Max(0f, Math.Min(60f, gap));
-            string name = attempting.GetType().FullName;
-            if (reported.Add(name)) log.LogInfo("Player voice sample used by creature: " + name);
+            voiceOp++;
+            if (log != null) log.LogInfo("CEGA outcome: Mimic.VoiceSelected op=voice-" + voiceOp.ToString() + " stage=selected");
         }
 
         private static IEnumerable<CodeInstruction> MatchPlaybackLevel(IEnumerable<CodeInstruction> instructions)
@@ -233,6 +234,7 @@ namespace CEGACompany
                 }
             }
             source.PlayOneShot(played, normalizeSample ? RecordingGain(played) : 1f);
+            if (log != null) log.LogInfo("CEGA outcome: Mimic.VoicePlayStarted op=voice-" + voiceOp.ToString() + " stage=started");
         }
 
         private static void RememberAudioUri(string uri, object __result)

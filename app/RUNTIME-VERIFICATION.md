@@ -1,0 +1,161 @@
+# Реестр игровых проверок
+
+Единственный реестр ожидающих журналов. Краткий симптом — в [KNOWN-ISSUES.md](KNOWN-ISSUES.md). Как снять архив — в [TESTING.md](TESTING.md).
+
+Оси одной карточки: implementation, fixture, telemetry, runtime. Кодовый этап может быть `CODE_FIXED + PASS + PARTIAL + WAITING_GAMEPLAY_LOGS`. Это не приёмка в игре. REV-04 (миграция старых персональных отчётов) — `WAIVED_BY_OWNER`.
+
+Строка `CEGA outcome: Event.Name op=... key=value` проходит фильтр ErrorsOnly и становится `eventType` и `detail`. Общий ключ — `op`. Имен, Steam ID, голоса и маршрутов в ней нет.
+
+Последняя опубликованная сборка: v1.112, SHA `af79f8e`. Телеметрия ниже добавлена в рабочем дереве после этого SHA и в релиз не входила.
+
+### RV-VOICE-01 — Мимик выбирает и запускает общую фразу
+Связанные ID: STAB-09, RT-12, GAME-11
+Приоритет: P1
+Происхождение: RUNTIME_PENDING
+Implementation: CODE_FIXED; fixture: PASS (разбор строки outcome); telemetry: PARTIAL; runtime: WAITING_GAMEPLAY_LOGS
+Симптом: выбор записи логировался текстом BepInEx и не доказывал цепочку хост → клиент → Play.
+Ожидание: `Mimic.VoiceSelected` и `Mimic.VoicePlayStarted` с одним `op=voice-N` на хосте; у клиента `Mimic.VoicePlayStarted` или `Mimic.VoiceRejected` с `op=voice-sync-N`.
+Условие: живой мимик, общая фраза, отправка логов включена.
+PASS: цепочка selected → sent → started на участниках одного `op`.
+FAIL: selected или sent есть, терминальный исход rejected без последующего started.
+INSUFFICIENT_EVIDENCE: мимик молчал или архив без `CEGA outcome`.
+Ручное: слышали ли одну и ту же фразу. Лог слышимость не доказывает.
+Следующее действие: ждать архив, где мимик говорил.
+
+### RV-VOICE-02 — Полка голоса и обрыв клиента
+Связанные ID: GAME-11, RT-12
+Implementation: CODE_FIXED (не больше 4 пакетов за проход, очередь 256); fixture: PASS на фикстуре допуска; telemetry: PARTIAL (`Mimic.VoiceSent` пишет peers); runtime: WAITING_GAMEPLAY_LOGS
+Условие: несколько игроков, затем выход одного во время передачи.
+PASS: sent завершается или обрыв не копит очередь без предела.
+FAIL: очередь растёт после отключения.
+INSUFFICIENT_EVIDENCE: соло-хост.
+Ручное: не требуется, если в архиве есть peers и нет роста очереди.
+
+### RV-MEM-01 — Память погибшего донора
+Связанные ID: LOGRUN-03, REV-01, RT-01
+Implementation: CODE_FIXED; fixture: PASS (`Uncanny.Tests.ps1`, хост 0 и удержание донора); telemetry: PARTIAL (`Mimic.MemoryApplied` / `Mimic.MemoryRejected`); runtime: WAITING_GAMEPLAY_LOGS
+Ожидание: новые наблюдения только у живого. Мимик погибшего читает уже накопленный профиль. Присед и взгляд дают `reason=pose`, потому что сетевой позы нет.
+PASS: applied или rejected с `op=mem-<слот>` после смерти донора, без новых наблюдений.
+FAIL: слот очищен, пока мимик ещё ссылается на донора.
+INSUFFICIENT_EVIDENCE: мимика не было.
+
+### RV-MEM-02 — Освобождение слота
+Связанные ID: REV-02, RT-03
+Implementation: CODE_FIXED; fixture: PASS (освобождение и пустой повторный профиль); telemetry: MISSING для самого факта освобождения; runtime: WAITING_GAMEPLAY_LOGS
+Ожидание: нет в лобби и нет мимика — слот свободен. Новое тело с тем же client id не наследует наблюдения.
+PASS: после выхода профиль не применяется к другому игроку.
+INSUFFICIENT_EVIDENCE: переподключения не было.
+
+### RV-AI-01 — Пауза и смена владельца
+Связанные ID: GAME-07, STAB-05
+Implementation: CODE_FIXED для паузы, которую остановил сам модуль; fixture: PARTIAL; telemetry: PARTIAL (act=pause); runtime: WAITING_GAMEPLAY_LOGS
+Ожидание: скорость возвращается только если паузу поставил Uncanny. Присед не считается выполненным.
+Ручное: выглядит ли пауза как действие игрока. Вызов метода этого не доказывает.
+
+### RV-CARRY-01 — Модель в руках
+Связанные ID: GAME-03, GAME-04, REV-05
+Implementation: CODE_FIXED (повтор не чаще 0,5 с, после 8 неудач предмет пропускается); fixture: PASS на правилах лута; telemetry: MISSING для визуала; runtime: WAITING_GAMEPLAY_LOGS
+Ручное: виден ли предмет в руке у клиента.
+
+### RV-CARRY-02 — Падение после смерти
+Связанные ID: GAME-05, RT-05
+Implementation: CODE_FIXED; fixture: PASS; telemetry: PARTIAL (`Carry.DropResult stage=spawned`); runtime: WAITING_GAMEPLAY_LOGS
+PASS: один `op=carry-<id>` и одна цена не выше 12.
+FAIL: второй spawned на тот же id.
+Ручное: подобрали ли предмет. Лог подбор не доказывает, если никто не поднимал.
+
+### RV-HORROR-01 — Галлюцинация
+Связанные ID: STAB-01, LOGRUN-04, RT-06
+Implementation: CODE_FIXED для ворот и выбора; fixture: PASS; telemetry: MISSING для старта и конца фантома; runtime: WAITING_GAMEPLAY_LOGS
+Ожидание: эффект только при допустимой интенсивности. На корабле галлюцинации не включались специально.
+Ручное: увидел ли игрок фантом.
+
+### RV-BAIT-01 — Мяуканье
+Связанные ID: GAME-08, STAB-03, RT-07
+Implementation: CODE_FIXED; fixture: PASS; telemetry: MISSING для PlayStarted приманки; runtime: WAITING_GAMEPLAY_LOGS
+Ожидание: звук от живого врага, в том числе без котов на луне, с паузой между фразами.
+Ручное: слышал ли клиент.
+
+### RV-BABOON-01 — Страх от крика
+Связанные ID: GAME-09, RT-08
+Implementation: CODE_FIXED; fixture: PASS (`Baboon.Tests.ps1`); telemetry: PARTIAL (`Baboon.MoodChanged`); runtime: WAITING_GAMEPLAY_LOGS
+PASS: смена stage после крика и возврат после тишины. Рация не должна менять stage.
+Ручное: выглядит ли отход правдоподобно. Координаты в лог не пишутся.
+
+### RV-NAV-01 — Нечитаемая сетка
+Связанные ID: CEGA-15, LOG-04, RT-09
+Implementation: INVESTIGATING; fixture: PASS для разбора имени меша; telemetry: PARTIAL (существующий `NavMesh.UnreadableMesh`); runtime: WAITING_GAMEPLAY_LOGS
+Доказательство: 21 сообщение в сессиях 1.92 и 1.86, владелец сборки неизвестен. Виновник не назначается по имени меша.
+Следующее действие: в новом архиве смотреть сцену и stack. Патч навмеша без атрибуции не ставить.
+
+### RV-NET-01 — Хеши префабов
+Связанные ID: LOGRUN-05, RT-10
+Implementation: CODE_FIXED (запись только после readback); fixture: PASS; telemetry: PARTIAL (снимок mapHash/canonicalHash); runtime: WAITING_GAMEPLAY_LOGS
+PASS: хост и клиент одного лобби сходятся по обоим хешам.
+FAIL: расхождение в одном раунде. Разные этапы реестра не сравнивать.
+
+### RV-CAM-01 — Правый монитор
+Связанные ID: LOGRUN-08, RT-11
+Implementation: CODE_FIXED; fixture: PASS выбора слота; telemetry: PARTIAL (`BodyCam.Recovered`); runtime: WAITING_GAMEPLAY_LOGS
+Ручное: была ли картинка на правом мониторе после смерти и после смены камеры.
+
+### RV-API-01 — Живой архив
+Связанные ID: GAME-10, LOGRUN-07
+Implementation: CODE_FIXED для снимка сцены и фильтра; fixture: PASS санитайзера; telemetry: PARTIAL; runtime: WAITING_GAMEPLAY_LOGS
+PASS: ZIP новой сборки содержит eventType outcome и не содержит имён.
+`manifest.complete` само по себе не PASS.
+
+### RV-PERF-01 — Кадры и память
+Связанные ID: GAME-11, LOGRUN-06, RT-13
+Implementation: CODE_FIXED (окно пишет samples, seconds, filtered, overflow, ram или unavailable); fixture: PASS; telemetry: PARTIAL; runtime: WAITING_GAMEPLAY_LOGS
+Старый `ram=0` не считается нулевой памятью. Сравнивать FPS только на одной луне и погоде.
+
+### RV-SAVE-01 — Scrap Keeper
+Связанные ID: GAME-12, RT-14
+Implementation: NOT_APPLICABLE для патча без нового лога; fixture: NOT_RUN; telemetry: MISSING; runtime: NEEDS_MANUAL_OBSERVATION
+Условие: отдельный слот, гибель команды с купленным складом и без него.
+
+### RV-COMPAT-JUNK — Junk Radar
+Implementation: CODE_FIXED (ветка Matty отключена); runtime: WAITING_GAMEPLAY_LOGS
+Нужен журнал появления лута, не повторный патч.
+
+### RV-COMPAT-SCAN — Метки сканера
+runtime: WAITING_GAMEPLAY_LOGS
+Пиво, лопата, тележка, мусоросжигатель у хоста и клиента.
+
+### RV-COMPAT-TERMINAL — Маршруты лун
+runtime: WAITING_GAMEPLAY_LOGS
+`constellations` и цена после квоты.
+
+### RV-COMPAT-TMP — Атлас шрифта
+runtime: WAITING_GAMEPLAY_LOGS
+Искать `font atlas unreadable` со сценой и символом.
+
+### RV-COMPAT-BUNDLE — Ускоритель AssetBundle
+runtime: INSUFFICIENT_EVIDENCE
+Совпадающий симптом в журналах CEGA не подтверждён.
+
+### RV-COMPAT-MIC — Микрофон и ловушки
+runtime: INSUFFICIENT_EVIDENCE
+Причина по старым логам не установлена. Новый патч не ставился.
+
+### RV-COMPAT-TEXT — Русский текст
+runtime: NEEDS_MANUAL_OBSERVATION
+Динамические фразы и текстуры.
+
+### RV-COMPAT-SLENDER — Слендермен
+runtime: DISABLED_BY_DESIGN для естественного спавна; WAITING_GAMEPLAY_LOGS для листков.
+
+### RV-COMPAT-SEASON — Новый год
+runtime: WAITING_GAMEPLAY_LOGS
+Гирлянды, снег, дропшип, ёлка.
+
+### RV-COMPAT-INSTALL — Установщик
+runtime: WAITING_GAMEPLAY_LOGS
+Матрица обновлений 1.30–1.62 не пройдена. Агент игру и установленные файлы не меняет.
+
+### RV-COMPAT-PARENT — PlayDropSFX, InvalidParent, RollingGiant
+runtime: INSUFFICIENT_EVIDENCE
+На текущей сборке не воспроизведено. Патч не ставился.
+
+История: карточки открыты 15.12.2026 по коду после v1.112 и по старым журналам 1.86–1.105. Игровой прогон 1.112 не выполнялся.

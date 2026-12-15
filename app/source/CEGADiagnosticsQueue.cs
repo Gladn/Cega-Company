@@ -94,7 +94,8 @@ namespace CEGACompany
             if (string.Equals(mode, "Off", StringComparison.OrdinalIgnoreCase)) return false;
             if (!string.IsNullOrEmpty(message) &&
                 (message.StartsWith("NetworkPrefab map snapshot", StringComparison.Ordinal) ||
-                 message.StartsWith("CEGA telemetry: ", StringComparison.Ordinal))) return true;
+                 message.StartsWith("CEGA telemetry: ", StringComparison.Ordinal) ||
+                 message.StartsWith("CEGA outcome: ", StringComparison.Ordinal))) return true;
             return Keep(mode, level);
         }
 
@@ -104,6 +105,53 @@ namespace CEGACompany
             if (string.IsNullOrWhiteSpace(endpoint) || !Uri.TryCreate(endpoint.Trim(), UriKind.Absolute, out uri)) return false;
             if (uri.Scheme == Uri.UriSchemeHttps) return true;
             return uri.Scheme == Uri.UriSchemeHttp && (uri.Host == "127.0.0.1" || uri.IsLoopback);
+        }
+
+        internal static bool Outcome(string message, out string eventType, out string detail)
+        {
+            eventType = null;
+            detail = null;
+            const string prefix = "CEGA outcome: ";
+            if (string.IsNullOrEmpty(message) || !message.StartsWith(prefix, StringComparison.Ordinal)) return false;
+            string rest = message.Substring(prefix.Length).Trim();
+            if (rest.Length == 0) return false;
+            int space = rest.IndexOf(' ');
+            string name = space < 0 ? rest : rest.Substring(0, space);
+            if (!SafeToken(name)) return false;
+            eventType = name;
+            StringBuilder json = new StringBuilder();
+            json.Append('{');
+            bool any = false;
+            if (space >= 0)
+            {
+                string[] parts = rest.Substring(space + 1).Split(' ');
+                for (int i = 0; i < parts.Length; i++)
+                {
+                    int eq = parts[i].IndexOf('=');
+                    if (eq <= 0) continue;
+                    string key = parts[i].Substring(0, eq);
+                    string value = parts[i].Substring(eq + 1);
+                    if (!SafeToken(key) || !SafeToken(value)) continue;
+                    if (any) json.Append(',');
+                    json.Append('"').Append(key).Append("\":\"").Append(value).Append('"');
+                    any = true;
+                }
+            }
+            json.Append('}');
+            detail = json.ToString();
+            return true;
+        }
+
+        static bool SafeToken(string value)
+        {
+            if (string.IsNullOrEmpty(value) || value.Length > 64) return false;
+            for (int i = 0; i < value.Length; i++)
+            {
+                char c = value[i];
+                bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == ':' || c == '-';
+                if (!ok) return false;
+            }
+            return true;
         }
     }
 

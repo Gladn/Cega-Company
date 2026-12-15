@@ -231,7 +231,7 @@ namespace CEGACompany
                 MethodInfo powered = cam.GetType().GetMethod("SetScreenPowered", new[] { typeof(bool) });
                 if (powered != null) powered.Invoke(cam, new object[] { true });
                 CheckMainMonitor(cam, feed);
-                if (telemetry != null) telemetry.LogInfo("CEGA telemetry: bodycam restored reason=" + why);
+                if (telemetry != null) telemetry.LogInfo("CEGA outcome: BodyCam.Recovered op=cam-" + why + " stage=recovered");
             }
             catch (Exception error)
             {

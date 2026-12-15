@@ -491,6 +491,7 @@ namespace CEGACompany
                 if (act == MemoryAct.Crouch || act == MemoryAct.Glance)
                 {
                     UncannyStats.Unsupported++;
+                    Logger.LogInfo("CEGA outcome: Mimic.MemoryRejected op=mem-" + donor.ToString() + " stage=rejected reason=pose");
                     continue;
                 }
                 if (act == MemoryAct.Pause && pausedAgent == null && mimic.agent != null && mimic.agent.enabled && mimic.agent.isOnNavMesh)
@@ -500,6 +501,7 @@ namespace CEGACompany
                     pauseUntil = now + 0.6f;
                     pauseOwned = !pausedAgent.isStopped;
                     pausedAgent.isStopped = true;
+                    Logger.LogInfo("CEGA outcome: Mimic.MemoryApplied op=mem-" + donor.ToString() + " stage=applied act=pause");
                 }
                 else if (act == MemoryAct.Toward && routeSteering.Value && mimic.agent != null)
                 {

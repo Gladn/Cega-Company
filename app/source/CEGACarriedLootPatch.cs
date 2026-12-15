@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using BepInEx.Logging;
 using HarmonyLib;
 using Unity.Netcode;
 using UnityEngine;
@@ -14,6 +15,7 @@ namespace CEGACompany
         private const float GiveUpAfterSeconds = 15f;
         private const string CarryChannel = "CEGA.Carry.v1";
         private static CustomMessagingManager carryHandler;
+        private static ManualLogSource log;
         private static readonly List<ulong> seenCarry = new List<ulong>();
         private static readonly ConditionalWeakTable<MaskedPlayerEnemy, Carry> carried = new ConditionalWeakTable<MaskedPlayerEnemy, Carry>();
 
@@ -160,6 +162,8 @@ namespace CEGACompany
                 return;
             }
             carry.Dropped = true;
+            if (log == null) log = BepInEx.Logging.Logger.CreateLogSource("CEGA Mimic Balance");
+            log.LogInfo("CEGA outcome: Carry.DropResult op=carry-" + __instance.NetworkObjectId.ToString() + " stage=spawned");
             carry.Spawned = net;
             }
             if (carry.Spawned == null || carry.Priced) return;

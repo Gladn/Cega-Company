@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using BepInEx.Logging;
 using Unity.Collections;
 using Unity.Netcode;
 using UnityEngine;
@@ -27,6 +28,8 @@ namespace CEGACompany
         private static NetworkManager boundManager;
         private static int buffered;
         private static bool announced;
+        private static int voiceSyncOp;
+        private static ManualLogSource log;
 
         internal static void Install()
         {
@@ -176,6 +179,9 @@ namespace CEGACompany
             NetworkManager manager = NetworkManager.Singleton;
             if (chunks == null || manager == null || !manager.IsListening || !manager.IsServer) return;
             IReadOnlyList<ulong> clients = manager.ConnectedClientsIds;
+            voiceSyncOp++;
+            if (log == null) log = BepInEx.Logging.Logger.CreateLogSource("CEGA Mimic Balance");
+            log.LogInfo("CEGA outcome: Mimic.VoiceSent op=voice-sync-" + voiceSyncOp.ToString() + " peers=" + Math.Max(0, clients.Count - 1).ToString() + " stage=sent");
             for (int i = 0; i < clients.Count; i++)
             {
                 if (clients[i] == manager.LocalClientId) continue;
@@ -285,6 +291,7 @@ namespace CEGACompany
             if (knownEnemies.TryGetValue(clip.ObjectId, out known) && known != null)
             {
                 VoiceProfile.PlayShared(known, clip.Pcm, clip.Frequency);
+                NoteVoice("Mimic.VoicePlayStarted", "started");
                 return;
             }
             MaskedPlayerEnemy[] enemies = UnityEngine.Object.FindObjectsOfType<MaskedPlayerEnemy>();
@@ -294,8 +301,19 @@ namespace CEGACompany
                 if (enemies[i] == null) continue;
                 knownEnemies[enemies[i].NetworkObjectId] = enemies[i];
                 if (enemies[i].NetworkObjectId == clip.ObjectId)
+                {
                     VoiceProfile.PlayShared(enemies[i], clip.Pcm, clip.Frequency);
+                    NoteVoice("Mimic.VoicePlayStarted", "started");
+                    return;
+                }
             }
+            NoteVoice("Mimic.VoiceRejected", "object_not_ready");
+        }
+
+        static void NoteVoice(string type, string stage)
+        {
+            if (log == null) log = BepInEx.Logging.Logger.CreateLogSource("CEGA Mimic Balance");
+            log.LogInfo("CEGA outcome: " + type + " op=voice-sync-" + voiceSyncOp.ToString() + " stage=" + stage);
         }
     }
 }

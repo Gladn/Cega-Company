@@ -462,6 +462,9 @@ namespace CEGACompany
                     stack = (stack ?? "") + "\ninner " + error.InnerException.GetType().Name + "\n" + error.InnerException.StackTrace;
                 if (string.IsNullOrEmpty(stack)) stack = DiagnosticsPlugin.MatchingUnityStack(message);
                 if (!DiagnosticsText.Want(mode, (int)eventArgs.Level, message)) return;
+                string outcomeType;
+                string outcomeDetail;
+                bool outcome = DiagnosticsText.Outcome(message, out outcomeType, out outcomeDetail);
                 ContextShot shot = DiagnosticsPlugin.Published;
                 DiagnosticEvent item = new DiagnosticEvent
                 {
@@ -471,6 +474,11 @@ namespace CEGACompany
                     Stack = stack,
                     Utc = DateTime.UtcNow.ToString("o")
                 };
+                if (outcome)
+                {
+                    item.EventType = outcomeType;
+                    item.Detail = outcomeDetail;
+                }
                 if (shot != null)
                 {
                     item.Role = shot.Role;

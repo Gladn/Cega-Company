@@ -11,7 +11,12 @@ static class DiagnosticsHarness
         if (!DiagnosticsText.Want("ErrorsOnly", 16, "NetworkPrefab map snapshot: phase=landing") || DiagnosticsText.Want("Off", 2, "NetworkPrefab map snapshot")) Fail("prefab snapshot");
         if (!DiagnosticsText.Want("ErrorsOnly", 16, "CEGA telemetry: bodycam target=mimic") ||
             DiagnosticsText.Want("Off", 16, "CEGA telemetry: bodycam target=mimic") ||
-            DiagnosticsText.Want("ErrorsOnly", 16, "ordinary Info log")) Fail("targeted gameplay telemetry");
+            DiagnosticsText.Want("ErrorsOnly", 16, "ordinary Info log") ||
+            !DiagnosticsText.Want("ErrorsOnly", 16, "CEGA outcome: Mimic.VoiceSelected op=voice-1 stage=selected")) Fail("targeted gameplay telemetry");
+        string eventType;
+        string detail;
+        if (!DiagnosticsText.Outcome("CEGA outcome: Mimic.VoiceSelected op=voice-1 stage=selected", out eventType, out detail) || eventType != "Mimic.VoiceSelected" || detail.IndexOf("\"op\":\"voice-1\"") < 0) Fail("outcome event");
+        if (DiagnosticsText.Outcome("CEGA outcome: Bad<Name op=x", out eventType, out detail)) Fail("unsafe outcome");
         if (DiagnosticsText.Clean("https://example/x?token=secret&x=1").Contains("secret")) Fail("url secret");
         if (!DiagnosticsText.Keep("DiagnosticSession", 4) || DiagnosticsText.Keep("Off", 2)) Fail("mode filter");
         string cleaned = DiagnosticsText.Clean(@"C:\Users\Alex\secret Bearer abcdefghijklmnop");
