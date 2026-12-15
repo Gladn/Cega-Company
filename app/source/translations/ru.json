@@ -1,5 +1,5 @@
 {
-  "version": "1.0.9",
+  "version": "1.0.10",
   "description": "Original CEGA COMPANY offline Russian text dictionary; no paid RTLC assets.",
   "translations": {
     "Ship inventory": "Корабельный склад",
@@ -743,6 +743,14 @@
     "For a list of Emote commands.": "Список команд эмоций.",
     "Buy Company R&D gear, delivered by dropship.": "Купить снаряжение Company R&D. Привезут грузовым кораблём.",
     "Company R&D: robots, research and what scrap is for.": "Company R&D: роботы, исследования и зачем нужен лом.",
+    "Buy gear, delivered by dropship.": "Купить снаряжение. Привезут грузовым кораблём.",
+    "Your research robots and what they're working on.": "Исследовательские роботы и чем они заняты.",
+    "Gear you've researched, with level and duration.": "Изученное снаряжение: уровень и длительность.",
+    "Which scrap researches into what, and where it's found.": "Какой лом во что исследуется и где его найти.",
+    "Which moons hold research scrap.": "На каких лунах лежит лом для исследований.",
+    "Notes on each piece of gear.": "Заметки о каждом снаряжении.",
+    "The creatures you've researched.": "Изученные существа.",
+    "Press Z to inspect closely. Press Q and E to flip the pages.": "Осмотр вблизи: Z. Листать страницы: Q и E.",
     "Displays information related with Lategame-Upgrades mod": "Справка по улучшениям Lategame.",
     "Quit terminal : [TAB]": "Выйти из терминала : [TAB]",
     "Quit terminal : [Start]": "Выйти из терминала : [Start]",
