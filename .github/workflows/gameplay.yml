@@ -8,6 +8,8 @@ on:
       - app/tests/SessionStats.Tests.ps1
       - app/tests/SessionStats.Harness.cs
       - app/tests/Uncanny.Tests.ps1
+      - app/tests/Baboon.Tests.ps1
+      - app/tests/Baboon.Harness.cs
       - app/tests/Uncanny.Harness.cs
       - .github/workflows/gameplay.yml
   pull_request:
@@ -17,6 +19,8 @@ on:
       - app/tests/SessionStats.Tests.ps1
       - app/tests/SessionStats.Harness.cs
       - app/tests/Uncanny.Tests.ps1
+      - app/tests/Baboon.Tests.ps1
+      - app/tests/Baboon.Harness.cs
       - app/tests/Uncanny.Harness.cs
       - .github/workflows/gameplay.yml
   workflow_dispatch:
@@ -49,3 +53,6 @@ jobs:
       - name: Uncanny fixture
         shell: pwsh
         run: ./app/tests/Uncanny.Tests.ps1
+      - name: Baboon fear fixture
+        shell: pwsh
+        run: ./app/tests/Baboon.Tests.ps1

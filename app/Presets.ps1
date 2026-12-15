@@ -64,6 +64,7 @@
         'config\cega.company.mimicbalance.cfg',
         'plugins\CEGAMimicBalance\CEGAMimicBalance.dll',
         'plugins\CEGAUncanny\CEGAUncanny.dll',
+        'plugins\CEGABaboonVoice\CEGABaboonVoice.dll',
         'config\HDLCPatch.cfg',
         'config\Miles.ResolutionAdjust.cfg',
         'plugins\CEGABackgroundMusic\CEGABackgroundMusic.dll',
