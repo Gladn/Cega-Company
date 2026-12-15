@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using BepInEx;
+using BepInEx.Configuration;
 using BepInEx.Logging;
 using GameNetcodeStuff;
 using HarmonyLib;
@@ -10,7 +11,7 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.bodycam", "CEGA Body Cam", "1.1.5")]
+    [BepInPlugin("cega.company.bodycam", "CEGA Body Cam", "1.1.6")]
     [BepInDependency("Zaggy1024.OpenBodyCams", BepInDependency.DependencyFlags.HardDependency)]
     public sealed class BodyCam : BaseUnityPlugin
     {
@@ -38,6 +39,10 @@ namespace CEGACompany
         private static PropertyInfo blanked;
         private static MethodInfo screenPowered;
         private static bool quitting;
+        private static bool wasLanded;
+        private static bool localWasDead;
+        private static float nextRestore;
+        private static ConfigEntry<KeyboardShortcut> restoreKey;
         private static ManualLogSource telemetry;
         private static readonly ConditionalWeakTable<object, FeedTarget> feeds = new ConditionalWeakTable<object, FeedTarget>();
 
@@ -56,6 +61,7 @@ namespace CEGACompany
         private void Awake()
         {
             telemetry = Logger;
+            restoreKey = Config.Bind("Controls", "RestoreKey", new KeyboardShortcut(KeyCode.F8), "Put the body cam back on the right monitor.");
             Type component = AccessTools.TypeByName("OpenBodyCams.BodyCamComponent");
             Type sync = AccessTools.TypeByName("OpenBodyCams.SyncBodyCamToRadarMap");
             Type ship = AccessTools.TypeByName("OpenBodyCams.ShipObjects");
@@ -112,7 +118,86 @@ namespace CEGACompany
             harmony.Patch(frame, postfix: new HarmonyMethod(typeof(BodyCam), "FrameMimicLikePlayer"));
             harmony.Patch(AccessTools.Method(component, "OnDestroy", Type.EmptyTypes),
                 prefix: new HarmonyMethod(typeof(BodyCam), "DetachRenderTarget"));
-            Logger.LogInfo("Body cam stays on the large right monitor and shows the selected player's own view, including inside the facility.");
+            Logger.LogInfo("Body cam stays on the large right monitor. F8 puts the picture back after death or a new round.");
+        }
+
+        private void Update()
+        {
+            if (restoreKey != null && restoreKey.Value.IsDown()) Recover("key");
+            StartOfRound round = StartOfRound.Instance;
+            if (round == null) return;
+            bool landed = round.shipHasLanded;
+            if (landed && !wasLanded) Recover("landing");
+            wasLanded = landed;
+            PlayerControllerB local = round.localPlayerController;
+            bool dead = local != null && local.isPlayerDead;
+            if (localWasDead && local != null && !dead) Recover("respawn");
+            localWasDead = dead;
+        }
+
+        private static void Recover(string why)
+        {
+            if (quitting || mainBodyCam == null) return;
+            try
+            {
+                Behaviour cam = mainBodyCam.GetValue(null) as Behaviour;
+                if (cam == null)
+                {
+                    Type ship = AccessTools.TypeByName("OpenBodyCams.ShipObjects");
+                    MethodInfo late = ship == null ? null : AccessTools.Method(ship, "LateInitialization");
+                    if (late != null) late.Invoke(null, null);
+                    cam = mainBodyCam.GetValue(null) as Behaviour;
+                }
+                if (cam == null)
+                {
+                    if (telemetry != null) telemetry.LogWarning("Body cam restore found no receiver.");
+                    return;
+                }
+                FeedTarget feed = FeedFor(cam);
+                feed.LargeMonitor = null;
+                feed.LargeSlot = -1;
+                feed.NextMonitorCheck = 0f;
+                if (!cam.enabled) cam.enabled = true;
+                TurnReceiverOn();
+                PlayerControllerB player = ChoosePlayer();
+                if (player != null)
+                {
+                    MethodInfo setTarget = cam.GetType().GetMethod("SetTargetToPlayer", new[] { typeof(PlayerControllerB) });
+                    if (setTarget != null) setTarget.Invoke(cam, new object[] { player });
+                }
+                if (forceInvalid != null) forceInvalid.SetValue(cam, false, null);
+                MethodInfo powered = cam.GetType().GetMethod("SetScreenPowered", new[] { typeof(bool) });
+                if (powered != null) powered.Invoke(cam, new object[] { true });
+                CheckMainMonitor(cam, feed);
+                if (telemetry != null) telemetry.LogInfo("CEGA telemetry: bodycam restored reason=" + why);
+            }
+            catch (Exception error)
+            {
+                if (telemetry != null) telemetry.LogWarning("Body cam restore failed: " + error.Message);
+            }
+        }
+
+        private static PlayerControllerB ChoosePlayer()
+        {
+            StartOfRound round = StartOfRound.Instance;
+            if (round == null || round.allPlayerScripts == null) return null;
+            PlayerControllerB[] players = round.allPlayerScripts;
+            ManualCameraRenderer radar = externalCamera == null ? null : externalCamera.GetValue(null) as ManualCameraRenderer;
+            int radarIndex = -1;
+            int localIndex = -1;
+            for (int index = 0; index < players.Length; index++)
+            {
+                if (players[index] == null) continue;
+                if (radar != null && players[index] == radar.targetedPlayer) radarIndex = index;
+                if (players[index] == round.localPlayerController) localIndex = index;
+            }
+            int chosen = BodyCamFeed.LivingIndex(radarIndex, localIndex, players.Length, delegate(int index)
+            {
+                PlayerControllerB player = players[index];
+                return player != null && player.isPlayerControlled && !player.isPlayerDead;
+            });
+            if (chosen < 0) return null;
+            return players[chosen];
         }
 
         private static void UseLargeRightMonitor()
@@ -180,8 +265,9 @@ namespace CEGACompany
             if (forceEnable != null) forceEnable.SetValue(cam, true, null);
             Renderer wall = (cam as Component).GetComponent<Renderer>();
             if (wall == null) wall = monitorRenderer.GetValue(cam) as Renderer;
-            if (wall == null) return;
             ManualCameraRenderer external = externalCamera.GetValue(null) as ManualCameraRenderer;
+            if (wall == null && external != null) wall = external.GetComponent<Renderer>();
+            if (wall == null) return;
             Camera outside = null;
             if (external != null)
             {
@@ -274,6 +360,15 @@ namespace CEGACompany
                 feed.NextMonitorCheck = Time.unscaledTime + 0.5f;
                 if (!cam.enabled) TurnReceiverOn();
                 CheckMainMonitor(cam, feed);
+                Camera lens = cameraLens.GetValue(cam) as Camera;
+                Renderer wall = (cam as Component).GetComponent<Renderer>();
+                bool textureReady = lens != null && lens.targetTexture != null;
+                StartOfRound round = StartOfRound.Instance;
+                if (round != null && round.shipHasLanded && BodyCamFeed.MustRebuild(true, wall != null, textureReady) && Time.unscaledTime >= nextRestore)
+                {
+                    nextRestore = Time.unscaledTime + 2f;
+                    Recover("stale");
+                }
             }
             feed.Player = currentPlayer.GetValue(cam) as PlayerControllerB;
             if (ShouldClearInvalid(feed.Player) && (bool)forceInvalid.GetValue(cam, null))

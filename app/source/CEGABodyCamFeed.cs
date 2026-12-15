@@ -26,6 +26,20 @@ namespace CEGACompany
             return true;
         }
 
+        public static bool MustRebuild(bool cameraAlive, bool wallAlive, bool textureReady)
+        {
+            return !cameraAlive || !wallAlive || !textureReady;
+        }
+
+        public static int LivingIndex(int radar, int local, int count, Func<int, bool> alive)
+        {
+            if (count < 1 || alive == null) return -1;
+            if (radar >= 0 && radar < count && alive(radar)) return radar;
+            if (local >= 0 && local < count && alive(local)) return local;
+            for (int index = 0; index < count; index++) if (alive(index)) return index;
+            return -1;
+        }
+
         public static int OtherPlayer(int targeted, int local, int count, Func<int, bool> usable)
         {
             if (count <= 1 || targeted < 0 || targeted >= count) return targeted;
