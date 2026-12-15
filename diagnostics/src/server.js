@@ -189,7 +189,11 @@ function readEvents(body) {
       schemaVersion: extra.schemaVersion,
       eventType: extra.eventType,
       stack: extra.stack == null ? null : clean(extra.stack).slice(0, 12288),
-      detail: extra.detail
+      detail: extra.detail,
+      objectKey: optionalText(event.objectKey, 160),
+      scene: optionalText(event.scene, 80),
+      frame: Number.isInteger(event.frame) ? event.frame : null,
+      contextStatus: optionalText(event.contextStatus, 32)
     }
   })
 }

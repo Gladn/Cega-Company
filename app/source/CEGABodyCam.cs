@@ -10,7 +10,7 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.bodycam", "CEGA Body Cam", "1.1.8")]
+    [BepInPlugin("cega.company.bodycam", "CEGA Body Cam", "1.1.9")]
     [BepInDependency("Zaggy1024.OpenBodyCams", BepInDependency.DependencyFlags.HardDependency)]
     public sealed class BodyCam : BaseUnityPlugin
     {
@@ -41,6 +41,8 @@ namespace CEGACompany
         private static bool wasLanded;
         private static bool localWasDead;
         private static float nextRestore;
+        private static Harmony harmony;
+        private static int queuedReasons;
         private static ManualLogSource telemetry;
         private static readonly ConditionalWeakTable<object, FeedTarget> feeds = new ConditionalWeakTable<object, FeedTarget>();
 
@@ -99,7 +101,9 @@ namespace CEGACompany
                 || externalMaterial == null)
                 throw new MissingMemberException("OpenBodyCams 3.0.13 body cam API was not found.");
             betterMonitors = compatibility == null ? null : AccessTools.Property(compatibility, "BetterMonitorsEnabled");
-            Harmony harmony = new Harmony("cega.company.bodycam");
+            harmony = new Harmony("cega.company.bodycam");
+            try
+            {
             harmony.Patch(place, postfix: new HarmonyMethod(typeof(BodyCam), "UseLargeRightMonitor"));
             Type antenna = AccessTools.TypeByName("OpenBodyCams.EnableMainBodyCam");
             MethodInfo stored = antenna == null ? null : AccessTools.Method(antenna, "OnDisable");
@@ -121,19 +125,62 @@ namespace CEGACompany
             harmony.Patch(frame, postfix: new HarmonyMethod(typeof(BodyCam), "FrameMimicLikePlayer"));
             harmony.Patch(AccessTools.Method(component, "OnDestroy", Type.EmptyTypes),
                 prefix: new HarmonyMethod(typeof(BodyCam), "DetachRenderTarget"));
+            }
+            catch (Exception error)
+            {
+                harmony.UnpatchSelf();
+                harmony = null;
+                Logger.LogWarning("Body cam patches rolled back: " + error.Message);
+                return;
+            }
             Logger.LogInfo("Body cam stays on the large right monitor. Death keeps the spectator view, and the switch key changes it.");
+        }
+
+        private void OnDestroy()
+        {
+            if (harmony != null) harmony.UnpatchSelf();
+            harmony = null;
+            quitting = false;
+            wasLanded = false;
+            localWasDead = false;
+            queuedReasons = 0;
+        }
+
+        private void LateUpdate()
+        {
+            if (queuedReasons == 0) return;
+            int reasons = queuedReasons;
+            queuedReasons = 0;
+            Recover(ReasonText(reasons));
+        }
+
+        static void Note(int reason)
+        {
+            queuedReasons |= reason;
+        }
+
+        static string ReasonText(int reasons)
+        {
+            string text = "";
+            if ((reasons & 1) != 0) text += "switch ";
+            if ((reasons & 2) != 0) text += "spectate ";
+            if ((reasons & 4) != 0) text += "landing ";
+            if ((reasons & 8) != 0) text += "death ";
+            if ((reasons & 16) != 0) text += "respawn ";
+            if ((reasons & 32) != 0) text += "stale ";
+            return text.Trim();
         }
 
         private static void RestoreAfterPlayerSwitch()
         {
-            Recover("switch");
+            Note(1);
         }
 
         private static void RestoreAfterSpectate()
         {
             StartOfRound round = StartOfRound.Instance;
             if (round == null || round.localPlayerController == null || !round.localPlayerController.isPlayerDead) return;
-            Recover("spectate");
+            Note(2);
         }
 
         private void Update()
@@ -141,12 +188,12 @@ namespace CEGACompany
             StartOfRound round = StartOfRound.Instance;
             if (round == null) return;
             bool landed = round.shipHasLanded;
-            if (landed && !wasLanded) Recover("landing");
+            if (landed && !wasLanded) Note(4);
             wasLanded = landed;
             PlayerControllerB local = round.localPlayerController;
             bool dead = local != null && local.isPlayerDead;
-            if (dead && !localWasDead) Recover("death");
-            if (localWasDead && local != null && !dead) Recover("respawn");
+            if (dead && !localWasDead) Note(8);
+            if (localWasDead && local != null && !dead) Note(16);
             localWasDead = dead;
         }
 
@@ -383,7 +430,7 @@ namespace CEGACompany
                 if (round != null && round.shipHasLanded && BodyCamFeed.MustRebuild(true, wall != null, textureReady) && Time.unscaledTime >= nextRestore)
                 {
                     nextRestore = Time.unscaledTime + 2f;
-                    Recover("stale");
+                    Note(32);
                 }
             }
             feed.Player = currentPlayer.GetValue(cam) as PlayerControllerB;

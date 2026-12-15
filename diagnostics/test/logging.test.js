@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { fingerprintV2, readExtra } from '../src/event-fields.js'
+import { boundDetail, fingerprintV2, readExtra } from '../src/event-fields.js'
 import { openStore } from '../src/store.js'
 
 function fail(status, code) {
@@ -28,6 +28,22 @@ test('structured navmesh fields stay distinct and finite', () => {
   assert.equal(JSON.parse(extra.detail).isReadable, null)
   assert.throws(() => readExtra({ eventType: 'NavMesh.UnreadableMesh', detail: { durationMs: Infinity } }, fail), /invalid_number/)
   assert.throws(() => readExtra({ eventType: 'bad type' }, fail), /invalid_event_type/)
+})
+
+test('oversized detail stays valid json', () => {
+  const nested = { left: {}, right: {} }
+  for (let i = 0; i < 32; i++) {
+    nested.left['a' + i] = 'я'.repeat(512)
+    nested.right['b' + i] = 'я'.repeat(512)
+  }
+  const text = boundDetail(nested, 20 * 1024, fail)
+  const parsed = JSON.parse(text)
+  assert.equal(parsed.capture, 'partial')
+  assert.ok(Buffer.byteLength(text, 'utf8') <= 20 * 1024)
+  const legacy = readExtra({ schemaVersion: 2, eventType: 'NavMesh.UnreadableMesh', detail: '{not json' }, fail)
+  assert.equal(JSON.parse(legacy.detail).capture, 'invalid_legacy_detail')
+  const marked = fingerprintV2({ eventType: 'NavMesh.UnreadableMesh', message: 'mesh', stack: 'DMD<MaskedPlayerEnemy::Update>' })
+  assert.match(marked, /DMD</)
 })
 
 test('old database gains the detail columns without dropping rows', () => {
