@@ -12,7 +12,7 @@ function packageKey(ids) {
 
 export async function inspectPackageArchive(file) {
   const zip = await new Promise((resolve, reject) => {
-    yauzl.open(file, { lazyEntries: true }, (error, archive) => error ? reject(error) : resolve(archive))
+    yauzl.open(file, { lazyEntries: true, strictFileNames: true }, (error, archive) => error ? reject(error) : resolve(archive))
   })
   return new Promise((resolve, reject) => {
     const ids = []
