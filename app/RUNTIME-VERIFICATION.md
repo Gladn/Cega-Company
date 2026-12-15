@@ -14,7 +14,7 @@
 Происхождение: RUNTIME_PENDING
 Implementation: CODE_FIXED; fixture: PASS (разбор строки outcome); telemetry: PARTIAL; runtime: WAITING_GAMEPLAY_LOGS
 Симптом: выбор записи логировался текстом BepInEx и не доказывал цепочку хост → клиент → Play.
-Ожидание: `Mimic.VoiceSelected` и `Mimic.VoicePlayStarted` с одним `op=voice-N` на хосте; у клиента `Mimic.VoicePlayStarted` или `Mimic.VoiceRejected` с `op=voice-sync-N`.
+Ожидание: `Mimic.VoiceSelected` и `Mimic.VoicePlayStarted` пишутся только после реального выбора и `PlayOneShot`. `PlayShared` без источника даёт `Mimic.VoiceRejected`. `Mimic.VoiceSent` пишется после успешной подачи всех фрагментов. Ключ в архиве — `operationId`. Локальные счётчики хоста и клиента всё ещё разные: общий wire id не добавлен, корреляция между архивами partial.
 Условие: живой мимик, общая фраза, отправка логов включена.
 PASS: цепочка selected → sent → started на участниках одного `op`.
 FAIL: selected или sent есть, терминальный исход rejected без последующего started.
@@ -64,6 +64,10 @@ PASS: один `op=carry-<id>` и одна цена не выше 12.
 FAIL: второй spawned на тот же id.
 Ручное: подобрали ли предмет. Лог подбор не доказывает, если никто не поднимал.
 
+### RV-VOICE-03 — Профили речи
+Implementation: CODE_FIXED для таблицы профилей и запрета Silent/неподтверждённого Stealth; fixture: PASS (`VoicePolicy.Tests.ps1`); telemetry: PARTIAL; runtime: WAITING_GAMEPLAY_LOGS
+Адаптер состояния Bracken не подтверждён, поэтому Stealth не начинает человеческую речь. Это ожидаемый запрет, не измеренный баланс. HORROR-08 формулы 75/25 не менялись.
+
 ### RV-HORROR-01 — Галлюцинация
 Связанные ID: STAB-01, LOGRUN-04, RT-06
 Implementation: CODE_FIXED для ворот и выбора; fixture: PASS; telemetry: MISSING для старта и конца фантома; runtime: WAITING_GAMEPLAY_LOGS
@@ -96,8 +100,8 @@ FAIL: расхождение в одном раунде. Разные этапы
 
 ### RV-CAM-01 — Правый монитор
 Связанные ID: LOGRUN-08, RT-11
-Implementation: CODE_FIXED; fixture: PASS выбора слота; telemetry: PARTIAL (`BodyCam.Recovered`); runtime: WAITING_GAMEPLAY_LOGS
-Ручное: была ли картинка на правом мониторе после смерти и после смены камеры.
+Implementation: CODE_FIXED; fixture: PASS выбора слота; telemetry: PARTIAL (`BodyCam.RecoverResult`, `stage=partial reason=readback_pending` либо `failed`); runtime: WAITING_GAMEPLAY_LOGS
+`Recovered` больше не пишется без проверки. Отсутствие приёмника — `receiver_missing`. Картинка по-прежнему только ручная.
 
 ### RV-API-01 — Живой архив
 Связанные ID: GAME-10, LOGRUN-07

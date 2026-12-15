@@ -18,6 +18,34 @@ function Get-CegaPublicHome([string]$ApplicationHome) {
     return $ApplicationHome
 }
 
+function Get-CegaReleaseNotes([string]$Root) {
+    $payload = Get-CegaPayloadRoot $Root
+    $config = Get-CegaVersion $payload
+    $path = Join-Path $payload 'CHANGELOG.md'
+    if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw 'CHANGELOG.md is missing from the release.' }
+    $text = [IO.File]::ReadAllText($path)
+    $headings = [regex]::Matches($text, '(?m)^## .*$')
+    $current = $null
+    $foundVersion = $null
+    foreach ($heading in $headings) {
+        $found = [regex]::Match($heading.Value, '^## \[(\d+\.\d+)\]')
+        if ($found.Success) { $current = $heading; $foundVersion = $found.Groups[1].Value; break }
+    }
+    if (!$current) { throw 'CHANGELOG.md has no version sections.' }
+    if ($foundVersion -ne $config.version) {
+        throw "CHANGELOG.md starts at $foundVersion, but version.json is $($config.version). Put the current release at the top before publishing."
+    }
+    $start = $current.Index + $current.Length
+    $next = $null
+    foreach ($heading in $headings) {
+        if ($heading.Index -gt $current.Index) { $next = $heading; break }
+    }
+    $end = if ($next) { $next.Index } else { $text.Length }
+    $body = $text.Substring($start, $end - $start).Trim()
+    if ($body -notmatch '(?m)^- ') { throw "CHANGELOG.md section $($config.version) has no changes to publish." }
+    return ("# Cega Company $($config.version)`n`n" + $body + "`n")
+}
+
 function Test-CegaServiceName([string]$Name) {
     return ($Name -in @('CegaCompany.ps1','Common.ps1','AutoInstall.ps1','Build.ps1','Remove.ps1','Update.ps1','Validation.ps1','Presets.ps1','Compatibility.ps1','MODS.md','CHANGELOG.md','CONFIGURATION.md','COMPATIBILITY.md','KNOWN-ISSUES.md','TESTING.md','LOCALIZATION.md','version.json','mods.txt','MODS-LOCK.txt','release-manifest.json','extras','source','tests','package-cache','.cega','BepInEx','dist','LAST-INSTALL.txt') -or $Name -like 'BuildInfo-*' -or $Name -like 'BepInEx-backup-*')
 }

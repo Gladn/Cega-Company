@@ -11,7 +11,7 @@ using UnityEngine.AI;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.uncanny", "CEGA Uncanny", "1.0.4")]
+    [BepInPlugin("cega.company.uncanny", "CEGA Uncanny", "1.0.5")]
     [BepInDependency("thej01.lc.FearOverhauled", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("com.insanitymod.lethalcompany", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("Jordo.NeedyCats", BepInDependency.DependencyFlags.SoftDependency)]
@@ -261,6 +261,7 @@ namespace CEGACompany
             if (!PhantomRules.Spot(visual, distance, dot, surface, clear))
             {
                 UncannyStats.NavFails++;
+                Logger.LogInfo("CEGA outcome: Uncanny.HallucinationRejected op=horror-" + id.ToString() + " stage=failed reason=placement");
                 return false;
             }
             if (visual)
@@ -272,12 +273,14 @@ namespace CEGACompany
                 phantomBorn = Time.time;
                 phantomUntil = Time.time + HorrorEvents.Life(id, NextRoll());
                 UncannyStats.Phantoms = 1;
+                Logger.LogInfo("CEGA outcome: Uncanny.HallucinationStarted op=horror-" + id.ToString() + " stage=started reason=visual");
                 return true;
             }
             AudioClip clip = ClipFor(id);
             if (clip == null)
             {
                 UncannyStats.SkipClip++;
+                Logger.LogInfo("CEGA outcome: Uncanny.HallucinationRejected op=horror-" + id.ToString() + " stage=failed reason=clip_missing");
                 return false;
             }
             if (id == HorrorEvents.Meow && baitUntil > Time.time)
@@ -292,6 +295,7 @@ namespace CEGACompany
             source.maxDistance = 18f;
             float volume = id == HorrorEvents.Meow ? catLoudness : 0.35f;
             Play(source, clip, volume, false);
+            Logger.LogInfo("CEGA outcome: Uncanny.HallucinationStarted op=horror-" + id.ToString() + " stage=started reason=audio");
             return true;
         }
 
@@ -364,14 +368,23 @@ namespace CEGACompany
         bool PlayBait(EnemyAI enemy, BaitSound sound, float now)
         {
             AudioClip clip = sound == BaitSound.Footsteps ? stepClip : sound == BaitSound.Item ? dropClip : sound == BaitSound.MeowAlarm ? alarmClip : meowClip;
-            if (clip == null) return false;
+            if (clip == null)
+            {
+                Logger.LogInfo("CEGA outcome: Uncanny.BaitRejected op=bait-" + ((int)sound).ToString() + " stage=failed reason=clip_missing");
+                return false;
+            }
             AudioSource source = FreeVoice();
-            if (source == null) return false;
+            if (source == null)
+            {
+                Logger.LogInfo("CEGA outcome: Uncanny.BaitRejected op=bait-" + ((int)sound).ToString() + " stage=failed reason=pool_exhausted");
+                return false;
+            }
             source.transform.SetParent(rig.transform, true);
             source.transform.position = enemy.transform.position;
             source.maxDistance = 22f;
             float volume = sound == BaitSound.Footsteps || sound == BaitSound.Item ? 0.35f : catLoudness;
             Play(source, clip, volume, true);
+            Logger.LogInfo("CEGA outcome: Uncanny.BaitPlayStarted op=bait-" + ((int)sound).ToString() + " stage=started sound=" + sound.ToString());
             if (sound == BaitSound.MeowDouble)
             {
                 pendingSource = source;
@@ -431,6 +444,7 @@ namespace CEGACompany
             {
                 if (MimicMemory.RetainProfile(usedDonors[i], liveDonors, live, heldDonors, held)) continue;
                 book.Release(usedDonors[i]);
+                Logger.LogInfo("CEGA outcome: Mimic.MemoryReleased op=mem-" + usedDonors[i].ToString() + " stage=released");
             }
         }
 
@@ -594,6 +608,11 @@ namespace CEGACompany
             if (Time.time < nextMoodLook) return;
             nextMoodLook = Time.time + 5f;
             if (insanityValue != null && fearMod != null) return;
+            if (!loggedAdapter)
+            {
+                loggedAdapter = true;
+                Logger.LogInfo("CEGA outcome: Uncanny.AdapterStatus op=horror-adapter stage=" + (fearMod == null && insanityValue == null ? "missing" : "partial") + " reason=adapter");
+            }
             Assembly[] loaded = AppDomain.CurrentDomain.GetAssemblies();
             for (int i = 0; i < loaded.Length; i++)
             {

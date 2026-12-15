@@ -132,6 +132,12 @@ namespace CEGACompany
             if (Time.time < nextVoice) return false;
             EnemyAI enemy = enemyField.GetValue(__instance) as EnemyAI;
             if (enemy == null) return false;
+            string speechProfile = VoicePolicy.Profile(enemy.GetType().Name);
+            if (!VoicePolicy.MayStart(speechProfile, false, false, false, false))
+            {
+                NoteBlocked(speechProfile);
+                return false;
+            }
             if (enemy is MaskedPlayerEnemy && RemoteClient()) return false;
             StartOfRound round = StartOfRound.Instance;
             if (round == null || round.localPlayerController == null) return false;
@@ -162,6 +168,14 @@ namespace CEGACompany
                 : round.localPlayerController.transform;
             if (listener == null) return false;
             return (enemy.transform.position - listener.position).sqrMagnitude < VoiceRange * VoiceRange;
+        }
+        private static float nextBlockNote;
+        private static void NoteBlocked(string profile)
+        {
+            if (log == null || Time.time < nextBlockNote) return;
+            nextBlockNote = Time.time + 30f;
+            string reason = profile == "Silent" ? "silent" : "ai_state_unknown";
+            log.LogInfo("CEGA outcome: CreatureVoice.Rejected op=voice-policy stage=skipped reason=" + reason + " profile=" + profile);
         }
         private static void AfterAttempt() { attempting = null; normalizeSample = false; archiveSample = false; }
         private static void CompleteSample(ref AudioClip __0, ref bool __1, ref bool __result)
@@ -195,11 +209,11 @@ namespace CEGACompany
             // Skinwalkers consumes recorded samples; custom sounds stay in its cache.
             archiveSample = shouldDestroyAfterPlay;
             normalizeSample = normalizeRecordings.Value && shouldDestroyAfterPlay;
-            float gap = sharedGap.Value;
-            if (float.IsNaN(gap) || float.IsInfinity(gap)) gap = 9.09f;
-            nextVoice = Time.time + Math.Max(0f, Math.Min(60f, gap));
+            string profile = VoicePolicy.Profile(attempting.GetType().Name);
+            float gap = VoicePolicy.Gap(profile, UnityEngine.Random.value);
+            nextVoice = Time.time + gap;
             voiceOp++;
-            if (log != null) log.LogInfo("CEGA outcome: Mimic.VoiceSelected op=voice-" + voiceOp.ToString() + " stage=selected");
+            if (log != null && attempting is MaskedPlayerEnemy) log.LogInfo("CEGA outcome: Mimic.VoiceSelected op=voice-" + voiceOp.ToString() + " stage=selected profile=" + profile);
         }
 
         private static IEnumerable<CodeInstruction> MatchPlaybackLevel(IEnumerable<CodeInstruction> instructions)
@@ -234,7 +248,7 @@ namespace CEGACompany
                 }
             }
             source.PlayOneShot(played, normalizeSample ? RecordingGain(played) : 1f);
-            if (log != null) log.LogInfo("CEGA outcome: Mimic.VoicePlayStarted op=voice-" + voiceOp.ToString() + " stage=started");
+            if (log != null && attempting is MaskedPlayerEnemy) log.LogInfo("CEGA outcome: Mimic.VoicePlayStarted op=voice-" + voiceOp.ToString() + " stage=started");
         }
 
         private static void RememberAudioUri(string uri, object __result)
@@ -284,14 +298,24 @@ namespace CEGACompany
             return shared;
         }
 
-        internal static void PlayShared(MaskedPlayerEnemy mimic, float[] pcm, int frequency)
+        internal static string PlayShared(MaskedPlayerEnemy mimic, float[] pcm, int frequency)
         {
-            if (mimic == null || pcm == null || pcm.Length == 0 || frequency < 8000) return;
+            if (mimic == null) return "invalid_actor";
+            if (pcm == null || pcm.Length == 0 || frequency < 8000) return "invalid_clip";
             AudioClip clip = VoiceLibrary.ClipFromSamples(pcm, frequency, mimic.GetInstanceID());
-            if (clip == null) return;
+            if (clip == null) return "clip_creation_failed";
             AudioSource source = SharedSource(mimic);
-            if (source == null) return;
-            source.PlayOneShot(clip, normalizeRecordings != null && normalizeRecordings.Value ? RecordingGain(clip) : 1f);
+            if (source == null) return "source_missing";
+            if (!source.gameObject.activeInHierarchy) return "source_inactive";
+            try
+            {
+                source.PlayOneShot(clip, normalizeRecordings != null && normalizeRecordings.Value ? RecordingGain(clip) : 1f);
+            }
+            catch (Exception)
+            {
+                return "play_call_failed";
+            }
+            return null;
         }
 
         private static AudioSource SharedSource(MaskedPlayerEnemy mimic)

@@ -11,7 +11,7 @@ using UnityEngine.AI;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.baboonvoice", "CEGA Baboon Voice", "1.0.2")]
+    [BepInPlugin("cega.company.baboonvoice", "CEGA Baboon Voice", "1.0.3")]
     public sealed class BaboonVoice : BaseUnityPlugin
     {
         const int AggressiveCalm = 0;
@@ -54,6 +54,7 @@ namespace CEGACompany
         static bool wasEnabled;
         static int pathRequests;
         static int pathFailures;
+        static float nextRouteNote;
         static int moodChanges;
         static ManualLogSource log;
         ConfigEntry<bool> enabledFear;
@@ -143,7 +144,7 @@ namespace CEGACompany
             if (now >= nextReport)
             {
                 nextReport = now + 30f;
-                if (log != null) log.LogInfo("Baboon voice birds=" + minds.Count + " voices=" + heard.Count + " paths=" + pathRequests + " missed=" + pathFailures + " moods=" + moodChanges);
+                if (log != null) log.LogInfo("CEGA outcome: Baboon.VoiceWindow op=baboon-window stage=aggregate attempts=" + pathRequests.ToString() + " pack=" + minds.Count.ToString());
             }
         }
 
@@ -331,6 +332,11 @@ namespace CEGACompany
             if (!Aim(agent, bird.transform.position, desired, away))
             {
                 mind.NextRoute = now + 1f;
+                if (log != null && now >= nextRouteNote)
+                {
+                    nextRouteNote = now + 10f;
+                    log.LogInfo("CEGA outcome: Baboon.RouteResult op=baboon-route stage=failed reason=path_unreachable attempts=" + pathFailures.ToString());
+                }
                 return;
             }
             mind.Goal = desired;

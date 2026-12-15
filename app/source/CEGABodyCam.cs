@@ -10,7 +10,7 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.bodycam", "CEGA Body Cam", "1.1.9")]
+    [BepInPlugin("cega.company.bodycam", "CEGA Body Cam", "1.1.10")]
     [BepInDependency("Zaggy1024.OpenBodyCams", BepInDependency.DependencyFlags.HardDependency)]
     public sealed class BodyCam : BaseUnityPlugin
     {
@@ -197,9 +197,12 @@ namespace CEGACompany
             localWasDead = dead;
         }
 
+        private static int recoverOp;
+
         private static void Recover(string why)
         {
             if (quitting || mainBodyCam == null) return;
+            recoverOp++;
             try
             {
                 Behaviour cam = mainBodyCam.GetValue(null) as Behaviour;
@@ -212,9 +215,11 @@ namespace CEGACompany
                 }
                 if (cam == null)
                 {
-                    if (telemetry != null) telemetry.LogWarning("Body cam restore found no receiver.");
+                    Cam("BodyCam.ReceiverStatus", "failed", "receiver_missing");
+                    Cam("BodyCam.RecoverResult", "failed", "receiver_missing");
                     return;
                 }
+                Cam("BodyCam.ReceiverStatus", cam.enabled ? "ready" : "enabled", "present");
                 FeedTarget feed = FeedFor(cam);
                 feed.LargeMonitor = null;
                 feed.LargeSlot = -1;
@@ -222,20 +227,28 @@ namespace CEGACompany
                 if (!cam.enabled) cam.enabled = true;
                 TurnReceiverOn();
                 PlayerControllerB player = ChoosePlayer();
-                if (player != null)
+                if (player == null) Cam("BodyCam.TargetResult", "failed", "no_target");
+                else
                 {
                     MethodInfo setTarget = cam.GetType().GetMethod("SetTargetToPlayer", new[] { typeof(PlayerControllerB) });
-                    if (setTarget != null) setTarget.Invoke(cam, new object[] { player });
+                    if (setTarget == null) Cam("BodyCam.TargetResult", "failed", "target_method_missing");
+                    else
+                    {
+                        setTarget.Invoke(cam, new object[] { player });
+                        Cam("BodyCam.TargetResult", "applied", player.isPlayerDead ? "spectator" : "player");
+                    }
                 }
                 if (forceInvalid != null) forceInvalid.SetValue(cam, false, null);
                 MethodInfo powered = cam.GetType().GetMethod("SetScreenPowered", new[] { typeof(bool) });
                 if (powered != null) powered.Invoke(cam, new object[] { true });
-                CheckMainMonitor(cam, feed);
-                if (telemetry != null) telemetry.LogInfo("CEGA outcome: BodyCam.Recovered op=cam-" + why + " stage=recovered");
+                string bind = DescribeFeed(cam);
+                Cam("BodyCam.TextureStatus", bind == "texture_missing" || bind == "texture_not_created" ? "failed" : "ready", bind == "texture_missing" || bind == "texture_not_created" ? bind : "present");
+                Cam("BodyCam.BindingResult", bind == "monitor_not_found" || bind == "material_missing" ? "failed" : "applied", bind);
+                Cam("BodyCam.RecoverResult", bind == "ready" ? "partial" : "failed", bind == "ready" ? "render_not_observed" : bind);
             }
-            catch (Exception error)
+            catch (Exception)
             {
-                if (telemetry != null) telemetry.LogWarning("Body cam restore failed: " + error.Message);
+                if (telemetry != null) telemetry.LogInfo("CEGA outcome: BodyCam.RecoverResult op=cam-" + recoverOp.ToString() + " stage=failed reason=exception");
             }
         }
 
@@ -303,6 +316,26 @@ namespace CEGACompany
             {
                 telemetry.LogWarning("Body cam could not clear the antenna upgrade: " + error.Message);
             }
+        }
+
+        static void Cam(string type, string stage, string reason)
+        {
+            if (telemetry != null) telemetry.LogInfo("CEGA outcome: " + type + " op=cam-" + recoverOp.ToString() + " stage=" + stage + " reason=" + reason);
+        }
+
+        static string DescribeFeed(Behaviour cam)
+        {
+            if (cam == null) return "receiver_missing";
+            object lensObject = cameraLens == null ? null : cameraLens.GetValue(cam);
+            Camera lens = lensObject as Camera;
+            if (lens == null || lens.targetTexture == null) return "texture_missing";
+            if (!lens.targetTexture.IsCreated()) return "texture_not_created";
+            if (!lens.enabled) return "camera_disabled";
+            Renderer wall = (cam as Component).GetComponent<Renderer>();
+            if (wall == null && monitorRenderer != null) wall = monitorRenderer.GetValue(cam) as Renderer;
+            if (wall == null) return "monitor_not_found";
+            if (wall.sharedMaterials == null || wall.sharedMaterials.Length == 0) return "material_missing";
+            return "ready";
         }
 
         private static void TurnReceiverOn()

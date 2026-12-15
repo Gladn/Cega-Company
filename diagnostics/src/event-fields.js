@@ -79,7 +79,7 @@ function plainObject(value, depth, fail) {
       if (Array.isArray(item)) {
         copy[key] = item.slice(0, 8).map((entry) => entry != null && typeof entry === 'object' ? { capture: 'partial' } : entry)
       } else copy[key] = plainObject(item, depth + 1, fail)
-    } else if (typeof item === 'string') copy[key] = item.replace(/[A-Za-z]:\\Users\\[^\\]+/gi, 'C:\\Users\\player')
+    } else if (typeof item === 'string') copy[key] = item.replace(/[A-Za-z]:\\Users\\[^\\]+/gi, 'C:\\Users\\player').replace(/\b7656\d{13}\b/g, '[redacted id]')
     else copy[key] = item
   }
   return copy

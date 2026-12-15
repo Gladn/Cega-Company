@@ -48,7 +48,7 @@ API принимает диагностику только от последне
 | [COMPATIBILITY](https://github.com/Gladn/Cega-Company/blob/main/app/COMPATIBILITY.md) | Как взаимодействуют моды и какие исправления применяет CEGA. |
 | [KNOWN-ISSUES](https://github.com/Gladn/Cega-Company/blob/main/app/KNOWN-ISSUES.md) | Подтверждённые ошибки и сценарии, которые ещё предстоит проверить. |
 | [TESTING](https://github.com/Gladn/Cega-Company/blob/main/app/TESTING.md) | Автоматические проверки и сценарии для игрового лобби. |
-| [CHANGELOG](https://github.com/Gladn/Cega-Company/blob/main/app/CHANGELOG.md) | История выпусков. |
+| [CHANGELOG](app/CHANGELOG.md) | Что изменилось в каждом выпуске. Файл лежит в архиве и в git. |
 | [LOCALIZATION](https://github.com/Gladn/Cega-Company/blob/main/app/LOCALIZATION.md) | Покрытие и устройство русского перевода. |
 
 В `CegaCompany.zip` инструкция и список модов лежат рядом с `START.cmd`, остальные документы — в `app`. При обновлении через пункт 3 версия с полным набором документов хранится в `.cega/releases`. Если GitHub недоступен, текущий установщик продолжает работать.

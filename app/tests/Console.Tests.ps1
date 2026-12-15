@@ -12,6 +12,14 @@ function Assert-True($Condition,[string]$Message) { if (!$Condition) { throw $Me
 function Assert-Fails([scriptblock]$Action,[string]$Message) { $failed=$false; try { & $Action | Out-Null } catch { $failed=$true }; Assert-True $failed $Message }
 $fixture=Join-Path $FixtureParent ('cega-tests-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $fixture | Out-Null
+$notesHome=Join-Path $fixture 'notes'
+New-Item -ItemType Directory -Path $notesHome | Out-Null
+Copy-Item -LiteralPath (Join-Path $repo 'version.json') -Destination (Join-Path $notesHome 'version.json')
+[IO.File]::WriteAllText((Join-Path $notesHome 'CHANGELOG.md'), "## [9.99] — 2026-12-14`n`n- Чужой выпуск.`n", [Text.UTF8Encoding]::new($false))
+Assert-Fails { Get-CegaReleaseNotes $notesHome } 'A changelog for another version was accepted.'
+$releaseNotes=Get-CegaReleaseNotes $repo
+Assert-True ($releaseNotes.StartsWith("# Cega Company $currentVersion`n")) 'Release notes are not taken from CHANGELOG.md.'
+Assert-True ($releaseNotes.Contains("`n- ")) 'Release notes have no player-facing changes.'
 function Assert-GameClosed([string]$Target) { Assert-True ($Target.StartsWith($fixture+'\',[StringComparison]::OrdinalIgnoreCase)) 'Test attempted to touch the real game.' }
 $game=Join-Path $fixture 'Game with spaces'
 $built=Join-Path $fixture 'built/BepInEx'

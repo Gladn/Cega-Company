@@ -30,6 +30,7 @@ namespace CEGACompany
             public GameObject Visual;
             public Item Item;
             public bool Dropped;
+            public bool RemovalSent;
             public bool Failed;
             public bool Priced;
             public bool Unsupported;
@@ -124,7 +125,12 @@ namespace CEGACompany
             if (carry.Visual == null)
             {
                 carry.Tries++;
-                if (carry.Tries >= 8) carry.Unsupported = true;
+                if (carry.Tries >= 8)
+                {
+                    carry.Unsupported = true;
+                    if (log == null) log = BepInEx.Logging.Logger.CreateLogSource("CEGA Mimic Balance");
+                    log.LogInfo("CEGA outcome: Carry.VisualRejected op=carry-" + enemy.NetworkObjectId.ToString() + " stage=failed reason=holder_missing attempts=8");
+                }
                 return;
             }
             if (enemy.creatureAnimator != null)
@@ -142,16 +148,22 @@ namespace CEGACompany
             if (carry.Visual != null) UnityEngine.Object.Destroy(carry.Visual);
             carry.Visual = null;
             if (!__instance.IsServer || carry.Failed || carry.Item == null || carry.Item.spawnPrefab == null) return;
-            SendCarry(__instance.NetworkObjectId, 0, true);
+            if (!carry.RemovalSent)
+            {
+                SendCarry(__instance.NetworkObjectId, 0, true);
+                carry.RemovalSent = true;
+            }
             if (!carry.Dropped)
             {
             GameObject created = UnityEngine.Object.Instantiate(carry.Item.spawnPrefab, spot, Quaternion.identity);
             GrabbableObject loot = created.GetComponent<GrabbableObject>();
             NetworkObject net = created.GetComponent<NetworkObject>();
+            if (log == null) log = BepInEx.Logging.Logger.CreateLogSource("CEGA Mimic Balance");
             if (loot == null || net == null)
             {
                 UnityEngine.Object.Destroy(created);
                 carry.Failed = true;
+                log.LogInfo("CEGA outcome: Carry.DropResult op=carry-" + __instance.NetworkObjectId.ToString() + " stage=failed reason=invalid_prefab");
                 return;
             }
             try { net.Spawn(true); }
@@ -159,18 +171,25 @@ namespace CEGACompany
             {
                 UnityEngine.Object.Destroy(created);
                 carry.Failed = true;
+                log.LogInfo("CEGA outcome: Carry.DropResult op=carry-" + __instance.NetworkObjectId.ToString() + " stage=failed reason=spawn_failed");
                 return;
             }
             carry.Dropped = true;
-            if (log == null) log = BepInEx.Logging.Logger.CreateLogSource("CEGA Mimic Balance");
-            log.LogInfo("CEGA outcome: Carry.DropResult op=carry-" + __instance.NetworkObjectId.ToString() + " stage=spawned");
+            log.LogInfo("CEGA outcome: Carry.DropResult op=carry-" + __instance.NetworkObjectId.ToString() + " stage=spawned price=" + carry.DroppedValue.ToString());
             carry.Spawned = net;
             }
             if (carry.Spawned == null || carry.Priced) return;
-            carry.Priced = true;
             GrabbableObject droppedLoot = carry.Spawned.GetComponent<GrabbableObject>();
-            if (droppedLoot == null) return;
+            if (droppedLoot == null)
+            {
+                if (log == null) log = BepInEx.Logging.Logger.CreateLogSource("CEGA Mimic Balance");
+                log.LogInfo("CEGA outcome: Carry.PriceResult op=carry-" + __instance.NetworkObjectId.ToString() + " stage=failed reason=price_unreadable");
+                return;
+            }
             droppedLoot.SetScrapValue(carry.DroppedValue);
+            carry.Priced = true;
+            if (log == null) log = BepInEx.Logging.Logger.CreateLogSource("CEGA Mimic Balance");
+            log.LogInfo("CEGA outcome: Carry.PriceResult op=carry-" + __instance.NetworkObjectId.ToString() + " stage=applied price=" + carry.DroppedValue.ToString());
             droppedLoot.startFallingPosition = spot;
             droppedLoot.FallToGround(false, false, spot);
             if (RoundManager.Instance != null)

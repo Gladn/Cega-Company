@@ -94,8 +94,13 @@ namespace CEGACompany
             if (string.Equals(mode, "Off", StringComparison.OrdinalIgnoreCase)) return false;
             if (!string.IsNullOrEmpty(message) &&
                 (message.StartsWith("NetworkPrefab map snapshot", StringComparison.Ordinal) ||
-                 message.StartsWith("CEGA telemetry: ", StringComparison.Ordinal) ||
-                 message.StartsWith("CEGA outcome: ", StringComparison.Ordinal))) return true;
+                 message.StartsWith("CEGA telemetry: ", StringComparison.Ordinal))) return true;
+            if (!string.IsNullOrEmpty(message) && message.StartsWith("CEGA outcome: ", StringComparison.Ordinal))
+            {
+                string ignoredType;
+                string ignoredDetail;
+                return Outcome(message, out ignoredType, out ignoredDetail);
+            }
             return Keep(mode, level);
         }
 
@@ -117,7 +122,7 @@ namespace CEGACompany
             if (rest.Length == 0) return false;
             int space = rest.IndexOf(' ');
             string name = space < 0 ? rest : rest.Substring(0, space);
-            if (!SafeToken(name)) return false;
+            if (!AllowedEvent(name)) return false;
             eventType = name;
             StringBuilder json = new StringBuilder();
             json.Append('{');
@@ -131,7 +136,8 @@ namespace CEGACompany
                     if (eq <= 0) continue;
                     string key = parts[i].Substring(0, eq);
                     string value = parts[i].Substring(eq + 1);
-                    if (!SafeToken(key) || !SafeToken(value)) continue;
+                    if (string.Equals(key, "op", StringComparison.Ordinal)) key = "operationId";
+                    if (!AllowedField(key) || !SafeToken(value)) continue;
                     if (any) json.Append(',');
                     json.Append('"').Append(key).Append("\":\"").Append(value).Append('"');
                     any = true;
@@ -140,6 +146,29 @@ namespace CEGACompany
             json.Append('}');
             detail = json.ToString();
             return true;
+        }
+
+        static bool AllowedEvent(string name)
+        {
+            return name == "Mimic.VoiceSelected" || name == "Mimic.VoiceSent" || name == "Mimic.VoiceReceived"
+                || name == "Mimic.VoicePlayStarted" || name == "Mimic.VoiceRejected" || name == "Mimic.VoiceQueued"
+                || name == "Mimic.VoiceWindow" || name == "CreatureVoice.PlayStarted" || name == "CreatureVoice.Rejected"
+                || name == "Carry.DropResult" || name == "Carry.PriceResult" || name == "Carry.VisualRejected"
+                || name == "BodyCam.RecoverResult" || name == "BodyCam.ReceiverStatus" || name == "BodyCam.TargetResult"
+                || name == "BodyCam.BindingResult" || name == "BodyCam.TextureStatus"
+                || name == "Mimic.MemoryReleased" || name == "Mimic.MemoryApplied" || name == "Mimic.MemoryRejected"
+                || name == "Baboon.MoodChanged" || name == "Baboon.RouteResult" || name == "Baboon.VoiceWindow"
+                || name == "Uncanny.BaitPlayStarted" || name == "Uncanny.BaitRejected"
+                || name == "Uncanny.HallucinationRejected" || name == "Uncanny.HallucinationStarted"
+                || name == "Uncanny.AdapterStatus" || name == "Voice.TransferRejected";
+        }
+
+        static bool AllowedField(string key)
+        {
+            return key == "operationId" || key == "stage" || key == "reason" || key == "peers"
+                || key == "pack" || key == "price" || key == "profile" || key == "entity"
+                || key == "slot" || key == "texture" || key == "sound" || key == "level"
+                || key == "gate" || key == "attempts" || key == "complete" || key == "chunks";
         }
 
         static bool SafeToken(string value)

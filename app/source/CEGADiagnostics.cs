@@ -12,7 +12,7 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.diagnostics", "CEGA Diagnostics", "1.4.12")]
+    [BepInPlugin("cega.company.diagnostics", "CEGA Diagnostics", "1.4.13")]
     [BepInDependency("cega.company.runtimefixes", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("LethalCompanyModding.ShipInventoryUpdated", BepInDependency.DependencyFlags.SoftDependency)]
     public sealed class DiagnosticsPlugin : BaseUnityPlugin
