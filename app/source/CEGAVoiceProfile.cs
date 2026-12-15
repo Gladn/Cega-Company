@@ -37,11 +37,11 @@ namespace CEGACompany
         internal static void Configure(ConfigFile config, ManualLogSource logger)
         {
             log = logger;
-            maskedMin = config.Bind("Voices", "MaskedMinimumSeconds", 20f, "Minimum Masked voice attempt interval.");
-            maskedMax = config.Bind("Voices", "MaskedMaximumSeconds", 45f, "Maximum Masked voice attempt interval.");
-            otherMin = config.Bind("Voices", "OtherMinimumSeconds", 30f, "Minimum interval for other enabled creatures.");
-            otherMax = config.Bind("Voices", "OtherMaximumSeconds", 70f, "Maximum interval for other enabled creatures.");
-            sharedGap = config.Bind("Voices", "SharedMinimumGapSeconds", 10f, "Minimum gap between successful voice samples on this client.");
+            maskedMin = config.Bind("Voices", "MaskedMinimumSeconds", 18.18f, "Minimum Masked voice attempt interval.");
+            maskedMax = config.Bind("Voices", "MaskedMaximumSeconds", 40.91f, "Maximum Masked voice attempt interval.");
+            otherMin = config.Bind("Voices", "OtherMinimumSeconds", 27.27f, "Minimum interval for other enabled creatures.");
+            otherMax = config.Bind("Voices", "OtherMaximumSeconds", 63.64f, "Maximum interval for other enabled creatures.");
+            sharedGap = config.Bind("Voices", "SharedMinimumGapSeconds", 9.09f, "Minimum gap between successful voice samples on this client.");
             normalizeRecordings = config.Bind("Voices", "NormalizeRecordings", true, "Match the level of recorded player voices during creature playback.");
             libraryEnabled = config.Bind("VoiceLibrary", "Enabled", true, "Keep short mimic phrases on this computer between sessions.");
             libraryPersist = config.Bind("VoiceLibrary", "PersistAcrossSessions", true, "Write crew phrases to disk. Requires VoiceLibrary/Enabled. Each speaker keeps their own voice, and the host keeps the shared shelf.");
@@ -99,8 +99,8 @@ namespace CEGACompany
         {
             float min = masked ? maskedMin.Value : otherMin.Value;
             float max = masked ? maskedMax.Value : otherMax.Value;
-            if (float.IsNaN(min) || float.IsInfinity(min)) min = masked ? 20f : 30f;
-            if (float.IsNaN(max) || float.IsInfinity(max)) max = masked ? 45f : 70f;
+            if (float.IsNaN(min) || float.IsInfinity(min)) min = masked ? 18.18f : 27.27f;
+            if (float.IsNaN(max) || float.IsInfinity(max)) max = masked ? 40.91f : 63.64f;
             min = Math.Max(5f, Math.Min(300f, min)); max = Math.Max(min, Math.Min(300f, max));
             return UnityEngine.Random.Range(min, max);
         }
@@ -195,7 +195,7 @@ namespace CEGACompany
             archiveSample = shouldDestroyAfterPlay;
             normalizeSample = normalizeRecordings.Value && shouldDestroyAfterPlay;
             float gap = sharedGap.Value;
-            if (float.IsNaN(gap) || float.IsInfinity(gap)) gap = 10f;
+            if (float.IsNaN(gap) || float.IsInfinity(gap)) gap = 9.09f;
             nextVoice = Time.time + Math.Max(0f, Math.Min(60f, gap));
             string name = attempting.GetType().FullName;
             if (reported.Add(name)) log.LogInfo("Player voice sample used by creature: " + name);
