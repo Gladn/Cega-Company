@@ -88,6 +88,31 @@ static class DiagnosticsHarness
         blocked.UseSession("lobby-blocked1");
         if (unchecked(Environment.TickCount - started) > 200) Fail("session publish waited for disk");
         SessionFilePublisher.BlockWrites = false;
+        ContextShot shot = new ContextShot { Moon = "74 Solace", Seed = 22077360, Area = "unknown", Status = "partial" };
+        ContextShot frozen = shot.Copy();
+        shot.Moon = "March";
+        shot.Seed = 1;
+        if (frozen.Moon != "74 Solace" || frozen.Seed != 22077360) Fail("context snapshot mixed two rounds");
+        if (LogContract.StackStatus("") != "not_provided" || LogContract.StackStatus("at Game.Update") != "provided") Fail("stack status");
+        if (LogContract.MeshName("RuntimeNavMeshBuilder: Source mesh AirFilterThing is skipped because it does not allow read access") != "AirFilterThing") Fail("mesh name");
+        string one = LogContract.Fingerprint("NavMesh.UnreadableMesh", "Source mesh Cylinder.002 is skipped", "at Builder.Collect");
+        string two = LogContract.Fingerprint("NavMesh.UnreadableMesh", "Source mesh Cylinder.003 is skipped", "at Builder.Collect");
+        string wrapped = LogContract.Fingerprint("NavMesh.UnreadableMesh", "Source mesh Cylinder.002 is skipped", "wrapper dynamic-method Other");
+        if (one == two || one == wrapped) Fail("fingerprint collapsed different meshes or methods");
+        if (LogContract.Bound(new string('{', 1) + new string('x', 30000)).IndexOf("truncatedFields", StringComparison.Ordinal) < 0) Fail("oversized detail stayed intact");
+        string secret = DiagnosticsText.Clean("player ada@example.com token at 203.0.113.9 steam 76561197960287930 <script>");
+        if (secret.IndexOf("ada@") >= 0 || secret.IndexOf("203.0.113.9") >= 0 || secret.IndexOf("765611") >= 0 || secret.IndexOf("<script>") >= 0) Fail("secret remained");
+        DiagnosticsOutbox meshes = new DiagnosticsOutbox(Path.Combine(root, "meshes"), "session-00999999", "peer-00999999");
+        string nav = "RuntimeNavMeshBuilder: Source mesh AirFilterThing is skipped because it does not allow read access";
+        meshes.Add(new DiagnosticEvent { Level = "Error", Source = "Unity Log", Message = nav, Utc = "2026-12-15T09:32:22.538Z", ObjectKey = "ship/filter-a" });
+        meshes.Add(new DiagnosticEvent { Level = "Error", Source = "Unity Log", Message = nav, Utc = "2026-12-15T09:32:22.538Z", ObjectKey = "ship/filter-b" });
+        meshes.Add(new DiagnosticEvent { Level = "Error", Source = "Unity Log", Message = nav, Utc = "2026-12-15T09:32:22.538Z", ObjectKey = "ship/filter-a" });
+        if (meshes.Pending != 2) Fail("same mesh on two objects was merged");
+        string navBatch = File.ReadAllText(meshes.Flush());
+        if (navBatch.IndexOf("NavMesh.UnreadableMesh", StringComparison.Ordinal) < 0 || navBatch.IndexOf("source_skipped", StringComparison.Ordinal) < 0 || navBatch.IndexOf("\"isReadable\":null", StringComparison.Ordinal) < 0) Fail("navmesh fallback detail missing");
+        DiagnosticsOutbox storm = new DiagnosticsOutbox(Path.Combine(root, "storm"), "session-00888888", "peer-00888888");
+        for (int i = 0; i < 10000; i++) storm.Add(new DiagnosticEvent { Level = "Error", Source = "Game", Message = "unique " + i.ToString(), Utc = "2026-12-15T00:00:00Z" });
+        if (storm.Pending > 2000) Fail("error storm grew past the queue");
         Console.WriteLine(path);
     }
 

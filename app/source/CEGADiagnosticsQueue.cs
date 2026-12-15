@@ -24,6 +24,11 @@ namespace CEGACompany
         internal string Phase;
         internal string Moon;
         internal int? Seed;
+        internal string EventType;
+        internal string Stack;
+        internal string ObjectKey;
+        internal string Detail;
+        internal int SchemaVersion;
     }
 
     internal static class DiagnosticsText
@@ -32,16 +37,34 @@ namespace CEGACompany
         static readonly Regex HomePath = new Regex(@"/home/[^/\s]+", RegexOptions.Compiled);
         static readonly Regex Bearer = new Regex(@"Bearer\s+[A-Za-z0-9._~+/-]+", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         static readonly Regex UrlSecret = new Regex(@"(?i)([?&](?:token|access_token|password|auth)=)[^&\s]+", RegexOptions.Compiled);
+        static readonly Regex Email = new Regex(@"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", RegexOptions.Compiled);
+        static readonly Regex Ipv4 = new Regex(@"\b(?:\d{1,3}\.){3}\d{1,3}\b", RegexOptions.Compiled);
+        static readonly Regex Steam = new Regex(@"\b7656\d{13}\b", RegexOptions.Compiled);
 
         internal static string Clean(string value)
         {
+            bool ignored;
+            return CleanLimited(value, 2000, out ignored);
+        }
+
+        internal static string CleanLimited(string value, int max, out bool truncated)
+        {
+            truncated = false;
             if (string.IsNullOrEmpty(value)) return "";
             string text = UserPath.Replace(value, @"C:\Users\player");
             text = HomePath.Replace(text, "/home/player");
             text = Bearer.Replace(text, "Bearer [redacted]");
             text = UrlSecret.Replace(text, "$1[redacted]");
+            text = Email.Replace(text, "[redacted email]");
+            text = Steam.Replace(text, "[redacted id]");
+            text = Ipv4.Replace(text, "[redacted ip]");
+            text = text.Replace("<", "[").Replace(">", "]");
             if (text.IndexOf("PRIVATE KEY", StringComparison.OrdinalIgnoreCase) >= 0) return "[redacted key]";
-            if (text.Length > 2000) text = text.Substring(0, 2000);
+            if (max > 0 && text.Length > max)
+            {
+                truncated = true;
+                text = text.Substring(0, max);
+            }
             return text;
         }
 
@@ -155,18 +178,31 @@ namespace CEGACompany
 
         static string ContextKey(DiagnosticEvent item)
         {
-            return (item.SessionId ?? "") + "\n" + (item.Level ?? "") + "\n" + (item.Source ?? "") + "\n" + (item.Message ?? "") + "\n" + (item.Role ?? "") + "\n" + (item.Phase ?? "") + "\n" + (item.Moon ?? "") + "\n" + (item.Seed.HasValue ? item.Seed.Value.ToString(CultureInfo.InvariantCulture) : "");
+            return (item.SessionId ?? "") + "\n" + (item.Level ?? "") + "\n" + (item.Source ?? "") + "\n" + (item.Message ?? "") + "\n" + (item.Role ?? "") + "\n" + (item.Phase ?? "") + "\n" + (item.Moon ?? "") + "\n" + (item.Seed.HasValue ? item.Seed.Value.ToString(CultureInfo.InvariantCulture) : "") + "\n" + (item.ObjectKey ?? "") + "\n" + (item.EventType ?? "");
         }
 
         static bool SameContext(DiagnosticEvent prior, DiagnosticEvent item)
         {
-            return prior.SessionId == item.SessionId && prior.Level == item.Level && prior.Source == item.Source && prior.Message == item.Message && prior.Role == item.Role && prior.Phase == item.Phase && prior.Moon == item.Moon && prior.Seed == item.Seed;
+            return prior.SessionId == item.SessionId && prior.Level == item.Level && prior.Source == item.Source && prior.Message == item.Message && prior.Role == item.Role && prior.Phase == item.Phase && prior.Moon == item.Moon && prior.Seed == item.Seed && prior.ObjectKey == item.ObjectKey && prior.EventType == item.EventType;
         }
 
         internal void Add(DiagnosticEvent item)
         {
             item.Message = DiagnosticsText.Clean(item.Message);
             item.Source = DiagnosticsText.Clean(item.Source);
+            bool stackCut;
+            item.Stack = string.IsNullOrEmpty(item.Stack) ? null : DiagnosticsText.CleanLimited(item.Stack, 12288, out stackCut);
+            if (string.IsNullOrEmpty(item.EventType))
+            {
+                string mesh = LogContract.MeshName(item.Message);
+                if (mesh != null)
+                {
+                    item.EventType = "NavMesh.UnreadableMesh";
+                    if (string.IsNullOrEmpty(item.Detail)) item.Detail = LogContract.NavMeshDetail(mesh);
+                }
+            }
+            item.Detail = LogContract.Bound(item.Detail);
+            if (item.SchemaVersion < 1) item.SchemaVersion = string.IsNullOrEmpty(item.EventType) ? 1 : 2;
             lock (gate)
             {
                 if (string.IsNullOrEmpty(item.SessionId)) item.SessionId = SessionId;
@@ -325,6 +361,10 @@ namespace CEGACompany
                     .Append(",\"phase\":").Append(Quote(item.Phase ?? ""))
                     .Append(",\"moon\":").Append(Quote(item.Moon ?? ""));
                 if (item.Seed.HasValue) json.Append(",\"seed\":").Append(item.Seed.Value.ToString(CultureInfo.InvariantCulture));
+                if (item.SchemaVersion > 1) json.Append(",\"schemaVersion\":").Append(item.SchemaVersion.ToString(CultureInfo.InvariantCulture));
+                if (!string.IsNullOrEmpty(item.EventType)) json.Append(",\"eventType\":").Append(Quote(item.EventType));
+                if (!string.IsNullOrEmpty(item.Stack)) json.Append(",\"stack\":").Append(Quote(item.Stack));
+                if (!string.IsNullOrEmpty(item.Detail)) json.Append(",\"detail\":").Append(item.Detail);
                 json.Append('}');
             }
             json.Append("]}");
@@ -359,7 +399,12 @@ namespace CEGACompany
                 Role = item.Role,
                 Phase = item.Phase,
                 Moon = item.Moon,
-                Seed = item.Seed
+                Seed = item.Seed,
+                EventType = item.EventType,
+                Stack = item.Stack,
+                ObjectKey = item.ObjectKey,
+                Detail = item.Detail,
+                SchemaVersion = item.SchemaVersion
             };
         }
 

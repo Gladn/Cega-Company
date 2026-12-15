@@ -27,7 +27,7 @@ export async function sendSessionArchive(res, store, count) {
   }
 
   addJson({
-    schemaVersion: 1,
+    schemaVersion: 2,
     generatedAt,
     snapshot: generatedAt,
     complete: true,

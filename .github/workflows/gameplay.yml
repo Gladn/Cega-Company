@@ -39,7 +39,7 @@ jobs:
           New-Item -ItemType Directory -Path $fixture | Out-Null
           $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework/v4.0.30319/csc.exe'
           $exe = Join-Path $fixture 'Diagnostics.exe'
-          & $compiler /nologo /target:exe ('/out:' + $exe) (Join-Path 'app/source' 'CEGADiagnosticPreferences.cs') (Join-Path 'app/source' 'CEGAFrameTime.cs') (Join-Path 'app/source' 'CEGADiagnosticsQueue.cs') (Join-Path 'app/tests' 'Diagnostics.Harness.cs')
+          & $compiler /nologo /target:exe ('/out:' + $exe) (Join-Path 'app/source' 'CEGADiagnosticPreferences.cs') (Join-Path 'app/source' 'CEGAFrameTime.cs') (Join-Path 'app/source' 'CEGADiagnosticContract.cs') (Join-Path 'app/source' 'CEGADiagnosticsQueue.cs') (Join-Path 'app/tests' 'Diagnostics.Harness.cs')
           if ($LASTEXITCODE -ne 0) { throw 'Diagnostics fixture compilation failed.' }
           & $exe $fixture
           if ($LASTEXITCODE -ne 0) { throw 'Diagnostics fixture failed.' }

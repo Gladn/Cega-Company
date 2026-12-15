@@ -10,6 +10,7 @@ import { parseEnv } from 'node:util'
 import { createPackageCache } from './package-cache.js'
 import { compareVersions, createLatestVersionLookup, versionPattern } from './release-version.js'
 import { sendSessionArchive } from './session-archive.js'
+import { fingerprintV2, readExtra } from './event-fields.js'
 import { createLatestPackageLookup } from './package-inventory.js'
 
 const MAX_BODY = 262144
@@ -170,20 +171,27 @@ function readBatch(body, receivedAt) {
 
 function readEvents(body) {
   if (!Array.isArray(body.events) || body.events.length > MAX_EVENTS) fail(400, 'invalid_events')
-  return body.events.map((event) => ({
-    eventId: id(event.eventId, 'eventId'),
-    sequence: Number.isInteger(event.sequence) ? event.sequence : null,
-    level: optionalText(event.level, 16),
-    source: optionalText(clean(event.source), 80),
-    message: optionalText(clean(event.message), MAX_MESSAGE),
-    utc: optionalText(event.utc, 40),
-    role: optionalText(event.role, 16),
-    phase: optionalText(event.phase, 32),
-    moon: optionalText(event.moon, 64),
-    seed: Number.isInteger(event.seed) ? event.seed : null,
-    repeats: Math.max(1, Math.min(1000000, Number(event.repeats) || 1)),
-    fingerprint: fingerprintOf(event)
-  }))
+  return body.events.map((event) => {
+    const extra = readExtra(event, fail)
+    return {
+      eventId: id(event.eventId, 'eventId'),
+      sequence: Number.isInteger(event.sequence) ? event.sequence : null,
+      level: optionalText(event.level, 16),
+      source: optionalText(clean(event.source), 80),
+      message: optionalText(clean(event.message), MAX_MESSAGE),
+      utc: optionalText(event.utc, 40),
+      role: optionalText(event.role, 16),
+      phase: optionalText(event.phase, 32),
+      moon: optionalText(event.moon, 64),
+      seed: Number.isInteger(event.seed) ? event.seed : null,
+      repeats: Math.max(1, Math.min(1000000, Number(event.repeats) || 1)),
+      fingerprint: extra.eventType ? createHash('sha256').update(fingerprintV2(event)).digest('hex').slice(0, 16) : fingerprintOf(event),
+      schemaVersion: extra.schemaVersion,
+      eventType: extra.eventType,
+      stack: extra.stack == null ? null : clean(extra.stack).slice(0, 12288),
+      detail: extra.detail
+    }
+  })
 }
 
 function readReport(body, receivedAt) {
@@ -288,7 +296,7 @@ function canWrite(req, store, bootstrap) {
 function fingerprintOf(event) {
   const message = String(event.message || '')
   const type = (message.split('\n')[0] || '').replace(/\d+/g, '#').slice(0, 120)
-  const stack = message.split('\n').filter((line) => line.trim().startsWith('at ')).slice(0, 4).join('\n').replace(/\d+/g, '#')
+  const stack = message.split('\n').filter((line) => line.trim().startsWith('at ') || line.includes('wrapper dynamic-method')).slice(0, 4).join('\n').replace(/\d+/g, '#')
   return createHash('sha256').update([event.level || '', event.source || '', type, stack].join('\n')).digest('hex').slice(0, 16)
 }
 
