@@ -37,7 +37,7 @@ namespace CEGACompany
         internal static void Configure(ConfigFile config, ManualLogSource logger)
         {
             log = logger;
-            maskedMin = config.Bind("Voices", "MaskedMinimumSeconds", 18.18f, "Minimum Masked voice attempt interval.");
+            maskedMin = config.Bind("Voices", "MaskedMinimumSeconds", 15f, "Minimum Masked voice attempt interval.");
             maskedMax = config.Bind("Voices", "MaskedMaximumSeconds", 40.91f, "Maximum Masked voice attempt interval.");
             otherMin = config.Bind("Voices", "OtherMinimumSeconds", 27.27f, "Minimum interval for other enabled creatures.");
             otherMax = config.Bind("Voices", "OtherMaximumSeconds", 63.64f, "Maximum interval for other enabled creatures.");
@@ -99,7 +99,7 @@ namespace CEGACompany
         {
             float min = masked ? maskedMin.Value : otherMin.Value;
             float max = masked ? maskedMax.Value : otherMax.Value;
-            if (float.IsNaN(min) || float.IsInfinity(min)) min = masked ? 18.18f : 27.27f;
+            if (float.IsNaN(min) || float.IsInfinity(min)) min = masked ? 15f : 27.27f;
             if (float.IsNaN(max) || float.IsInfinity(max)) max = masked ? 40.91f : 63.64f;
             min = Math.Max(5f, Math.Min(300f, min)); max = Math.Max(min, Math.Min(300f, max));
             return UnityEngine.Random.Range(min, max);
