@@ -1,5 +1,5 @@
 {
-  "version": "1.0.12",
+  "version": "1.0.13",
   "description": "Original CEGA COMPANY offline Russian text dictionary; no paid RTLC assets.",
   "translations": {
     "Ship inventory": "Корабельный склад",
@@ -30,6 +30,12 @@
     "> Settings": "> Настройки",
     "> Credits": "> Авторы",
     "> Quit": "> Выход",
+    "> Confirm": "> Подтвердить",
+    "> Cancel": "> Отмена",
+    "Would you like to leave the game?": "Хотите выйти из игры?",
+    "The file will NOT save! Your ship must be in orbit.": "Файл НЕ сохранится! Корабль должен быть на орбите.",
+    "The file will NOT save!": "Файл НЕ сохранится!",
+    "Your ship must be in orbit.": "Корабль должен быть на орбите.",
     "> LethalConfig": "> Настройки модов",
     "> Resume": "> Продолжить",
     "Resume": "Продолжить",
