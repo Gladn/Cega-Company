@@ -75,15 +75,18 @@ foreach($sample in @(@('Grab : [E]','Взять : [E]'),@('3 days left','Дне�
 }
 $interface = $fontAssembly.GetType('CEGACompany.InterfaceTextFormatting', $true)
 $translateBlock = $interface.GetMethod('TranslateBlock', [Reflection.BindingFlags]'Static,NonPublic')
+$formatQuotaMonitor = $interface.GetMethod('FormatQuotaMonitor', [Reflection.BindingFlags]'Static,NonPublic')
 foreach ($sample in @(
-    @("PROFIT QUOTA:`n0 / 130","Квота`n0 / 130"),
-    @("PROFIT`r`nQUOTA:`r`n10 /`r`nQUOTA: 30","Квота`n10 / 30"),
-    @("КВОТА ПО ВЫРУЧКЕ:`n10 /`nКВОТА ПО ВЫРУЧКЕ:`n30","Квота`n10 / 30"),
-    @("Квота`n1,250 / 2,500","Квота`n1,250 / 2,500"),
-    @("DEADLINE:`n3 Days","DEADLINE:`n3 Days"),
-    @("VALUE:`n10 / 30","VALUE:`n10 / 30")
+    @("PROFIT QUOTA:`n`$0 / `$130","Квота`n0 / 130"),
+    @("PROFIT`nQUOTA:`n`$10 /`n`$30","Квота`n10 / 30"),
+    @("PROFIT`r`nQUOTA:`r`n`$10 /`r`nQUOTA: `$30","Квота`n10 / 30"),
+    @("КВОТА ПО ВЫРУЧКЕ:`n`$10 /`nКВОТА ПО ВЫРУЧКЕ:`n`$30","Квота`n10 / 30"),
+    @("Квота`n1,250 / 2,500","Квота`n1,250 / 2,500")
 )) {
-    Assert-True ([string]$translateBlock.Invoke($null, @($sample[0], $lookup)) -ceq $sample[1]) "Unexpected quota monitor format for $($sample[0])."
+    Assert-True ([string]$formatQuotaMonitor.Invoke($null, @($sample[0])) -ceq $sample[1]) "Unexpected quota monitor format for $($sample[0])."
+}
+foreach ($other in @("DEADLINE:`n3 Days","VALUE:`n10 / 30","Welcome to`nWeekly challenge")) {
+    Assert-True ($null -eq $formatQuotaMonitor.Invoke($null, @($other))) "Unrelated monitor text matched quota formatting."
 }
 $phraseLookup = [Func[string,string]] {
     param($phrase)

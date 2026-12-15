@@ -45,6 +45,18 @@ namespace CEGACompany
                 if (__instance.GetComponentInParent(typeof(TMP_InputField)) != null) return;
                 HUDManager hud = HUDManager.Instance;
                 if (hud != null && hud.totalValueText == __instance) return;
+                StartOfRound round = StartOfRound.Instance;
+                if (round != null && !round.isChallengeFile && round.profitQuotaMonitorText == __instance)
+                {
+                    string quota = InterfaceTextFormatting.FormatQuotaMonitor(value);
+                    if (quota != null)
+                    {
+                        value = quota;
+                        ITranslator translator = AutoTranslator.Default;
+                        if (translator != null) translator.IgnoreTextComponent(__instance);
+                        return;
+                    }
+                }
                 string translated = InterfaceTextFormatting.TranslateBlock(value, Lookup);
                 if (!string.IsNullOrEmpty(translated) && translated != value) value = translated;
             }
@@ -274,18 +286,23 @@ namespace CEGACompany
             "\\*\\s*(?<title>[^<\\r\\n]+)",
             RegexOptions.CultureInvariant);
         private const string QuotaLabel = @"(?:(?:PROFIT\s+)?QUOTA|КВОТА(?:\s+ПО\s+ВЫРУЧКЕ)?)";
+        private const string QuotaAmount = @"-?\d[\d,.]*";
         private static readonly Regex QuotaBlock = new Regex(
-            @"^\s*" + QuotaLabel + @"\s*:?\s*(?<earned>\d[\d,.]*)\s*/\s*(?:" + QuotaLabel + @"\s*:?\s*)?(?<target>\d[\d,.]*)\s*$",
+            @"^\s*" + QuotaLabel + @"\s*:?\s*\$?\s*(?<earned>" + QuotaAmount + @")\s*/\s*(?:" + QuotaLabel +
+            @"\s*:?\s*)?\$?\s*(?<target>" + QuotaAmount + @")\s*$",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        internal static string FormatQuotaMonitor(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return null;
+            Match quota = QuotaBlock.Match(text);
+            if (!quota.Success) return null;
+            return "Квота\n" + quota.Groups["earned"].Value + " / " + quota.Groups["target"].Value;
+        }
 
         internal static string TranslateBlock(string text, Func<string, string> lookup)
         {
             if (string.IsNullOrEmpty(text) || lookup == null) return text;
-            if (text.IndexOf('/') >= 0)
-            {
-                Match quota = QuotaBlock.Match(text);
-                if (quota.Success) return "Квота\n" + quota.Groups["earned"].Value + " / " + quota.Groups["target"].Value;
-            }
             if (text.IndexOf('\n') < 0 && text.IndexOf('\r') < 0)
                 return TranslateLine(text, lookup);
             string normalized = text.Replace("\r\n", "\n").Replace("\r", "\n");
