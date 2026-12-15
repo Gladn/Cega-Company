@@ -88,7 +88,8 @@ export function createPackageCache({ directory, downloadPassword, uploadPassword
         const expected = latest ? await latestPackages?.() : { lockHash: match[1] }
         if (!expected) { reply(res, 503, { error: 'release_inventory_unavailable' }); return true }
         const state = await cacheStatus(directory, expected.lockHash)
-        reply(res, 200, { ...expected, state, available: state === 'current' })
+        const info = latest ? { version: expected.version, packageCount: expected.packageCount } : {}
+        reply(res, 200, { ...info, state, available: state === 'current' })
         return true
       }
       const [, key, asset] = match

@@ -43,10 +43,9 @@ export const openApi = {
         description: 'Проверяет набор пакетов в ZIP по списку скачиваемых пакетов из MODS-LOCK.txt опубликованной версии.',
         security: [],
         responses: {
-          '200': { description: 'Версия, ключ, число пакетов и результат сверки', content: { 'application/json': { schema: {
+          '200': { description: 'Версия, число пакетов и результат сверки', content: { 'application/json': { schema: {
             type: 'object', properties: {
               version: { $ref: '#/components/schemas/ProductVersion' },
-              lockHash: { type: 'string', pattern: '^[a-f0-9]{64}$' },
               packageCount: { type: 'integer' },
               state: { type: 'string', enum: ['current', 'missing', 'mismatch'] },
               available: { type: 'boolean' }
@@ -65,7 +64,6 @@ export const openApi = {
         responses: {
           '200': { description: 'Результат сверки кеша', content: { 'application/json': { schema: {
             type: 'object', properties: {
-              lockHash: { type: 'string' },
               state: { type: 'string', enum: ['current', 'missing', 'mismatch'] },
               available: { type: 'boolean' }
             }
