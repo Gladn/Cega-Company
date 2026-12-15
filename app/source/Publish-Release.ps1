@@ -1,6 +1,10 @@
 ﻿param([string]$ReleaseRoot=(Split-Path -Parent $PSScriptRoot))
 $ErrorActionPreference='Stop'
 
+$ReleaseRoot=(Resolve-Path -LiteralPath $ReleaseRoot).ProviderPath
+. (Join-Path $ReleaseRoot 'Common.ps1')
+. (Join-Path $PSScriptRoot 'PackageCache.ps1')
+
 function Get-CegaReleaseNotes([string]$ChangelogPath, [string]$Version) {
     if (!(Test-Path -LiteralPath $ChangelogPath)) { throw 'CHANGELOG.md is missing.' }
     $lines = [IO.File]::ReadAllLines($ChangelogPath)
@@ -22,10 +26,6 @@ function Get-CegaReleaseNotes([string]$ChangelogPath, [string]$Version) {
     if ($text -notmatch '(?m)^- \S') { throw 'The changelog section has no bullets.' }
     return "# Cega Company $Version`n`n$text`n"
 }
-
-$ReleaseRoot=(Resolve-Path -LiteralPath $ReleaseRoot).ProviderPath
-. (Join-Path $ReleaseRoot 'Common.ps1')
-. (Join-Path $PSScriptRoot 'PackageCache.ps1')
 $config=Get-CegaVersion $ReleaseRoot
 $artifactRoot=$ReleaseRoot
 if (Test-Path -LiteralPath (Join-Path $ReleaseRoot '.source-layout')) { $artifactRoot=Split-Path -Parent $ReleaseRoot }
