@@ -15,6 +15,10 @@ static class BodyCamHarness
         Assert(!BodyCamFeed.CopyOriginalFeed(wall, -1, wall, 2), "A missing old monitor slot was used.");
         string[] oldSmall = { "body" };
         Assert(BodyCamFeed.CopyOriginalFeed(oldSmall, 0, wall, 1) && oldSmall[0] == "outside", "Separate monitor renderers did not transfer the feed.");
+        Assert(BodyCamFeed.WallSlot(2, 0, 8, false) == 2, "The external camera slot on the monitor wall was ignored.");
+        Assert(BodyCamFeed.WallSlot(-1, 2, 8, true) == 2, "The wall lost the slot it was already showing.");
+        Assert(BodyCamFeed.WallSlot(-1, 0, 8, false) == 2, "A camera housing slot replaced the right monitor.");
+        Assert(BodyCamFeed.WallSlot(-1, 0, 1, false) == -1, "A one-slot housing was used as the monitor wall.");
         bool[] usable = { false, true, false, true };
         Assert(BodyCamFeed.OtherPlayer(0, 0, 4, index => usable[index]) == 1, "Local target did not move to the next usable player.");
         Assert(BodyCamFeed.OtherPlayer(2, 0, 4, index => usable[index]) == 2, "Another player's feed was replaced.");

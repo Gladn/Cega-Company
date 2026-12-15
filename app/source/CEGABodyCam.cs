@@ -10,7 +10,7 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.bodycam", "CEGA Body Cam", "1.1.4")]
+    [BepInPlugin("cega.company.bodycam", "CEGA Body Cam", "1.1.5")]
     [BepInDependency("Zaggy1024.OpenBodyCams", BepInDependency.DependencyFlags.HardDependency)]
     public sealed class BodyCam : BaseUnityPlugin
     {
@@ -34,6 +34,7 @@ namespace CEGACompany
         private static MethodInfo updateScreen;
         private static PropertyInfo betterMonitors;
         private static PropertyInfo forceInvalid;
+        private static PropertyInfo forceEnable;
         private static PropertyInfo blanked;
         private static MethodInfo screenPowered;
         private static bool quitting;
@@ -83,6 +84,7 @@ namespace CEGACompany
             replacedCamera = AccessTools.Field(ship, "CameraReplacedByBodyCam");
             bodyCam = AccessTools.Field(sync, "BodyCam");
             forceInvalid = AccessTools.Property(component, "ForceTargetInvalid");
+            forceEnable = AccessTools.Property(component, "ForceEnableCamera");
             blanked = AccessTools.Property(component, "IsBlanked");
             screenPowered = AccessTools.Method(component, "IsScreenPowered", Type.EmptyTypes);
             if (frame == null || watch == null || place == null || cameraTransform == null || renderersToHide == null
@@ -175,10 +177,27 @@ namespace CEGACompany
         private static void CheckMainMonitor(Behaviour cam, FeedTarget feed)
         {
             if (betterMonitors != null && (bool)betterMonitors.GetValue(null, null)) return;
-            if (feed.LargeMonitor != null)
+            if (forceEnable != null) forceEnable.SetValue(cam, true, null);
+            Renderer wall = (cam as Component).GetComponent<Renderer>();
+            if (wall == null) wall = monitorRenderer.GetValue(cam) as Renderer;
+            if (wall == null) return;
+            ManualCameraRenderer external = externalCamera.GetValue(null) as ManualCameraRenderer;
+            Camera outside = null;
+            if (external != null)
             {
-                Material[] materials = feed.LargeMonitor.sharedMaterials;
-                if (feed.LargeSlot >= materials.Length) return;
+                outside = external.cam;
+                if (outside == null) outside = external.GetComponent<Camera>();
+            }
+            Material[] wallMaterials = wall.sharedMaterials;
+            int externalSlot = outside == null ? -1 : MaterialIndex(wallMaterials, outside.targetTexture);
+            Renderer currentRenderer = monitorRenderer.GetValue(cam) as Renderer;
+            int currentSlot = (int)monitorMaterialIndex.GetValue(cam);
+            int slot = BodyCamFeed.WallSlot(externalSlot, currentSlot, wallMaterials.Length, ReferenceEquals(currentRenderer, wall));
+            if (slot < 0) return;
+            if (feed.LargeMonitor != null && ReferenceEquals(feed.LargeMonitor, wall) && feed.LargeSlot == slot)
+            {
+                Material[] materials = wall.sharedMaterials;
+                if (slot >= materials.Length) return;
                 Material on = monitorOnMaterial.GetValue(cam) as Material;
                 Camera lens = cameraLens.GetValue(cam) as Camera;
                 if (on != null && lens != null && lens.targetTexture != null && on.mainTexture != lens.targetTexture)
@@ -191,39 +210,31 @@ namespace CEGACompany
                     Material noTarget = monitorNoTargetMaterial.GetValue(cam) as Material;
                     if (noTarget != null) expected = noTarget;
                 }
-                if (expected == null || materials[feed.LargeSlot] == expected) return;
-                monitorRenderer.SetValue(cam, feed.LargeMonitor);
-                monitorMaterialIndex.SetValue(cam, feed.LargeSlot);
+                if (expected == null || materials[slot] == expected) return;
+                monitorRenderer.SetValue(cam, wall);
+                monitorMaterialIndex.SetValue(cam, slot);
                 updateScreen.Invoke(cam, null);
-                if (feed.LargeMonitor.sharedMaterials[feed.LargeSlot] == expected)
+                if (wall.sharedMaterials[slot] == expected)
                     telemetry.LogInfo("CEGA telemetry: bodycam monitor material restored.");
                 return;
             }
-            ManualCameraRenderer external = externalCamera.GetValue(null) as ManualCameraRenderer;
-            if (external == null) return;
-            Renderer small = monitorRenderer.GetValue(cam) as Renderer;
-            int smallIndex = (int)monitorMaterialIndex.GetValue(cam);
-            Renderer large = external.mesh;
-            Camera outside = external.cam;
-            if (outside == null) outside = external.GetComponent<Camera>();
-            if (small == null || large == null) return;
-            Material[] largeMaterials = large.sharedMaterials;
-            int largeIndex = outside == null ? -1 : MaterialIndex(largeMaterials, outside.targetTexture);
-            Material original = externalMaterial.GetValue(null) as Material;
-            if (largeIndex < 0 && original != null) largeIndex = Array.IndexOf(largeMaterials, original);
-            if (largeIndex < 0 || largeIndex >= largeMaterials.Length) return;
-            Material outsideMaterial = largeMaterials[largeIndex];
-            Material[] smallMaterials = small == large ? largeMaterials : small.sharedMaterials;
-            if (BodyCamFeed.CopyOriginalFeed(smallMaterials, smallIndex, largeMaterials, largeIndex))
-                small.sharedMaterials = smallMaterials;
-            monitorRenderer.SetValue(cam, large);
-            monitorMaterialIndex.SetValue(cam, largeIndex);
-            monitorDisabledMaterial.SetValue(cam, outsideMaterial);
-            replacedCamera.SetValue(null, external);
-            feed.LargeMonitor = large;
-            feed.LargeSlot = largeIndex;
+            if (ReferenceEquals(currentRenderer, wall) && currentSlot != slot)
+            {
+                Material[] previous = currentRenderer.sharedMaterials;
+                if (BodyCamFeed.CopyOriginalFeed(previous, currentSlot, wallMaterials, slot))
+                    currentRenderer.sharedMaterials = previous;
+                wallMaterials = wall.sharedMaterials;
+            }
+            Material showing = wallMaterials[slot];
+            Material live = monitorOnMaterial.GetValue(cam) as Material;
+            monitorRenderer.SetValue(cam, wall);
+            monitorMaterialIndex.SetValue(cam, slot);
+            if (showing != null && !ReferenceEquals(showing, live)) monitorDisabledMaterial.SetValue(cam, showing);
+            if (external != null) replacedCamera.SetValue(null, external);
+            feed.LargeMonitor = wall;
+            feed.LargeSlot = slot;
             updateScreen.Invoke(cam, null);
-            telemetry.LogInfo("CEGA telemetry: bodycam monitor=large-right");
+            telemetry.LogInfo("CEGA telemetry: bodycam monitor=wall slot=" + slot);
         }
 
         private static void RestoreAfterShipScreenToggle(ManualCameraRenderer __instance)
