@@ -40,6 +40,13 @@ namespace CEGACompany
             return -1;
         }
 
+        public static int ViewIndex(int living, int local, int count)
+        {
+            if (living >= 0) return living;
+            if (local >= 0 && local < count) return local;
+            return -1;
+        }
+
         public static int OtherPlayer(int targeted, int local, int count, Func<int, bool> usable)
         {
             if (count <= 1 || targeted < 0 || targeted >= count) return targeted;

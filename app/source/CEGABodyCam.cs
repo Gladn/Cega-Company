@@ -10,7 +10,7 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.bodycam", "CEGA Body Cam", "1.1.7")]
+    [BepInPlugin("cega.company.bodycam", "CEGA Body Cam", "1.1.8")]
     [BepInDependency("Zaggy1024.OpenBodyCams", BepInDependency.DependencyFlags.HardDependency)]
     public sealed class BodyCam : BaseUnityPlugin
     {
@@ -115,16 +115,25 @@ namespace CEGACompany
             if (switchPlayer != null) harmony.Patch(switchPlayer, postfix: new HarmonyMethod(typeof(BodyCam), "RestoreAfterPlayerSwitch"));
             MethodInfo switchPlayerRemote = AccessTools.Method(typeof(ManualCameraRenderer), "SwitchRadarTargetClientRpc");
             if (switchPlayerRemote != null) harmony.Patch(switchPlayerRemote, postfix: new HarmonyMethod(typeof(BodyCam), "RestoreAfterPlayerSwitch"));
+            MethodInfo spectate = AccessTools.Method(typeof(StartOfRound), "SwitchCamera");
+            if (spectate != null) harmony.Patch(spectate, postfix: new HarmonyMethod(typeof(BodyCam), "RestoreAfterSpectate"));
             harmony.Patch(frame, postfix: new HarmonyMethod(typeof(BodyCam), "ShowPlayerEyes"));
             harmony.Patch(frame, postfix: new HarmonyMethod(typeof(BodyCam), "FrameMimicLikePlayer"));
             harmony.Patch(AccessTools.Method(component, "OnDestroy", Type.EmptyTypes),
                 prefix: new HarmonyMethod(typeof(BodyCam), "DetachRenderTarget"));
-            Logger.LogInfo("Body cam stays on the large right monitor. The monitor's switch-player button puts the picture back.");
+            Logger.LogInfo("Body cam stays on the large right monitor. Death keeps the spectator view, and the switch key changes it.");
         }
 
         private static void RestoreAfterPlayerSwitch()
         {
             Recover("switch");
+        }
+
+        private static void RestoreAfterSpectate()
+        {
+            StartOfRound round = StartOfRound.Instance;
+            if (round == null || round.localPlayerController == null || !round.localPlayerController.isPlayerDead) return;
+            Recover("spectate");
         }
 
         private void Update()
@@ -136,6 +145,7 @@ namespace CEGACompany
             wasLanded = landed;
             PlayerControllerB local = round.localPlayerController;
             bool dead = local != null && local.isPlayerDead;
+            if (dead && !localWasDead) Recover("death");
             if (localWasDead && local != null && !dead) Recover("respawn");
             localWasDead = dead;
         }
@@ -196,11 +206,12 @@ namespace CEGACompany
                 if (radar != null && players[index] == radar.targetedPlayer) radarIndex = index;
                 if (players[index] == round.localPlayerController) localIndex = index;
             }
-            int chosen = BodyCamFeed.LivingIndex(radarIndex, localIndex, players.Length, delegate(int index)
+            int living = BodyCamFeed.LivingIndex(radarIndex, localIndex, players.Length, delegate(int index)
             {
                 PlayerControllerB player = players[index];
                 return player != null && player.isPlayerControlled && !player.isPlayerDead;
             });
+            int chosen = BodyCamFeed.ViewIndex(living, localIndex, players.Length);
             if (chosen < 0) return null;
             return players[chosen];
         }
@@ -420,25 +431,49 @@ namespace CEGACompany
 
         private static bool ShouldClearInvalid(PlayerControllerB player)
         {
-            if (player == null || player.gameplayCamera == null) return false;
-            if (!player.isPlayerDead) return true;
-            return player.redirectToEnemy != null;
+            if (player == null) return false;
+            if (!player.isPlayerDead) return player.gameplayCamera != null;
+            if (player.redirectToEnemy != null) return true;
+            StartOfRound round = StartOfRound.Instance;
+            return round != null && round.spectateCamera != null;
         }
 
         private static void AttachToEyes(object component, FeedTarget feed)
         {
             feed.AtEyes = false;
             PlayerControllerB player = feed.Player;
-            if (player == null || player.isPlayerDead || player.gameplayCamera == null) return;
+            if (player == null || (player.isPlayerDead && player.redirectToEnemy != null)) return;
+            Transform eyes = null;
+            float fov = 66f;
+            if (!player.isPlayerDead && player.gameplayCamera != null)
+            {
+                eyes = player.gameplayCamera.transform;
+                fov = player.gameplayCamera.fieldOfView;
+            }
+            else if (player.isPlayerDead)
+            {
+                StartOfRound round = StartOfRound.Instance;
+                Camera spectate = round == null ? null : round.spectateCamera;
+                if (spectate != null)
+                {
+                    eyes = spectate.transform;
+                    fov = spectate.fieldOfView;
+                }
+                else if (player.gameplayCamera != null)
+                {
+                    eyes = player.gameplayCamera.transform;
+                    fov = player.gameplayCamera.fieldOfView;
+                }
+            }
+            if (eyes == null) return;
             Transform camera = cameraTransform.GetValue(component) as Transform;
             if (camera == null) return;
-            Transform eyes = player.gameplayCamera.transform;
             // OpenBodyCams moves its own camera container to this transform before rendering.
             if ((Transform)attachmentPoint.GetValue(component) != eyes) attachmentPoint.SetValue(component, eyes);
             camera.localPosition = Vector3.zero;
             camera.localRotation = Quaternion.identity;
             Camera lens = cameraLens.GetValue(component) as Camera;
-            if (lens != null) lens.fieldOfView = player.gameplayCamera.fieldOfView;
+            if (lens != null) lens.fieldOfView = fov;
             feed.AtEyes = true;
         }
 

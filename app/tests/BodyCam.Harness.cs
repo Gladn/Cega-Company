@@ -30,6 +30,9 @@ static class BodyCamHarness
         Assert(BodyCamFeed.LivingIndex(0, 2, 3, index => living[index]) == 1, "A dead radar target did not fall through to a living player.");
         Assert(BodyCamFeed.LivingIndex(1, 2, 3, index => living[index]) == 1, "A living radar target was replaced.");
         Assert(BodyCamFeed.LivingIndex(0, 0, 3, index => false) == -1, "A dead crew invented a view.");
+        Assert(BodyCamFeed.ViewIndex(1, 0, 3) == 1, "A living view was replaced by the corpse.");
+        Assert(BodyCamFeed.ViewIndex(-1, 0, 3) == 0, "A solo corpse lost the monitor.");
+        Assert(BodyCamFeed.ViewIndex(-1, -1, 3) == -1, "An empty crew invented a view.");
         Assert(BodyCamFeed.HeadX == 0.07f && BodyCamFeed.HeadY == 0f && BodyCamFeed.HeadZ == 0.125f, "Mimic camera left the player head offset.");
         Assert(BodyCamFeed.IsFaceBone("spine.004") && BodyCamFeed.IsFaceBone("Head") && BodyCamFeed.IsFaceBone("jaw") && BodyCamFeed.IsFaceBone("eye.L"), "Face bones stayed in the mimic feed.");
         Assert(!BodyCamFeed.IsFaceBone("spine.003") && !BodyCamFeed.IsFaceBone("Arm.L") && !BodyCamFeed.IsFaceBone("Suit"), "Suit or arms were treated as the face.");
