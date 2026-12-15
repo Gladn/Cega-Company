@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using BepInEx;
-using BepInEx.Configuration;
 using BepInEx.Logging;
 using GameNetcodeStuff;
 using HarmonyLib;
@@ -11,7 +10,7 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.bodycam", "CEGA Body Cam", "1.1.6")]
+    [BepInPlugin("cega.company.bodycam", "CEGA Body Cam", "1.1.7")]
     [BepInDependency("Zaggy1024.OpenBodyCams", BepInDependency.DependencyFlags.HardDependency)]
     public sealed class BodyCam : BaseUnityPlugin
     {
@@ -42,7 +41,6 @@ namespace CEGACompany
         private static bool wasLanded;
         private static bool localWasDead;
         private static float nextRestore;
-        private static ConfigEntry<KeyboardShortcut> restoreKey;
         private static ManualLogSource telemetry;
         private static readonly ConditionalWeakTable<object, FeedTarget> feeds = new ConditionalWeakTable<object, FeedTarget>();
 
@@ -61,7 +59,6 @@ namespace CEGACompany
         private void Awake()
         {
             telemetry = Logger;
-            restoreKey = Config.Bind("Controls", "RestoreKey", new KeyboardShortcut(KeyCode.F8), "Put the body cam back on the right monitor.");
             Type component = AccessTools.TypeByName("OpenBodyCams.BodyCamComponent");
             Type sync = AccessTools.TypeByName("OpenBodyCams.SyncBodyCamToRadarMap");
             Type ship = AccessTools.TypeByName("OpenBodyCams.ShipObjects");
@@ -114,16 +111,24 @@ namespace CEGACompany
             if (tick != null) harmony.Patch(tick, postfix: new HarmonyMethod(typeof(BodyCam), "KeepFeedInFacility"));
             MethodInfo toggle = AccessTools.Method(typeof(ManualCameraRenderer), "SwitchScreenOn", new[] { typeof(bool) });
             if (toggle != null) harmony.Patch(toggle, postfix: new HarmonyMethod(typeof(BodyCam), "RestoreAfterShipScreenToggle"));
+            MethodInfo switchPlayer = AccessTools.Method(typeof(ManualCameraRenderer), "SwitchRadarTargetForward");
+            if (switchPlayer != null) harmony.Patch(switchPlayer, postfix: new HarmonyMethod(typeof(BodyCam), "RestoreAfterPlayerSwitch"));
+            MethodInfo switchPlayerRemote = AccessTools.Method(typeof(ManualCameraRenderer), "SwitchRadarTargetClientRpc");
+            if (switchPlayerRemote != null) harmony.Patch(switchPlayerRemote, postfix: new HarmonyMethod(typeof(BodyCam), "RestoreAfterPlayerSwitch"));
             harmony.Patch(frame, postfix: new HarmonyMethod(typeof(BodyCam), "ShowPlayerEyes"));
             harmony.Patch(frame, postfix: new HarmonyMethod(typeof(BodyCam), "FrameMimicLikePlayer"));
             harmony.Patch(AccessTools.Method(component, "OnDestroy", Type.EmptyTypes),
                 prefix: new HarmonyMethod(typeof(BodyCam), "DetachRenderTarget"));
-            Logger.LogInfo("Body cam stays on the large right monitor. F8 puts the picture back after death or a new round.");
+            Logger.LogInfo("Body cam stays on the large right monitor. The monitor's switch-player button puts the picture back.");
+        }
+
+        private static void RestoreAfterPlayerSwitch()
+        {
+            Recover("switch");
         }
 
         private void Update()
         {
-            if (restoreKey != null && restoreKey.Value.IsDown()) Recover("key");
             StartOfRound round = StartOfRound.Instance;
             if (round == null) return;
             bool landed = round.shipHasLanded;
