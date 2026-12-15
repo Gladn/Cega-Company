@@ -5,7 +5,9 @@ using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using BepInEx.Configuration;
 using BepInEx.Logging;
+using GameNetcodeStuff;
 using HarmonyLib;
+using Unity.Netcode;
 using UnityEngine;
 
 namespace CEGACompany
@@ -42,7 +44,7 @@ namespace CEGACompany
             sharedGap = config.Bind("Voices", "SharedMinimumGapSeconds", 10f, "Minimum gap between successful voice samples on this client.");
             normalizeRecordings = config.Bind("Voices", "NormalizeRecordings", true, "Match the level of recorded player voices during creature playback.");
             libraryEnabled = config.Bind("VoiceLibrary", "Enabled", true, "Keep short mimic phrases on this computer between sessions.");
-            libraryPersist = config.Bind("VoiceLibrary", "PersistAcrossSessions", true, "Write the local player's phrases to disk. Requires VoiceLibrary/Enabled.");
+            libraryPersist = config.Bind("VoiceLibrary", "PersistAcrossSessions", true, "Write crew phrases to disk. Requires VoiceLibrary/Enabled. Each speaker keeps their own voice, and the host keeps the shared shelf.");
             libraryDelete = config.Bind("VoiceLibrary", "DeleteOnDisable", true, "Delete the local voice library when VoiceLibrary/Enabled is false.");
             libraryAge = config.Bind("VoiceLibrary", "MaxAgeDays", 30, "Delete stored phrases older than this many days.");
             libraryEnabled.SettingChanged += OnLibraryChanged;
@@ -129,34 +131,57 @@ namespace CEGACompany
             if (Time.time < nextVoice) return false;
             EnemyAI enemy = enemyField.GetValue(__instance) as EnemyAI;
             if (enemy == null) return false;
+            if (enemy is MaskedPlayerEnemy && RemoteClient()) return false;
             StartOfRound round = StartOfRound.Instance;
             if (round == null || round.localPlayerController == null) return false;
+            if (!InVoiceRange(enemy, round)) return false;
+            EnsureVoice(__instance, enemy); attempting = enemy; return true;
+        }
+
+        private static bool RemoteClient()
+        {
+            NetworkManager manager = NetworkManager.Singleton;
+            return manager != null && !manager.IsServer;
+        }
+
+        private static bool InVoiceRange(EnemyAI enemy, StartOfRound round)
+        {
+            if (!RemoteClient() && round.allPlayerScripts != null)
+            {
+                for (int i = 0; i < round.allPlayerScripts.Length; i++)
+                {
+                    PlayerControllerB player = round.allPlayerScripts[i];
+                    if (player == null || !player.isPlayerControlled) continue;
+                    if ((enemy.transform.position - player.transform.position).sqrMagnitude < VoiceRange * VoiceRange) return true;
+                }
+                return false;
+            }
             Transform listener = round.localPlayerController.isPlayerDead
                 ? (round.spectateCamera == null ? null : round.spectateCamera.transform)
                 : round.localPlayerController.transform;
-            // Do not consume the shared recording pool/cooldown for a creature
-            // outside this emitter's audible range (upstream allows 100 metres).
-            if (listener == null || (enemy.transform.position - listener.position).sqrMagnitude >= VoiceRange * VoiceRange) return false;
-            EnsureVoice(__instance, enemy); attempting = enemy; return true;
+            if (listener == null) return false;
+            return (enemy.transform.position - listener.position).sqrMagnitude < VoiceRange * VoiceRange;
         }
         private static void AfterAttempt() { attempting = null; normalizeSample = false; archiveSample = false; }
         private static void CompleteSample(ref AudioClip __0, ref bool __1, ref bool __result)
         {
             bool fromLibrary = false;
-            if (!__result && attempting is MaskedPlayerEnemy)
+            if (attempting is MaskedPlayerEnemy && !RemoteClient())
             {
                 var mimic = (MaskedPlayerEnemy)attempting;
-                StartOfRound round = StartOfRound.Instance;
-                bool ownOrNatural = mimic.mimickingPlayer == null ||
-                    (round != null && mimic.mimickingPlayer == round.localPlayerController);
                 int owner = mimic.GetInstanceID();
-                if (ownOrNatural && VoiceLibrary.LibraryVoiceAllowed(owner))
+                VoiceLibrary.Phrase phrase = PhraseForMimic(mimic, owner);
+                if (phrase != null)
                 {
-                    __0 = VoiceLibrary.ChooseClip(owner);
-                    if (__0 != null)
+                    VoiceLibrary.WireClip shared = SharedClip(phrase, mimic.NetworkObjectId);
+                    if (shared != null && shared.Pcm != null)
                     {
-                        __result = fromLibrary = true;
-                        __1 = false;
+                        __0 = VoiceLibrary.ClipFromSamples(shared.Pcm, shared.Frequency, owner);
+                        if (__0 != null)
+                        {
+                            __result = fromLibrary = true;
+                            __1 = false;
+                        }
                     }
                 }
             }
@@ -228,6 +253,66 @@ namespace CEGACompany
             if (current != null && (current.IndexOf("Decoded_", StringComparison.Ordinal) >= 0 || current.IndexOf("Output_", StringComparison.Ordinal) >= 0 || current.IndexOf("MicrophoneRawAudio", StringComparison.Ordinal) >= 0 || current.IndexOf("PreprocessorOutputAudio", StringComparison.Ordinal) >= 0))
                 return;
             __result.name = uri;
+        }
+
+        private static VoiceLibrary.Phrase PhraseForMimic(MaskedPlayerEnemy mimic, int owner)
+        {
+            if (mimic.mimickingPlayer != null)
+            {
+                string donor = DonorPeer(mimic.mimickingPlayer);
+                if (donor == null) return null;
+                return VoiceLibrary.ChooseForDonor(donor);
+            }
+            if (!VoiceLibrary.LibraryVoiceAllowed(owner)) return null;
+            return VoiceLibrary.ChooseForDonor(null);
+        }
+
+        private static string DonorPeer(PlayerControllerB player)
+        {
+            StartOfRound round = StartOfRound.Instance;
+            if (round != null && player == round.localPlayerController) return VoiceLibrary.LocalPeer;
+            return VoiceLibrary.PeerForClient(player.actualClientId);
+        }
+
+        private static VoiceLibrary.WireClip SharedClip(VoiceLibrary.Phrase phrase, ulong objectId)
+        {
+            byte[][] chunks = VoiceLibrary.PackPhrase(phrase, 3, objectId);
+            VoiceLibrary.WireClip shared = VoiceLibrary.Unpack(chunks);
+            if (shared != null && VoiceLibrary.BroadcastReady != null) VoiceLibrary.BroadcastReady(chunks);
+            return shared;
+        }
+
+        internal static void PlayShared(MaskedPlayerEnemy mimic, float[] pcm, int frequency)
+        {
+            if (mimic == null || pcm == null || pcm.Length == 0 || frequency < 8000) return;
+            AudioClip clip = VoiceLibrary.ClipFromSamples(pcm, frequency, mimic.GetInstanceID());
+            if (clip == null) return;
+            AudioSource source = SharedSource(mimic);
+            if (source == null) return;
+            source.PlayOneShot(clip, normalizeRecordings != null && normalizeRecordings.Value ? RecordingGain(clip) : 1f);
+        }
+
+        private static AudioSource SharedSource(MaskedPlayerEnemy mimic)
+        {
+            Emitter emitter = emitters.GetValue(mimic, delegate(EnemyAI key) { return new Emitter(); });
+            if (emitter.Source == null)
+            {
+                GameObject child = new GameObject("CEGA Creature Voice");
+                child.transform.SetParent(mimic.transform, false);
+                AudioSource source = child.AddComponent<AudioSource>();
+                source.playOnAwake = false;
+                source.loop = false;
+                source.spatialBlend = 1f;
+                source.rolloffMode = AudioRolloffMode.Linear;
+                source.minDistance = 2f;
+                source.maxDistance = VoiceRange;
+                source.dopplerLevel = 0f;
+                source.volume = ReferenceVolume;
+                emitter.Source = source;
+            }
+            if (mimic.creatureVoice != null)
+                emitter.Source.outputAudioMixerGroup = mimic.creatureVoice.outputAudioMixerGroup;
+            return emitter.Source;
         }
 
         private static int MimicOwner(AudioSource source)
