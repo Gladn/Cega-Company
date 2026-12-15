@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.diagnostics", "CEGA Diagnostics", "1.4.4")]
+    [BepInPlugin("cega.company.diagnostics", "CEGA Diagnostics", "1.4.5")]
     [BepInDependency("cega.company.runtimefixes", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("LethalCompanyModding.ShipInventoryUpdated", BepInDependency.DependencyFlags.SoftDependency)]
     public sealed class DiagnosticsPlugin : BaseUnityPlugin
@@ -27,7 +27,6 @@ namespace CEGACompany
         float nextContext;
         int waitMs = 30000;
         string endpoint;
-        string bootstrap;
         string uploadToken;
         bool stopped;
         int lastBatchStatus = int.MinValue;
@@ -39,24 +38,19 @@ namespace CEGACompany
 
         private void Awake()
         {
-            ConfigEntry<bool> upload = Config.Bind("Diagnostics", "Upload", true, "Send errors and world state. Nothing is sent until Endpoint is set.");
+            ConfigEntry<bool> upload = Config.Bind("Diagnostics", "Upload", true, "Allow diagnostics after password activation in the CEGA installer.");
             ConfigEntry<string> mode = Config.Bind("Diagnostics", "Mode", "ErrorsOnly", "Off, ErrorsOnly, or DiagnosticSession.");
             ConfigEntry<string> endpointEntry = Config.Bind("Diagnostics", "Endpoint", "", "HTTPS diagnostics address.");
-            ConfigEntry<string> tokenEntry = Config.Bind("Diagnostics", "UploadToken", "", "Registration key. The computer token is stored locally.");
             string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             if (string.IsNullOrEmpty(local)) return;
-            bool allowed = PreferenceAllows(local, upload, mode);
-            if (!allowed)
+            string folder = DiagnosticPreference.UploadFolder(local);
+            if (!PreferenceAllows(local, upload, mode) || (uploadToken = DiagnosticPreference.ReadToken(folder)) == null)
             {
-                DiagnosticsOutbox.TrimStored(Path.Combine(local, "CEGA Company", "Diagnostics"));
+                DiagnosticsOutbox.TrimStored(folder);
                 return;
             }
             endpoint = endpointEntry.Value;
-            bootstrap = tokenEntry.Value;
-            outbox = new DiagnosticsOutbox(
-                Path.Combine(local, "CEGA Company", "Diagnostics"),
-                "menu-startup",
-                LoadPeer(Path.Combine(local, "CEGA Company", "Diagnostics")));
+            outbox = new DiagnosticsOutbox(folder, "menu-startup", LoadPeer(Path.GetDirectoryName(folder)));
             outbox.Role = "unknown";
             outbox.ProductVersion = ReadInstalledVersion();
             listener = new DiagnosticsListener(outbox, mode.Value);
@@ -81,22 +75,17 @@ namespace CEGACompany
             }
             DiagnosticPreference.Decision decision = DiagnosticPreference.Evaluate(upload.Value, mode.Value, exists, text);
             if (decision == DiagnosticPreference.Decision.WriteDisabled)
-                WritePreference(local, false, true);
+                StoreOptOut(local);
             if (decision == DiagnosticPreference.Decision.MirrorOff)
             {
                 try { upload.Value = false; mode.Value = "Off"; Config.Save(); }
                 catch (Exception) { }
                 return false;
             }
-            if (decision == DiagnosticPreference.Decision.WriteEnabled)
-            {
-                WritePreference(local, true, false);
-                return true;
-            }
             return decision == DiagnosticPreference.Decision.Allow;
         }
 
-        static void WritePreference(string local, bool enabled, bool replace)
+        static void StoreOptOut(string local)
         {
             string temp = null;
             try
@@ -104,10 +93,8 @@ namespace CEGACompany
                 string folder = Path.Combine(local, "CEGA Company");
                 Directory.CreateDirectory(folder);
                 string path = Path.Combine(folder, "Preferences.json");
-                if (File.Exists(path) && !replace) return;
-                string body = enabled ? "{\"upload\":true}" : "{\"upload\":false}";
                 temp = path + ".tmp";
-                File.WriteAllText(temp, body, new UTF8Encoding(false));
+                File.WriteAllText(temp, "{\"upload\":false}", new UTF8Encoding(false));
                 if (File.Exists(path)) File.Replace(temp, path, null);
                 else File.Move(temp, path);
                 temp = null;
@@ -223,10 +210,8 @@ namespace CEGACompany
                     if (outbox.Flush() == null) break;
                 }
                 if (stopped || !DiagnosticsText.CanUpload(endpoint)) return false;
-                string token = EnsureToken();
-                if (string.IsNullOrEmpty(token)) return false;
-                if (!SendFiles(outbox.QueuedFiles(), token, "/api/v1/diagnostics/batches")) return false;
-                return SendFiles(outbox.ReportFiles(), token, "/api/v1/diagnostics/reports");
+                if (!SendFiles(outbox.QueuedFiles(), uploadToken, "/api/v1/diagnostics/batches")) return false;
+                return SendFiles(outbox.ReportFiles(), uploadToken, "/api/v1/diagnostics/reports");
             }
             catch (Exception) { return false; }
         }
@@ -249,17 +234,10 @@ namespace CEGACompany
                     File.Delete(files[i]);
                     continue;
                 }
-                if (status == 401)
-                {
-                    uploadToken = null;
-                    string tokenPath = Path.Combine(outbox.Folder, "install-token");
-                    if (File.Exists(tokenPath)) File.Delete(tokenPath);
-                    return false;
-                }
-                if (status == 403)
+                if (status == 401 || status == 403)
                 {
                     stopped = true;
-                    File.WriteAllText(Path.Combine(outbox.Folder, "install-revoked"), "revoked", new UTF8Encoding(false));
+                    File.Delete(Path.Combine(outbox.Folder, "install-token"));
                     return false;
                 }
                 if (status == 400 || status == 413)
@@ -272,34 +250,6 @@ namespace CEGACompany
                 return false;
             }
             return true;
-        }
-
-        string EnsureToken()
-        {
-            if (stopped || File.Exists(Path.Combine(outbox.Folder, "install-revoked"))) { stopped = true; return null; }
-            if (!string.IsNullOrEmpty(uploadToken)) return uploadToken;
-            string path = Path.Combine(outbox.Folder, "install-token");
-            if (File.Exists(path))
-            {
-                string saved = File.ReadAllText(path).Trim();
-                if (saved.Length >= 32) { uploadToken = saved; return saved; }
-            }
-            string installId = "install-" + Guid.NewGuid().ToString("N");
-            string response;
-            string body = "{\"installId\":\"" + installId + "\",\"peerId\":\"" + outbox.PeerId + "\"}";
-            int status = DiagnosticsOutbox.Upload(endpoint, bootstrap, "/api/v1/diagnostics/installs", body, out response);
-            if (status == 403) { stopped = true; return null; }
-            if (status < 200 || status >= 300) return null;
-            string marker = "\"uploadToken\":\"";
-            int at = response == null ? -1 : response.IndexOf(marker, StringComparison.Ordinal);
-            if (at < 0) return null;
-            at += marker.Length;
-            int end = response.IndexOf('"', at);
-            if (end <= at) return null;
-            string created = response.Substring(at, end - at);
-            File.WriteAllText(path, created, new UTF8Encoding(false));
-            uploadToken = created;
-            return created;
         }
 
         static string LobbyDigits()

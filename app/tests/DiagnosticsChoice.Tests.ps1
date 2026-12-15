@@ -30,3 +30,31 @@ $staged=[IO.File]::ReadAllText($new)
 if ($stored -notmatch '"upload"\s*:\s*false') { throw 'Existing opt-out preference was rewritten.' }
 if ($staged -notmatch '(?m)^Upload = false\s*$' -or $staged -notmatch '(?m)^Mode = Off\s*$') { throw 'Update did not keep a stored diagnostics opt-out.' }
 Write-Host 'PASS: diagnostics opt-out survives a config replacement.'
+
+. (Join-Path $ReleaseRoot 'source/DiagnosticsConsent.ps1')
+function Assert-GameClosed {}
+function Read-Host { ConvertTo-SecureString ('b'*64) -AsPlainText -Force }
+$script:admit=$false
+function Invoke-RestMethod {
+    param([string]$Uri,[string]$Method,[hashtable]$Headers)
+    if ($Uri -notlike 'https://*/diagnostics/activate' -or $Method -ne 'Post' -or $Headers.Authorization -ne ('Bearer '+('b'*64))) {
+        throw 'Incorrect credentials or destination'
+    }
+    if (!$script:admit) { throw 'Registration refused' }
+    return @{uploadToken=('a'*64)}
+}
+$token=Join-Path (Split-Path $pref) 'Diagnostics/OptIn/install-token'
+$refused=$false
+try { Set-CegaDiagnosticsUpload $true $game } catch { $refused=$true }
+if (!$refused -or (Test-Path -LiteralPath $token) -or ([IO.File]::ReadAllText($pref) | ConvertFrom-Json).upload) {
+    throw 'Failed server registration changed consent.'
+}
+$script:admit=$true
+Set-CegaDiagnosticsUpload $true $game
+if ([IO.File]::ReadAllText($token) -ne ('a'*64) -or !([IO.File]::ReadAllText($pref) | ConvertFrom-Json).upload) {
+    throw 'Successful registration did not save the separate installation token and opt-in.'
+}
+$script:admit=$false
+Set-CegaDiagnosticsUpload $false $game
+if (([IO.File]::ReadAllText($pref) | ConvertFrom-Json).upload) { throw 'Turning off diagnostics failed.' }
+Write-Host 'PASS: registration failure, token storage and password-free opt-out.'

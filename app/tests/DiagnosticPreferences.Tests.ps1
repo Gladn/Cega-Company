@@ -27,8 +27,12 @@ class Check {
   Expect(DiagnosticPreference.Evaluate(true,"Full",true,"{ \"upload\" : false }")==DiagnosticPreference.Decision.MirrorOff,"preference false blocks");
   Expect(DiagnosticPreference.Evaluate(true,"Full",true,"{")==DiagnosticPreference.Decision.Deny,"corrupt fails closed");
   Expect(DiagnosticPreference.Evaluate(true,"Full",true,"{ \"upload\" : true }")==DiagnosticPreference.Decision.Allow,"both on");
+  Expect(DiagnosticPreference.Evaluate(true,"Full",false,null)==DiagnosticPreference.Decision.Deny,"missing preference defaults off");
   string folder=Path.Combine(Path.GetTempPath(),"cega-pref-"+Guid.NewGuid().ToString("N"));
   Directory.CreateDirectory(folder);
+  Expect(DiagnosticPreference.ReadToken(folder)==null,"no token defaults off");
+  File.WriteAllText(Path.Combine(folder,"install-token"),new string('a',64));
+  Expect(DiagnosticPreference.ReadToken(folder)==new string('a',64),"valid per-install token");
   string path=Path.Combine(folder,"Preferences.json");
   File.WriteAllText(path,"{\"upload\":true}");
   string temp=path+".tmp";

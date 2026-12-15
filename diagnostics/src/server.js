@@ -37,9 +37,11 @@ export function createServer(options) {
       if (req.method === 'GET' && (url.pathname === '/api/docs' || url.pathname === '/api/docs/')) return sendText(res, 200, docsPage, 'text/html; charset=utf-8')
       const address = clientAddress(req, options.trustForwarded === true)
       if (!allow(hits, address)) return send(res, 429, { error: 'rate_limited' })
-      if (req.method === 'POST' && url.pathname === '/api/v1/diagnostics/installs') {
+      const activation = url.pathname === '/api/v1/diagnostics/activate'
+      if (req.method === 'POST' && (activation || url.pathname === '/api/v1/diagnostics/installs')) {
         if (!allow(hits, 'reg:' + address, 10)) return send(res, 429, { error: 'rate_limited' })
-        if (!authorized(req, writeToken)) return send(res, 401, { error: 'unauthorized' })
+        const password = activation ? options.diagnosticsPassword : writeToken
+        if (!password || !authorized(req, password)) return send(res, 401, { error: 'unauthorized' })
         const registered = await readJson(req)
         const installId = id(registered.installId, 'installId')
         const peerId = id(registered.peerId, 'peerId')
@@ -322,7 +324,11 @@ if (invoked === import.meta.url) {
     downloadPassword: cacheSecrets.CEGA_CACHE_DOWNLOAD_PASSWORD,
     uploadPassword: cacheSecrets.CEGA_CACHE_UPLOAD_PASSWORD
   }
-  const server = createServer({ writeToken, adminToken, store, trustForwarded: true, packageCache })
+  let diagnosticsPassword
+  try { diagnosticsPassword = readFileSync('/run/secrets/diagnostics-enrollment-password', 'utf8').trim() }
+  catch (error) { if (error.code !== 'ENOENT') throw error }
+  if (!/^[a-f0-9]{64}$/.test(diagnosticsPassword ?? '')) diagnosticsPassword = undefined
+  const server = createServer({ writeToken, adminToken, diagnosticsPassword, store, trustForwarded: true, packageCache })
   server.listen(Number(process.env.PORT || 8787), '0.0.0.0', () => writeState(store, 'server_state'))
 }
 

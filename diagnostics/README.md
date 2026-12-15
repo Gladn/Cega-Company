@@ -4,7 +4,7 @@
 
 Адрес машины, пароли и ключи в этот репозиторий не входят. Игроки отправляют отчёты на `https://cega-company.glladn.xyz`. На машине этот адрес слушает порт 443 и передаёт запросы локальному сервису `127.0.0.1:8787`. Порт 443 открыт только для сетей Cloudflare.
 
-Согласие в игре не запрашивается. Выбор хранится в `%LOCALAPPDATA%\CEGA Company\Preferences.json` и не включается обновлением.
+Отправка выключена по умолчанию. Пункт 9 установщика передаёт отдельный пароль диагностики как Bearer в `POST /api/v1/diagnostics/activate` и сохраняет полученный токен установки в профиле Windows. Пароль на сервере хранится в `private/diagnostics-enrollment-password`. Настройка отправки хранится в `%LOCALAPPDATA%\CEGA Company\Preferences.json`.
 
 Схема и Swagger: `/api/v1/openapi.json` и `/api/docs`. `/api/v1/health` проверяет процесс, `/api/v1/health/ready` проверяет SQLite. Оба не требуют токена.
 
