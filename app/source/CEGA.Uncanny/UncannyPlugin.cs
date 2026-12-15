@@ -11,7 +11,7 @@ using UnityEngine.AI;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.uncanny", "CEGA Uncanny", "1.0.2")]
+    [BepInPlugin("cega.company.uncanny", "CEGA Uncanny", "1.0.4")]
     [BepInDependency("thej01.lc.FearOverhauled", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("com.insanitymod.lethalcompany", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("Jordo.NeedyCats", BepInDependency.DependencyFlags.SoftDependency)]
@@ -50,6 +50,8 @@ namespace CEGACompany
         float nextCatLook;
         int baitCursor;
         int lastBaitEvent;
+        readonly int[] recentBait = new int[8];
+        int recentBaitCount;
         float nextBaitEval;
         bool doorLooked;
         bool dropLooked;
@@ -69,6 +71,11 @@ namespace CEGACompany
         int catCount;
         readonly BaitSlot[] baitSlots = new BaitSlot[32];
         readonly MemoryBook book = new MemoryBook();
+        readonly ulong[] liveDonors = new ulong[MimicMemory.MaxPlayers];
+        readonly ulong[] heldDonors = new ulong[MimicMemory.MaxPlayers];
+        readonly ulong[] usedDonors = new ulong[MimicMemory.MaxPlayers];
+        readonly int[] donorInstance = new int[MimicMemory.MaxPlayers];
+        readonly ulong[] donorSession = new ulong[MimicMemory.MaxPlayers];
         readonly int[] eligible = new int[HorrorEvents.Count];
         readonly byte[] packet = new byte[BaitWire.Size];
         CustomMessagingManager handled;
@@ -80,6 +87,7 @@ namespace CEGACompany
         AudioClip pendingClip;
         float pendingAt;
         NavMeshAgent pausedAgent;
+        bool pauseOwned;
         MaskedPlayerEnemy pausedMimic;
         float pauseUntil;
         MethodInfo sceneRunning;
@@ -131,8 +139,9 @@ namespace CEGACompany
         {
             if (current == this) current = null;
             StopLocal(true);
-            if (pausedAgent != null) pausedAgent.isStopped = false;
+            if (pauseOwned && pausedAgent != null) pausedAgent.isStopped = false;
             pausedAgent = null;
+            pauseOwned = false;
             pausedMimic = null;
             if (handled != null)
             {
@@ -205,6 +214,7 @@ namespace CEGACompany
             if (!bait && !memory) return;
             if (round == null || !RoundManager.Instance || !RoundManager.Instance.IsServer) return;
             if (memory) SamplePlayers(now, round);
+            if (memory) PruneMemory(round);
             if (bait) ConsiderBait(now, round);
             if (memory) ConsiderMemory(now);
         }
@@ -372,11 +382,67 @@ namespace CEGACompany
             return true;
         }
 
+        void NoteConnection(PlayerControllerB player)
+        {
+            int instance = player.GetInstanceID();
+            for (int i = 0; i < donorSession.Length; i++)
+            {
+                if (donorInstance[i] == 0 || donorSession[i] != player.actualClientId) continue;
+                if (donorInstance[i] != instance) book.Release(player.actualClientId);
+                donorInstance[i] = instance;
+                return;
+            }
+            for (int i = 0; i < donorInstance.Length; i++)
+            {
+                if (donorInstance[i] != 0) continue;
+                donorSession[i] = player.actualClientId;
+                donorInstance[i] = instance;
+                return;
+            }
+        }
+
+        void PruneMemory(StartOfRound round)
+        {
+            int live = 0;
+            if (round != null && round.allPlayerScripts != null)
+            {
+                for (int i = 0; i < round.allPlayerScripts.Length && live < liveDonors.Length; i++)
+                {
+                    PlayerControllerB player = round.allPlayerScripts[i];
+                    if (!DonorPresent(player)) continue;
+                    liveDonors[live] = player.actualClientId;
+                    live++;
+                }
+            }
+            int held = 0;
+            RoundManager manager = RoundManager.Instance;
+            if (manager != null && manager.SpawnedEnemies != null)
+            {
+                for (int i = 0; i < manager.SpawnedEnemies.Count && held < heldDonors.Length; i++)
+                {
+                    MaskedPlayerEnemy mimic = manager.SpawnedEnemies[i] as MaskedPlayerEnemy;
+                    if (mimic == null || mimic.isEnemyDead || mimic.mimickingPlayer == null) continue;
+                    heldDonors[held] = mimic.mimickingPlayer.actualClientId;
+                    held++;
+                }
+            }
+            int used = book.CopyUsed(usedDonors);
+            for (int i = 0; i < used; i++)
+            {
+                if (MimicMemory.RetainProfile(usedDonors[i], liveDonors, live, heldDonors, held)) continue;
+                book.Release(usedDonors[i]);
+            }
+        }
+
         static bool ConnectedPlayer(PlayerControllerB player)
         {
+            return DonorPresent(player) && player.isPlayerControlled && !player.isPlayerDead;
+        }
+
+        static bool DonorPresent(PlayerControllerB player)
+        {
             NetworkManager network = NetworkManager.Singleton;
-            return player != null && player.isPlayerControlled && !player.isPlayerDead
-                && player.IsSpawned && network != null && network.IsServer
+            return player != null && player.IsSpawned && network != null && network.IsServer
                 && network.ConnectedClients.ContainsKey(player.actualClientId);
         }
 
@@ -387,6 +453,7 @@ namespace CEGACompany
             {
                 PlayerControllerB player = round.allPlayerScripts[i];
                 if (!ConnectedPlayer(player)) continue;
+                NoteConnection(player);
                 MemoryProfile profile = book.Open(player.actualClientId);
                 if (profile == null) continue;
                 int mode = player.isCrouching ? 2 : player.isSprinting ? 1 : Slow(player) ? 3 : 0;
@@ -405,26 +472,33 @@ namespace CEGACompany
         {
             if (pausedAgent != null && (now >= pauseUntil || pausedMimic == null || pausedMimic.isEnemyDead || pausedMimic.targetPlayer != null || pausedMimic.inSpecialAnimation || SceneRunning(pausedMimic)))
             {
-                pausedAgent.isStopped = false;
+                if (pauseOwned && pausedAgent != null) pausedAgent.isStopped = false;
                 pausedAgent = null;
                 pausedMimic = null;
+                pauseOwned = false;
             }
             RoundManager manager = RoundManager.Instance;
             if (manager.SpawnedEnemies == null) return;
             for (int i = 0; i < manager.SpawnedEnemies.Count; i++)
             {
                 MaskedPlayerEnemy mimic = manager.SpawnedEnemies[i] as MaskedPlayerEnemy;
-                if (mimic == null || mimic.isEnemyDead || !ConnectedPlayer(mimic.mimickingPlayer)) continue;
+                if (mimic == null || mimic.isEnemyDead || !DonorPresent(mimic.mimickingPlayer)) continue;
                 ulong donor = mimic.mimickingPlayer.actualClientId;
                 MemoryProfile profile = book.Find(donor);
                 MemoryPhase phase = PhaseOf(mimic);
                 MemoryAct act = MimicMemory.Choose(profile, donor, donor, phase, true, routeSteering.Value, now, NextRoll());
                 if (act == MemoryAct.None) continue;
-                if (act == MemoryAct.Pause && pausedAgent == null && mimic.agent != null)
+                if (act == MemoryAct.Crouch || act == MemoryAct.Glance)
+                {
+                    UncannyStats.Unsupported++;
+                    continue;
+                }
+                if (act == MemoryAct.Pause && pausedAgent == null && mimic.agent != null && mimic.agent.enabled && mimic.agent.isOnNavMesh)
                 {
                     pausedAgent = mimic.agent;
                     pausedMimic = mimic;
                     pauseUntil = now + 0.6f;
+                    pauseOwned = !pausedAgent.isStopped;
                     pausedAgent.isStopped = true;
                 }
                 else if (act == MemoryAct.Toward && routeSteering.Value && mimic.agent != null)
@@ -753,12 +827,18 @@ namespace CEGACompany
             byte sound;
             byte gap;
             if (!BaitWire.Read(buffer, out roundId, out eventId, out objectId, out sound, out gap)) return;
-            if (eventId == current.lastBaitEvent) return;
-            current.lastBaitEvent = eventId;
             StartOfRound round = StartOfRound.Instance;
             if (round == null || round.randomMapSeed != roundId) return;
             EnemyAI enemy = FindEnemy(objectId);
             if (enemy == null) return;
+            for (int i = 0; i < current.recentBaitCount; i++) if (current.recentBait[i] == eventId) return;
+            current.lastBaitEvent = eventId;
+            if (current.recentBaitCount < current.recentBait.Length) current.recentBait[current.recentBaitCount++] = eventId;
+            else
+            {
+                for (int i = 1; i < current.recentBait.Length; i++) current.recentBait[i - 1] = current.recentBait[i];
+                current.recentBait[current.recentBait.Length - 1] = eventId;
+            }
             current.PlayBait(enemy, (BaitSound)sound, Time.time);
             if ((BaitSound)sound == BaitSound.MeowDouble) current.pendingAt = Time.time + BaitWire.GapSeconds(gap);
         }

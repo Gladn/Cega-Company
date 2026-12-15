@@ -118,7 +118,12 @@ namespace CEGACompany
             string p99 = window.Valid ? window.P99Ms.ToString() : "unavailable";
             string ram = memory.WorkingSetKnown ? Mib(memory.WorkingSetBytes) : "unavailable";
             string managed = memory.ManagedKnown ? Mib(memory.ManagedBytes) : "unavailable";
-            return "fps=" + fps + " low=" + low + " p95ms=" + p95 + " p99ms=" + p99 + " ram=" + ram + " managed=" + managed;
+            return "fps=" + fps + " low=" + low + " p95ms=" + p95 + " p99ms=" + p99
+                + " samples=" + window.Samples.ToString()
+                + " seconds=" + window.Seconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)
+                + " filtered=" + window.Filtered.ToString()
+                + " overflow=" + window.Overflow.ToString()
+                + " ram=" + ram + " managed=" + managed;
         }
 
         internal static string Mib(long bytes)

@@ -21,6 +21,8 @@ namespace CEGACompany
         }
 
         private static readonly Dictionary<string, Bag> bags = new Dictionary<string, Bag>();
+        private static readonly Queue<byte[]> outbound = new Queue<byte[]>();
+        private static readonly Queue<ulong> outboundClient = new Queue<ulong>();
         private static CustomMessagingManager handled;
         private static NetworkManager boundManager;
         private static int buffered;
@@ -51,6 +53,8 @@ namespace CEGACompany
                 announced = false;
                 bags.Clear();
                 buffered = 0;
+                outbound.Clear();
+                outboundClient.Clear();
                 VoiceLibrary.EndConnection();
                 return;
             }
@@ -84,6 +88,7 @@ namespace CEGACompany
                 PublishShelf(manager);
                 announced = true;
             }
+            Pump(manager);
             if (bags.Count == 0) return;
             List<string> expired = new List<string>();
             foreach (KeyValuePair<string, Bag> entry in bags)
@@ -153,7 +158,7 @@ namespace CEGACompany
                 if (shelf[i].PeerId != VoiceLibrary.LocalPeer) continue;
                 byte[][] parts = VoiceLibrary.PackPhrase(shelf[i], 2, 0);
                 if (parts == null) continue;
-                for (int part = 0; part < parts.Length; part++) Send(manager, NetworkManager.ServerClientId, parts[part]);
+                for (int part = 0; part < parts.Length; part++) Enqueue(NetworkManager.ServerClientId, parts[part]);
             }
         }
 
@@ -175,6 +180,23 @@ namespace CEGACompany
             {
                 if (clients[i] == manager.LocalClientId) continue;
                 for (int part = 0; part < chunks.Length; part++) Send(manager, clients[i], chunks[part]);
+            }
+        }
+
+        private static void Enqueue(ulong clientId, byte[] payload)
+        {
+            if (payload == null || outbound.Count >= 256) return;
+            outbound.Enqueue(payload);
+            outboundClient.Enqueue(clientId);
+        }
+
+        private static void Pump(NetworkManager manager)
+        {
+            int sent = 0;
+            while (sent < 4 && outbound.Count > 0 && outboundClient.Count > 0)
+            {
+                Send(manager, outboundClient.Dequeue(), outbound.Dequeue());
+                sent++;
             }
         }
 

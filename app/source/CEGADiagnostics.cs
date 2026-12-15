@@ -12,7 +12,7 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.diagnostics", "CEGA Diagnostics", "1.4.11")]
+    [BepInPlugin("cega.company.diagnostics", "CEGA Diagnostics", "1.4.12")]
     [BepInDependency("cega.company.runtimefixes", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("LethalCompanyModding.ShipInventoryUpdated", BepInDependency.DependencyFlags.SoftDependency)]
     public sealed class DiagnosticsPlugin : BaseUnityPlugin
@@ -172,10 +172,13 @@ namespace CEGACompany
             shot.Phase = Phase(round);
             shot.Moon = Moon(round);
             shot.Seed = seed;
-            shot.Scene = round == null ? "" : "round";
+            string sceneName = "";
+            try { sceneName = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name; }
+            catch (Exception) { sceneName = ""; }
+            shot.Scene = sceneName ?? "";
             shot.Frame = Time.frameCount;
             shot.MonotonicMs = (long)(Time.realtimeSinceStartup * 1000f);
-            shot.Status = round == null ? "unknown" : "ready";
+            shot.Status = string.IsNullOrEmpty(shot.Scene) ? "unknown" : "partial";
             Published = shot;
             outbox.Role = shot.Role;
             outbox.Phase = shot.Phase;
@@ -199,7 +202,10 @@ namespace CEGACompany
             lock (UnityGate)
             {
                 if (unityStack == null || unityMessage != message) return null;
-                return unityStack;
+                string matched = unityStack;
+                unityStack = null;
+                unityMessage = null;
+                return matched;
             }
         }
 

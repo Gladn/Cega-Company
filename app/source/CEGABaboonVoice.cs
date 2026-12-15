@@ -11,7 +11,7 @@ using UnityEngine.AI;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.baboonvoice", "CEGA Baboon Voice", "1.0.1")]
+    [BepInPlugin("cega.company.baboonvoice", "CEGA Baboon Voice", "1.0.2")]
     public sealed class BaboonVoice : BaseUnityPlugin
     {
         const int AggressiveCalm = 0;
@@ -327,24 +327,25 @@ namespace CEGACompany
             Vector3 desired = bird.transform.position + away.normalized * step;
             float moved = mind.HasGoal ? (desired - mind.Goal).sqrMagnitude : 100f;
             if (!BaboonFearMath.Due(now, mind.NextRoute, moved, entered)) return;
-            if (!Aim(agent, bird.transform.position, desired, away)) return;
+            mind.NextRoute = now + 0.5f;
+            if (!Aim(agent, bird.transform.position, desired, away))
+            {
+                mind.NextRoute = now + 1f;
+                return;
+            }
             mind.Goal = desired;
             mind.HasGoal = true;
-            mind.NextRoute = now + 0.5f;
         }
 
         static bool Aim(NavMeshAgent agent, Vector3 from, Vector3 desired, Vector3 away)
         {
-            Vector3[] options = new Vector3[4];
-            options[0] = desired;
             Vector3 side = Vector3.Cross(Vector3.up, away.normalized);
-            options[1] = from + side * 8f;
-            options[2] = from - side * 8f;
-            options[3] = from - away.normalized * 8f;
+            Vector3[] options = new Vector3[] { desired, from + side * 8f, from - side * 8f };
+            int mask = agent.areaMask;
             for (int i = 0; i < options.Length; i++)
             {
                 NavMeshHit hit;
-                if (!NavMesh.SamplePosition(options[i], out hit, 2f, NavMesh.AllAreas)) continue;
+                if (!NavMesh.SamplePosition(options[i], out hit, 2f, mask)) continue;
                 pathRequests++;
                 if (agent.SetDestination(hit.position)) return true;
                 pathFailures++;

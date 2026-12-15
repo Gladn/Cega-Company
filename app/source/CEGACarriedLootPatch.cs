@@ -28,6 +28,11 @@ namespace CEGACompany
             public GameObject Visual;
             public Item Item;
             public bool Dropped;
+            public bool Failed;
+            public bool Priced;
+            public bool Unsupported;
+            public int Tries;
+            public NetworkObject Spawned;
             public int ShownValue;
             public int DroppedValue;
             public int SyncGeneration;
@@ -99,9 +104,14 @@ namespace CEGACompany
             {
                 if (carry.Visual != null) UnityEngine.Object.Destroy(carry.Visual);
                 carry.Visual = null;
+                carry.Posed = false;
+                carry.Unsupported = false;
+                carry.Tries = 0;
                 return;
             }
-            if (carry.Visual != null) return;
+            if (carry.Visual != null || carry.Unsupported) return;
+            if (Time.time < carry.NextSearch) return;
+            carry.NextSearch = Time.time + 0.5f;
             StartOfRound round = StartOfRound.Instance;
             int index = IndexFor(enemy.NetworkObjectId);
             if (round == null || round.allItemsList == null || index < 0 || index >= round.allItemsList.itemsList.Count) return;
@@ -109,7 +119,13 @@ namespace CEGACompany
             Transform holder = FindHolder(enemy.transform);
             if (item == null || item.spawnPrefab == null || holder == null) return;
             carry.Visual = BuildVisual(item.spawnPrefab, holder);
-            if (carry.Visual != null && enemy.creatureAnimator != null)
+            if (carry.Visual == null)
+            {
+                carry.Tries++;
+                if (carry.Tries >= 8) carry.Unsupported = true;
+                return;
+            }
+            if (enemy.creatureAnimator != null)
             {
                 enemy.creatureAnimator.SetTrigger("HoldOneItem");
                 carry.Posed = true;
@@ -123,28 +139,38 @@ namespace CEGACompany
             Vector3 spot = carry.Visual != null ? carry.Visual.transform.position : __instance.transform.position;
             if (carry.Visual != null) UnityEngine.Object.Destroy(carry.Visual);
             carry.Visual = null;
-            if (!__instance.IsServer || carry.Dropped || carry.Item == null || carry.Item.spawnPrefab == null) return;
-            carry.Dropped = true;
+            if (!__instance.IsServer || carry.Failed || carry.Item == null || carry.Item.spawnPrefab == null) return;
             SendCarry(__instance.NetworkObjectId, 0, true);
+            if (!carry.Dropped)
+            {
             GameObject created = UnityEngine.Object.Instantiate(carry.Item.spawnPrefab, spot, Quaternion.identity);
             GrabbableObject loot = created.GetComponent<GrabbableObject>();
             NetworkObject net = created.GetComponent<NetworkObject>();
             if (loot == null || net == null)
             {
                 UnityEngine.Object.Destroy(created);
+                carry.Failed = true;
                 return;
             }
             try { net.Spawn(true); }
             catch (Exception)
             {
                 UnityEngine.Object.Destroy(created);
+                carry.Failed = true;
                 return;
             }
-            loot.SetScrapValue(carry.DroppedValue);
-            loot.startFallingPosition = spot;
-            loot.FallToGround(false, false, spot);
+            carry.Dropped = true;
+            carry.Spawned = net;
+            }
+            if (carry.Spawned == null || carry.Priced) return;
+            carry.Priced = true;
+            GrabbableObject droppedLoot = carry.Spawned.GetComponent<GrabbableObject>();
+            if (droppedLoot == null) return;
+            droppedLoot.SetScrapValue(carry.DroppedValue);
+            droppedLoot.startFallingPosition = spot;
+            droppedLoot.FallToGround(false, false, spot);
             if (RoundManager.Instance != null)
-                RoundManager.Instance.SyncScrapValuesClientRpc(new[] { new NetworkObjectReference(net) }, new[] { carry.DroppedValue });
+                RoundManager.Instance.SyncScrapValuesClientRpc(new[] { new NetworkObjectReference(carry.Spawned) }, new[] { carry.DroppedValue });
         }
 
         private static void Pose(MaskedPlayerEnemy enemy, Carry carry)
@@ -232,6 +258,7 @@ namespace CEGACompany
         }
 
         static readonly Dictionary<ulong, int> sharedIndex = new Dictionary<ulong, int>();
+        static readonly List<ulong> tombs = new List<ulong>();
 
         static int IndexFor(ulong id)
         {
@@ -300,8 +327,11 @@ namespace CEGACompany
             {
                 sharedIndex.Remove(id);
                 seenCarry.Remove(id);
+                if (!tombs.Contains(id)) tombs.Add(id);
+                if (tombs.Count > 32) tombs.RemoveAt(0);
                 return;
             }
+            if (tombs.Contains(id)) return;
             sharedIndex[id] = index;
             if (!seenCarry.Contains(id)) seenCarry.Add(id);
         }

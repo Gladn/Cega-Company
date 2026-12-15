@@ -162,6 +162,25 @@ static class UncannyHarness
         UncannyStats.Bait = 2;
         string summary = UncannyStats.Summary();
         Assert(summary.IndexOf("bait=2") >= 0 && summary.IndexOf("steam") < 0, "Diagnostics stay aggregate");
+        MemoryBook shelf = new MemoryBook();
+        MemoryProfile hostProfile = shelf.Open(0UL);
+        Assert(hostProfile != null && shelf.Find(0UL) == hostProfile, "Host zero is a real profile");
+        Assert(shelf.Open(0UL) == hostProfile, "Host zero is not opened twice");
+        MemoryBook fresh = new MemoryBook();
+        Assert(fresh.ReleaseExcept(new ulong[] { 4UL }, 1) == 0, "An empty book frees nothing");
+        fresh.Open(4UL);
+        fresh.Open(5UL);
+        Assert(fresh.ReleaseExcept(new ulong[] { 4UL }, 1) == 1, "A disconnected profile is freed");
+        Assert(fresh.Find(4UL) != null && fresh.Find(5UL) == null, "The remaining player keeps the slot");
+        shelf.Release(0UL);
+        Assert(shelf.Find(0UL) == null, "A released profile is free");
+        Assert(shelf.Open(0UL).Observations == 0, "The next connection starts empty");
+        ulong[] live = { 0UL };
+        ulong[] held = { 4UL };
+        Assert(MimicMemory.RetainProfile(0UL, live, 1, held, 1), "A connected host keeps a profile");
+        Assert(MimicMemory.RetainProfile(4UL, live, 1, held, 1), "A mimic keeps a dead donor");
+        Assert(!MimicMemory.RetainProfile(9UL, live, 1, held, 1), "A disconnected donor keeps a slot");
+        Assert(MimicMemory.Choose(hostProfile, 1UL, 2UL, MemoryPhase.Imitate, true, false, 100f, 1) == MemoryAct.None, "Two different donors still applied a habit");
         Console.WriteLine("PASS");
     }
 }

@@ -170,6 +170,23 @@ namespace CEGACompany
             return false;
         }
 
+        public static bool RetainProfile(ulong id, ulong[] live, int liveCount, ulong[] held, int heldCount)
+        {
+            if (live != null)
+            {
+                int count = liveCount < 0 ? 0 : liveCount;
+                if (count > live.Length) count = live.Length;
+                for (int i = 0; i < count; i++) if (live[i] == id) return true;
+            }
+            if (held != null)
+            {
+                int count = heldCount < 0 ? 0 : heldCount;
+                if (count > held.Length) count = held.Length;
+                for (int i = 0; i < count; i++) if (held[i] == id) return true;
+            }
+            return false;
+        }
+
         public static MemoryAct Choose(MemoryProfile profile, ulong appearanceDonor, ulong behaviourDonor, MemoryPhase phase, bool enabled, bool routes, float now, int roll)
         {
             if (!enabled || profile == null) return MemoryAct.None;
@@ -246,6 +263,32 @@ namespace CEGACompany
             return null;
         }
 
+        public int ReleaseExcept(ulong[] keep, int count)
+        {
+            int freed = 0;
+            for (int i = 0; i < profiles.Length; i++)
+            {
+                MemoryProfile profile = profiles[i];
+                if (profile == null || !profile.Used) continue;
+                bool held = false;
+                int limit = keep == null ? 0 : count;
+                for (int k = 0; k < limit; k++) if (keep[k] == profile.SessionId) held = true;
+                if (held) continue;
+                profile.Used = false;
+                freed++;
+            }
+            return freed;
+        }
+
+        public void Release(ulong sessionId)
+        {
+            for (int i = 0; i < profiles.Length; i++)
+            {
+                MemoryProfile profile = profiles[i];
+                if (profile != null && profile.Used && profile.SessionId == sessionId) profile.Used = false;
+            }
+        }
+
         public void ClearRoutes()
         {
             for (int i = 0; i < profiles.Length; i++) MimicMemory.ClearRoutes(profiles[i]);
@@ -257,6 +300,20 @@ namespace CEGACompany
             {
                 if (profiles[i] != null) profiles[i].Used = false;
             }
+        }
+
+        public int CopyUsed(ulong[] ids)
+        {
+            if (ids == null) return 0;
+            int count = 0;
+            for (int i = 0; i < profiles.Length && count < ids.Length; i++)
+            {
+                MemoryProfile profile = profiles[i];
+                if (profile == null || !profile.Used) continue;
+                ids[count] = profile.SessionId;
+                count++;
+            }
+            return count;
         }
 
         public int Used

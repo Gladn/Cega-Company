@@ -12,6 +12,7 @@ namespace CEGACompany
         public static int Phantoms;
         public static int NavFails;
         public static int AdapterErrors;
+        public static int Unsupported;
         public static int Profiles;
         public static int SkipGate;
         public static int SkipInterval;
@@ -54,6 +55,7 @@ namespace CEGACompany
             Phantoms = 0;
             NavFails = 0;
             AdapterErrors = 0;
+            Unsupported = 0;
             Profiles = 0;
             SkipGate = 0;
             SkipInterval = 0;

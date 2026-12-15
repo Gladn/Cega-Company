@@ -22,6 +22,8 @@ function project(value, fields) {
   return result
 }
 
+export const excludedReportSections = ['HazardInfo','BeeInfo','EggInfo','KnifeInfo','ShotgunInfo','EventInfo','ShopSales','FurnitureInfo','GiftBoxesOpened']
+
 export function projectSessionReport(report) {
   const result = project(report, numeric)
   if (!report || typeof report !== 'object') return result

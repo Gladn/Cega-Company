@@ -75,7 +75,9 @@ test('day reports preserve gameplay fields without exporting player identity', (
     MoonInfo: { Name: 'Assurance' },
     PerformanceInfo: { CollectedTotal: 7e2 },
     IndoorSpawns: [{ Enemy: 'Bracken', SpawnPosition: [1, -2, 3] }],
-    SpawnedItems: [{ ItemType: 'Shovel', Value: 20 }]
+    SpawnedItems: [{ ItemType: 'Shovel', Value: 20 }],
+    HazardInfo: { Turrets: 2 },
+    GiftBoxesOpened: 4
   }
   const payload = projectSessionReport(report)
   assert.deepEqual(payload.Players, { 'player-1': { Alive: false, CauseOfDeath: 'Gravity' } })
@@ -84,5 +86,7 @@ test('day reports preserve gameplay fields without exporting player identity', (
   assert.deepEqual(payload.PerformanceInfo, report.PerformanceInfo)
   assert.deepEqual(payload.MoonInfo, report.MoonInfo)
   assert.equal(payload.Seed, -10)
+  assert.equal(payload.HazardInfo, undefined)
+  assert.equal(payload.GiftBoxesOpened, undefined)
   assert.deepEqual(projectSessionReport(payload), payload)
 })
