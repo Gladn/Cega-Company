@@ -70,6 +70,7 @@ export function openStore(path) {
     );
     CREATE INDEX IF NOT EXISTS events_received ON events (received_at);
     CREATE INDEX IF NOT EXISTS events_session ON events (session_id, received_at);
+    CREATE INDEX IF NOT EXISTS reports_session ON reports (session_id, received_at);
     CREATE INDEX IF NOT EXISTS participants_session ON participants (session_id);
   `)
   ensureColumn(db, 'sessions', 'client_ip')
@@ -101,6 +102,13 @@ export function openStore(path) {
       client_ip = COALESCE(excluded.client_ip, participants.client_ip)`)
   const insertReport = db.prepare(`INSERT INTO reports (report_id, session_id, run_id, day_id, received_at, body)
     VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(report_id) DO NOTHING`)
+  const exportParticipants = db.prepare(`SELECT peer_id, role, product_version, lock_hash, connected_at
+    FROM participants WHERE session_id = ? ORDER BY connected_at, peer_id`)
+  const exportEvents = db.prepare(`SELECT event_id, peer_id, batch_id, sequence, level, source, message, utc,
+    role, phase, moon, seed, received_at, fingerprint, repeats FROM events
+    WHERE session_id = ? ORDER BY received_at, event_id, peer_id`)
+  const exportReports = db.prepare(`SELECT report_id, run_id, day_id, received_at, body FROM reports
+    WHERE session_id = ? ORDER BY received_at, report_id`)
   return {
     saveInstall(installId, tokenHash, peerId, createdAt) {
       const existing = db.prepare('SELECT install_id, revoked FROM installs WHERE install_id = ?').get(installId)
@@ -165,6 +173,17 @@ export function openStore(path) {
     listSessions(limit) {
       return db.prepare(`SELECT session_id, peer_id, role, product_version, lock_hash, created_at, client_ip
         FROM sessions ORDER BY created_at DESC LIMIT ?`).all(limit)
+    },
+    listGameSessionsForExport(limit) {
+      return db.prepare(`SELECT session_id, peer_id, role, product_version, lock_hash, created_at, last_activity_at
+        FROM sessions WHERE session_id NOT LIKE 'menu-%' ORDER BY created_at DESC, session_id DESC LIMIT ?`).all(limit)
+    },
+    listExportParticipants(sessionId) { return exportParticipants.all(sessionId) },
+    iterateExportEvents(sessionId) { return exportEvents.iterate(sessionId) },
+    *iterateExportReports(sessionId) {
+      for (const { body, ...metadata } of exportReports.iterate(sessionId)) {
+        yield { ...metadata, report: JSON.parse(body) }
+      }
     },
     listEvents(sessionId, limit, offset) {
       return db.prepare(`SELECT event_id, peer_id, level, source, message, utc, repeats, fingerprint, received_at

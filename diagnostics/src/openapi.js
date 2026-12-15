@@ -209,6 +209,24 @@ export const openApi = {
         }
       }
     },
+    '/api/v1/admin/sessions/archive.zip': {
+      get: {
+        summary: 'Скачать ZIP с логами последних игр',
+        description: 'В архив входят сохранённые события, участники и дневные отчёты. Сессии главного меню пропускаются.',
+        security: [{ adminToken: [] }],
+        parameters: [{ name: 'count', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 40, default: 5 } }],
+        responses: {
+          '200': {
+            description: 'ZIP с доступными сессиями. Если игр меньше запрошенного числа, архив содержит только доступные.',
+            headers: { 'Content-Disposition': { schema: { type: 'string' } } },
+            content: { 'application/zip': { schema: { type: 'string', format: 'binary' } } }
+          },
+          '400': { description: 'Количество игр должно быть целым числом от 1 до 40' },
+          '401': { description: 'Нужен токен администратора' },
+          '409': { description: 'Сервер уже формирует архив. Повторите после завершения загрузки.' }
+        }
+      }
+    },
     '/api/v1/admin/sessions/{sessionId}': {
       get: {
         summary: 'Сессия, её ошибки и отчёты',

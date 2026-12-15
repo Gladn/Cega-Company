@@ -8,5 +8,11 @@
   "scripts": {
     "start": "node src/server.js",
     "test": "node --test"
+  },
+  "dependencies": {
+    "yazl": "3.3.1"
+  },
+  "devDependencies": {
+    "yauzl": "3.2.0"
   }
 }
