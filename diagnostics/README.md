@@ -10,9 +10,11 @@
 
 ## Кеш модов
 
-Пункт 9 запрашивает `/api/v1/package-cache/<ключ>/package-cache.zip` и соседний файл `package-cache.zip.sha256`. Ключ вычисляет `Get-CegaPackageCacheKey` из `app/source/PackageCache.ps1` по идентификаторам из `MODS-LOCK.txt`, исключая встроенный голосовой пакет `Y4NGZ313-Y4NGZContent`.
+Установка через CEGA API запрашивает `/api/v1/package-cache/<ключ>/package-cache.zip` и соседний файл `package-cache.zip.sha256`. Ключ вычисляет `Get-CegaPackageCacheKey` из `app/source/PackageCache.ps1` по идентификаторам из `MODS-LOCK.txt`, исключая встроенный голосовой пакет `Y4NGZ313-Y4NGZContent`.
 
-Положите оба файла в `/opt/cega-diagnostics/downloads/<ключ>/`. ZIP должен содержать ровно скачиваемые пакеты по путям `package-cache/<идентификатор>.zip`. Проверочный файл использует формат `sha256sum` для `package-cache.zip`. Сначала загрузите архив во временный файл и проверьте его SHA-256. Nginx отдаёт файлы из этого каталога на чтение и поддерживает диапазоны для докачки.
+Пароли задаются в `/opt/cega-diagnostics/private/package-cache.env`. Для чтения используется `CEGA_CACHE_DOWNLOAD_PASSWORD`, для публикации `CEGA_CACHE_UPLOAD_PASSWORD`. Оба передаются в заголовке `Authorization: Bearer …` и состоят из 64 строчных шестнадцатеричных символов.
+
+Загрузка идёт через `PUT /api/v1/package-cache/<ключ>/upload` порциями до 16 МиБ. Заголовки `Upload-Offset`, `Upload-Length` и `X-Archive-SHA256` задают смещение, полный размер и SHA-256 целого ZIP. `HEAD` на том же маршруте возвращает смещение для продолжения. После последней части API проверяет SHA-256 и публикует ZIP вместе с контрольной суммой. ZIP должен содержать пакеты по путям `package-cache/<идентификатор>.zip`. Опубликованный ключ защищён от перезаписи.
 
 ## CI
 

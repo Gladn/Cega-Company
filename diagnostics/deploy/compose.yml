@@ -15,6 +15,7 @@ services:
     volumes:
       - diagnostics-data:/data
       - ./private:/run/secrets:ro
+      - ./downloads:/srv/cega-package-cache
     networks:
       cega-edge:
         aliases:
@@ -36,7 +37,6 @@ services:
     volumes:
       - ./deploy/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./private:/etc/nginx/private:ro
-      - ./downloads:/srv/cega-package-cache:ro
     tmpfs:
       - /var/cache/nginx
       - /var/run

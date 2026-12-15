@@ -100,10 +100,10 @@ $version.version=$nextVersion
 $nextPayload=Get-CegaPayloadRoot $nextSource
 Write-CegaJson (Join-Path $nextPayload 'version.json') $version
 $nextArtifacts=Join-Path $fixture 'next-artifacts'
-& (Join-Path $nextPayload 'source/New-Release.ps1') -ReleaseRoot $nextSource -OutputDirectory $nextArtifacts -UpdatedDate '2026-12-13'
+& (Join-Path $nextPayload 'source/New-Release.ps1') -ReleaseRoot $nextSource -OutputDirectory $nextArtifacts -UpdatedDate '2026-12-15' -PowerShellOnly
 $archiveFiles=@((Get-ChildItem -LiteralPath $nextArtifacts -Force).Name | Sort-Object)
-Assert-True (($archiveFiles -join '|') -eq 'CegaCompany.zip|CegaCompany.zip.sha256') 'Packaging generated extra release assets.'
-$fakeZip=Join-Path $nextArtifacts 'CegaCompany.zip'
+Assert-True (($archiveFiles -join '|') -eq 'CegaCompany-PowerShell.zip|CegaCompany-PowerShell.zip.sha256') 'Packaging generated extra release assets.'
+$fakeZip=Join-Path $nextArtifacts 'CegaCompany-PowerShell.zip'
 $fake=[pscustomobject]@{Version=$nextVersion;Tag=('v'+$nextVersion);ZipUrl='https://github.com/Gladn/Cega-Company/releases/download/v1.02/CegaCompany.zip';HashUrl='https://github.com/Gladn/Cega-Company/releases/download/v1.02/CegaCompany.zip.sha256';Digest='sha256:'+(Get-FileHash $fakeZip).Hash.ToLowerInvariant()}
 $script:installCalls=0; $script:downloadCalls=0; $script:failInstall=$false; $script:corruptHash=$false
 function Get-CegaLatestRelease($Config) { return $fake }
@@ -125,11 +125,15 @@ New-Item -ItemType Directory -Path $app | Out-Null
 Set-Content -LiteralPath (Join-Path $app 'Lethal_Company_Mods.md') -Value 'Previous mod list'
 Set-Content -LiteralPath (Join-Path $app 'README.md') -Value 'Previous README'
 Set-Content -LiteralPath (Join-Path $app 'notes.txt') -Value 'Personal file'
-$next=Install-CegaUpdate $app $repo $game
+$receiptPath=Join-Path $game 'CegaCompany-install.json'
+Write-CegaJson $receiptPath @{product='Cega Company';version='1.00'}
+$receiptHash=(Get-FileHash $receiptPath).Hash
+$script:failInstall=$true
+$next=Install-CegaUpdate $app $repo
 Assert-True ($next -is [string]) 'Update leaked command output into the returned path.'
 Assert-True ((Get-CegaVersion $next).version -eq $nextVersion) 'Updated files were not selected.'
 Assert-True ((Get-CegaActiveRelease $app $repo) -eq $next) 'Active pointer not switched.'
-Assert-True ((Get-CegaInstalledVersion $game) -eq $nextVersion) 'Updated game receipt missing.'
+Assert-True ($script:installCalls -eq 0 -and (Get-FileHash $receiptPath).Hash -eq $receiptHash) 'Update touched the game installation.'
 foreach ($name in @('Lethal_Company_Mods.md','README.md')) {
     Assert-True ((Get-FileHash (Join-Path $app $name)).Hash -eq (Get-FileHash (Join-Path $next $name)).Hash) "Public $name was left stale."
 }
@@ -139,7 +143,7 @@ $releaseCount = @(Get-ChildItem -LiteralPath $releaseParent -Force -Directory).C
 Remove-Item -LiteralPath (Join-Path $app '.cega/active.json') -Force
 $script:downloadCalls = 0
 $calls = $script:installCalls
-$reused = Install-CegaUpdate $app $repo $game
+$reused = Install-CegaUpdate $app $repo
 Assert-True ($reused -eq $next) 'Repeated update did not reuse the extracted release.'
 Assert-True ($script:installCalls -eq $calls) 'Repeated update installed the same build again.'
 Assert-True ($script:downloadCalls -eq 0) 'Repeated update downloaded the same build again.'
@@ -150,8 +154,8 @@ Assert-True ($activeReceipt.schemaVersion -eq 1 -and $activeReceipt.installId) '
 Write-Host 'PASS: repeated update reuses the checked release and does not install it again.'
 Set-Content -LiteralPath (Join-Path $app 'Lethal_Company_Mods.md') -Value 'Stale list with current installer'
 Remove-Item -LiteralPath (Join-Path $app 'README.md')
-$again=Install-CegaUpdate $app (Get-CegaPayloadRoot $next) $game
-Assert-True ($null -eq $again -and $script:installCalls -eq 1) 'Up-to-date update reinstalled unexpectedly.'
+$again=Install-CegaUpdate $app (Get-CegaPayloadRoot $next)
+Assert-True ($null -eq $again -and $script:installCalls -eq 0) 'Up-to-date update reinstalled unexpectedly.'
 foreach ($name in @('Lethal_Company_Mods.md','README.md')) {
     Assert-True ((Get-FileHash (Join-Path $app $name)).Hash -eq (Get-FileHash (Join-Path $next $name)).Hash) "Current installer did not restore $name."
 }
@@ -168,27 +172,21 @@ New-Item -ItemType Directory -Path $legacyApp -Force | Out-Null
 Copy-Item (Join-Path $repo 'version.json') -Destination $legacyApp
 Copy-Item (Join-Path $next 'START.cmd') -Destination $legacyHome
 Set-Content -LiteralPath (Join-Path $legacyHome 'Lethal_Company_Mods.md') -Value 'Stale list at the launcher root'
-$legacyNext=Install-CegaUpdate $legacyApp $legacyApp $game
+$legacyNext=Install-CegaUpdate $legacyApp $legacyApp
 Assert-True ((Get-FileHash (Join-Path $legacyHome 'Lethal_Company_Mods.md')).Hash -eq (Get-FileHash (Join-Path $legacyNext 'Lethal_Company_Mods.md')).Hash) 'Legacy clean layout put the list under app instead of next to START.cmd.'
 Assert-True (!(Test-Path (Join-Path $legacyApp 'Lethal_Company_Mods.md'))) 'Legacy clean layout created a second visible mod list.'
 Write-Host 'PASS: legacy app/.cega updates documents next to the root launcher.'
 
-$script:failInstall=$true
-$failedApp=Join-Path $fixture 'failed-app'
-New-Item -ItemType Directory -Path $failedApp | Out-Null
-Set-Content -LiteralPath (Join-Path $failedApp 'Lethal_Company_Mods.md') -Value 'Previous mod list'
-Write-CegaJson (Join-Path $game 'CegaCompany-install.json') @{product='Cega Company';version='1.00'}
-Assert-Fails { Install-CegaUpdate $failedApp $repo $game } 'Failed install was activated.'
-Assert-True (!(Test-Path (Join-Path $failedApp '.cega/active.json'))) 'Failed install changed active release.'
-Assert-True ((Get-Content (Join-Path $failedApp 'Lethal_Company_Mods.md')) -eq 'Previous mod list') 'Failed install changed the visible mod list.'
 $script:failInstall=$false; $script:corruptHash=$true
 $corruptApp=Join-Path $fixture 'corrupt-app'
 New-Item -ItemType Directory -Path $corruptApp | Out-Null
 Set-Content -LiteralPath (Join-Path $corruptApp 'Lethal_Company_Mods.md') -Value 'Previous mod list'
 $calls=$script:installCalls
-Assert-Fails { Install-CegaUpdate $corruptApp $repo $game } 'Corrupt ZIP checksum accepted.'
+Assert-Fails { Install-CegaUpdate $corruptApp $repo } 'Corrupt ZIP checksum accepted.'
 Assert-True ($script:installCalls -eq $calls) 'Install ran after checksum failure.'
-Write-Host 'PASS: failed install keeps old activation; checksum failure blocks installation.'
+Assert-True (!(Test-Path (Join-Path $corruptApp '.cega/active.json'))) 'Bad ZIP changed the active release.'
+Assert-True ((Get-Content (Join-Path $corruptApp 'Lethal_Company_Mods.md')) -eq 'Previous mod list') 'Bad ZIP changed the visible mod list.'
+Write-Host 'PASS: checksum failure keeps old installer files.'
 
 $tamper=Join-Path $fixture 'tamper'
 Expand-CegaRelease $sourceZip $tamper

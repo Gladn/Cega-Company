@@ -9,7 +9,9 @@ export const openApi = {
   components: {
     securitySchemes: {
       writeToken: { type: 'http', scheme: 'bearer', description: 'Токен записи игрового клиента.' },
-      adminToken: { type: 'http', scheme: 'bearer', description: 'Токен чтения журналов. Его нет в сборке.' }
+      adminToken: { type: 'http', scheme: 'bearer', description: 'Токен чтения журналов. Его нет в сборке.' },
+      cacheDownload: { type: 'http', scheme: 'bearer', description: 'CEGA_CACHE_DOWNLOAD_PASSWORD, ровно 64 строчных шестнадцатеричных символа.' },
+      cacheUpload: { type: 'http', scheme: 'bearer', description: 'CEGA_CACHE_UPLOAD_PASSWORD, отдельный 64-символьный пароль владельца сервера.' }
     },
     schemas: {
       Error: { type: 'object', properties: { error: { type: 'string' } } },
@@ -35,8 +37,43 @@ export const openApi = {
       get: {
         summary: 'Скачать кеш пакетов или его SHA-256',
         description: 'lockHash — SHA-256 отсортированного списка идентификаторов скачиваемых пакетов. ZIP поддерживает докачку через Range.',
-        security: [],
-        responses: { '200': { description: 'Запрошенный файл' }, '206': { description: 'Диапазон байтов' }, '404': { description: 'Кеш для этой сборки недоступен' } }
+        security: [{ cacheDownload: [] }],
+        parameters: [{ name: 'Range', in: 'header', description: 'Один диапазон, например bytes=4096- или bytes=0-4095.', schema: { type: 'string' } }],
+        responses: {
+          '200': { description: 'Запрошенный файл', content: { 'application/zip': { schema: { type: 'string', format: 'binary' } }, 'text/plain': { schema: { type: 'string' } } } },
+          '206': { description: 'Диапазон байтов' }, '401': { description: 'Пароль отсутствует или неверен' },
+          '404': { description: 'Кеш для этой сборки недоступен' }, '416': { description: 'Неверный диапазон' }
+        }
+      },
+      head: {
+        summary: 'Проверить размер файла без скачивания',
+        security: [{ cacheDownload: [] }],
+        responses: { '200': { description: 'Размер файла в Content-Length' }, '401': { description: 'Неверный пароль' }, '404': { description: 'Файл не найден' } }
+      }
+    },
+    '/api/v1/package-cache/{lockHash}/upload': {
+      parameters: [{ name: 'lockHash', in: 'path', required: true, schema: { type: 'string', pattern: '^[a-f0-9]{64}$' } }],
+      head: {
+        summary: 'Узнать смещение незавершённой загрузки',
+        security: [{ cacheUpload: [] }],
+        responses: { '200': { description: 'Следующее смещение в Upload-Offset' }, '401': { description: 'Неверный пароль' }, '409': { description: 'Архив уже опубликован' } }
+      },
+      put: {
+        summary: 'Загрузить очередную часть ZIP',
+        description: 'Отправляйте части последовательно, каждая до 16 МиБ. Общий предел — 4 ГиБ. После последней части сервер сверяет SHA-256 и публикует архив. Ключ уже опубликованного кеша защищён от перезаписи.',
+        security: [{ cacheUpload: [] }],
+        parameters: [
+          { name: 'Upload-Offset', in: 'header', required: true, schema: { type: 'integer', minimum: 0 } },
+          { name: 'Upload-Length', in: 'header', required: true, description: 'Размер целого архива в байтах.', schema: { type: 'integer', minimum: 1, maximum: 4294967296 } },
+          { name: 'X-Archive-SHA256', in: 'header', required: true, schema: { type: 'string', pattern: '^[a-f0-9]{64}$' } }
+        ],
+        requestBody: { required: true, content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } } },
+        responses: {
+          '201': { description: 'Проверенный архив опубликован' }, '204': { description: 'Часть записана, следующее смещение в Upload-Offset' },
+          '400': { description: 'Ошибочные заголовки' }, '401': { description: 'Неверный пароль' },
+          '409': { description: 'Неверное смещение, другая загрузка или кеш уже опубликован' },
+          '413': { description: 'Превышен размер' }, '422': { description: 'Хеш или формат ZIP не совпал' }
+        }
       }
     },
     '/api/v1/health': {

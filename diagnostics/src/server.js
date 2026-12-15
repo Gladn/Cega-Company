@@ -6,6 +6,8 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { openStore } from './store.js'
 import { docsPage, openApi } from './openapi.js'
+import { parseEnv } from 'node:util'
+import { createPackageCache } from './package-cache.js'
 
 const MAX_BODY = 262144
 const MAX_INFLATED = 1048576
@@ -18,9 +20,11 @@ export function createServer(options) {
   const adminToken = requiredSecret(options.adminToken, 'admin')
   const store = options.store
   const hits = new Map()
+  const packageCache = createPackageCache(options.packageCache)
   return http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://diagnostics.local')
+      if (await packageCache(req, res, url)) return
       if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '')) {
         return send(res, 200, { name: 'CEGA Company API', health: '/api/v1/health', docs: '/api/docs' })
       }
@@ -310,7 +314,15 @@ if (invoked === import.meta.url) {
     writeState(store, 'process_error', { failed: true, code: (error && error.code) || 'unhandled_rejection' })
     process.exit(1)
   })
-  const server = createServer({ writeToken, adminToken, store, trustForwarded: true })
+  let cacheSecrets = {}
+  try { cacheSecrets = parseEnv(readFileSync('/run/secrets/package-cache.env', 'utf8')) }
+  catch (error) { if (error.code !== 'ENOENT') throw error }
+  const packageCache = {
+    directory: '/srv/cega-package-cache',
+    downloadPassword: cacheSecrets.CEGA_CACHE_DOWNLOAD_PASSWORD,
+    uploadPassword: cacheSecrets.CEGA_CACHE_UPLOAD_PASSWORD
+  }
+  const server = createServer({ writeToken, adminToken, store, trustForwarded: true, packageCache })
   server.listen(Number(process.env.PORT || 8787), '0.0.0.0', () => writeState(store, 'server_state'))
 }
 
