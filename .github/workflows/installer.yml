@@ -3,10 +3,12 @@ name: Installer
 on:
   push:
     paths:
+      - app/version.json
       - installer/**
       - .github/workflows/installer.yml
   pull_request:
     paths:
+      - app/version.json
       - installer/**
       - .github/workflows/installer.yml
   workflow_dispatch:

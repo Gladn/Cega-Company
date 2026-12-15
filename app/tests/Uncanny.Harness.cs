@@ -129,6 +129,8 @@ static class UncannyHarness
         Assert(!BaitWire.Read(buffer, out round, out eventId, out objectId, out sound, out gap), "Rejected packet");
 
         MemoryBook book = new MemoryBook();
+        MemoryProfile host = book.Open(0UL);
+        Assert(host != null && book.Find(0UL) == host && book.Open(0UL) == host, "Host id zero owns exactly one profile");
         MemoryProfile profile = book.Open(15UL);
         Assert(book.Open(15UL) == profile, "One profile per session id");
         Assert(MimicMemory.NoteMotion(profile, 1f, 0, 0.5f), "First sample");

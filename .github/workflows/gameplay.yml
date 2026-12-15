@@ -3,6 +3,7 @@ name: Gameplay
 on:
   push:
     paths:
+      - app/version.json
       - app/source/**
       - app/tests/Diagnostics.Harness.cs
       - app/tests/SessionStats.Tests.ps1
@@ -14,6 +15,7 @@ on:
       - .github/workflows/gameplay.yml
   pull_request:
     paths:
+      - app/version.json
       - app/source/**
       - app/tests/Diagnostics.Harness.cs
       - app/tests/SessionStats.Tests.ps1
@@ -38,18 +40,14 @@ jobs:
           persist-credentials: false
       - name: Frame, session-id and outbox fixture
         shell: pwsh
-        run: |
-          $fixture = Join-Path $env:TEMP ('cega-diagnostics-ci-' + [guid]::NewGuid().ToString('N'))
-          New-Item -ItemType Directory -Path $fixture | Out-Null
-          $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework/v4.0.30319/csc.exe'
-          $exe = Join-Path $fixture 'Diagnostics.exe'
-          & $compiler /nologo /target:exe ('/out:' + $exe) (Join-Path 'app/source' 'CEGADiagnosticPreferences.cs') (Join-Path 'app/source' 'CEGAFrameTime.cs') (Join-Path 'app/source' 'CEGADiagnosticContract.cs') (Join-Path 'app/source' 'CEGADiagnosticsQueue.cs') (Join-Path 'app/tests' 'Diagnostics.Harness.cs')
-          if ($LASTEXITCODE -ne 0) { throw 'Diagnostics fixture compilation failed.' }
-          & $exe $fixture
-          if ($LASTEXITCODE -ne 0) { throw 'Diagnostics fixture failed.' }
+        run: ./app/tests/Diagnostics.Tests.ps1
       - name: Session stats fixture
         shell: pwsh
-        run: ./app/tests/SessionStats.Tests.ps1
+        run: |
+          $packages = Join-Path $env:RUNNER_TEMP 'cega-test-packages'
+          nuget install Newtonsoft.Json -Version 13.0.3 -OutputDirectory $packages -NonInteractive
+          if ($LASTEXITCODE -ne 0) { throw 'Could not restore the stats fixture dependency.' }
+          ./app/tests/SessionStats.Tests.ps1 -JsonAssembly (Join-Path $packages 'Newtonsoft.Json.13.0.3/lib/net45/Newtonsoft.Json.dll')
       - name: Uncanny fixture
         shell: pwsh
         run: ./app/tests/Uncanny.Tests.ps1

@@ -9,7 +9,7 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.sessionstats", "CEGA Session Stats", "1.3.5")]
+    [BepInPlugin("cega.company.sessionstats", "CEGA Session Stats", "1.3.6")]
     [BepInDependency("OreoM.StatsTracker", BepInDependency.DependencyFlags.HardDependency)]
     public sealed class SessionStats : BaseUnityPlugin
     {

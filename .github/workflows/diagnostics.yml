@@ -3,10 +3,12 @@ name: Diagnostics
 on:
   push:
     paths:
+      - app/version.json
       - diagnostics/**
       - .github/workflows/diagnostics.yml
   pull_request:
     paths:
+      - app/version.json
       - diagnostics/**
       - .github/workflows/diagnostics.yml
   workflow_dispatch:

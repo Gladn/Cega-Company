@@ -7,6 +7,9 @@ static class SessionStatsHarness
     static void Main(string[] args)
     {
         string root = args[0];
+        string projection = SessionReportProjection.Build("{\"Seed\":-4,\"CollectedTotal\":7e2,\"Players\":{\"99999999999999999\":{\"Name\":\"Private person\",\"Alive\":false,\"CauseOfDeath\":\"Gravity\"}},\"MoonInfo\":{\"Name\":\"Assurance\"},\"DungeonInfo\":{\"Interior\":\"Factory\"}}");
+        if (projection.Contains("999999") || projection.Contains("Private person") || !projection.Contains("player-1")
+            || !projection.Contains("Assurance") || !projection.Contains("Factory") || !projection.Contains("Gravity")) Fail("report projection lost safe values or retained personal data");
         SessionStatsArchive archive = new SessionStatsArchive(root, new DateTime(2026, 12, 14, 5, 0, 0, DateTimeKind.Utc));
         string first = "{\"MoonInfo\":{\"Seed\":1},\"Seed\":42,\"note\":\"alpha\"}";
         SessionSaveResult saved = archive.Save(first);

@@ -60,17 +60,30 @@ namespace CEGACompany
         public float SinceDamage;
     }
 
+    public enum HorrorGateReason
+    {
+        Allowed, Loading, Spectating, Menu, Cutscene, Dead, NoRound, NotLanded, LandingGrace,
+        ShipBlocked, UnderAttack, RecentDamage, NoIntensity
+    }
+
     public static class HorrorGates
     {
-        public static bool Allow(HorrorMoment moment)
+        public static bool Allow(HorrorMoment moment) { return Evaluate(moment) == HorrorGateReason.Allowed; }
+
+        public static HorrorGateReason Evaluate(HorrorMoment moment)
         {
-            if (moment.Loading || moment.Spectating || moment.Menu || moment.Cutscene) return false;
-            if (moment.Dead || !moment.RoundActive) return false;
-            if (!moment.Landed || moment.SinceLanding < 60f) return false;
-            if (moment.OnShip && !moment.ShipAllowed) return false;
-            if (moment.UnderAttack) return false;
-            if (moment.SinceDamage >= 0f && moment.SinceDamage < 10f) return false;
-            return true;
+            if (moment.Loading) return HorrorGateReason.Loading;
+            if (moment.Spectating) return HorrorGateReason.Spectating;
+            if (moment.Menu) return HorrorGateReason.Menu;
+            if (moment.Cutscene) return HorrorGateReason.Cutscene;
+            if (moment.Dead) return HorrorGateReason.Dead;
+            if (!moment.RoundActive) return HorrorGateReason.NoRound;
+            if (!moment.Landed) return HorrorGateReason.NotLanded;
+            if (moment.SinceLanding < 60f) return HorrorGateReason.LandingGrace;
+            if (moment.OnShip && !moment.ShipAllowed) return HorrorGateReason.ShipBlocked;
+            if (moment.UnderAttack) return HorrorGateReason.UnderAttack;
+            if (moment.SinceDamage >= 0f && moment.SinceDamage < 10f) return HorrorGateReason.RecentDamage;
+            return HorrorGateReason.Allowed;
         }
     }
 

@@ -1,3 +1,4 @@
+import { projectSessionReport } from './report-projection.js'
 import { statSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 
@@ -209,7 +210,7 @@ export function openStore(path) {
           session,
           participants: exportParticipants.all(session.session_id),
           events: exportEvents.all(session.session_id),
-          reports: exportReports.all(session.session_id).map(({ body, ...metadata }) => ({ ...metadata, report: JSON.parse(body) }))
+          reports: exportReports.all(session.session_id).map(({ body, ...metadata }) => ({ ...metadata, report: projectSessionReport(JSON.parse(body)) }))
         }))
         db.exec('COMMIT')
         return { generatedAt: new Date().toISOString(), sessions: copied }
@@ -240,7 +241,7 @@ export function openStore(path) {
     iterateExportEvents(sessionId) { return exportEvents.iterate(sessionId) },
     *iterateExportReports(sessionId) {
       for (const { body, ...metadata } of exportReports.iterate(sessionId)) {
-        yield { ...metadata, report: JSON.parse(body) }
+        yield { ...metadata, report: projectSessionReport(JSON.parse(body)) }
       }
     },
     listEvents(sessionId, limit, offset) {
