@@ -39,13 +39,18 @@ namespace CEGACompany
             MethodInfo kill = AccessTools.Method(typeof(MaskedPlayerEnemy), "KillEnemy");
             if (update == null || kill == null) throw new MissingMethodException("MaskedPlayerEnemy carry hooks were not found.");
             harmony.Patch(update, postfix: new HarmonyMethod(typeof(CarriedLootPatch), "GiveLoot"));
-            harmony.Patch(kill, prefix: new HarmonyMethod(typeof(CarriedLootPatch), "DropLoot"));
+            harmony.Patch(kill, postfix: new HarmonyMethod(typeof(CarriedLootPatch), "DropLoot"));
         }
 
         private static void GiveLoot(MaskedPlayerEnemy __instance)
         {
             if (__instance == null) return;
             Carry carry = carried.GetValue(__instance, delegate(MaskedPlayerEnemy key) { return new Carry(); });
+            if (__instance.isEnemyDead)
+            {
+                DropLoot(__instance);
+                return;
+            }
             Pose(__instance, carry);
             EnsureCarryHandler();
             if (!__instance.IsServer)
@@ -89,8 +94,14 @@ namespace CEGACompany
 
         static void ApplyShared(MaskedPlayerEnemy enemy, Carry carry)
         {
-            if (carry.Visual != null || enemy.NetworkObjectId == 0UL) return;
-            if (!seenCarry.Contains(enemy.NetworkObjectId)) return;
+            if (enemy.NetworkObjectId == 0UL) return;
+            if (!seenCarry.Contains(enemy.NetworkObjectId))
+            {
+                if (carry.Visual != null) UnityEngine.Object.Destroy(carry.Visual);
+                carry.Visual = null;
+                return;
+            }
+            if (carry.Visual != null) return;
             StartOfRound round = StartOfRound.Instance;
             int index = IndexFor(enemy.NetworkObjectId);
             if (round == null || round.allItemsList == null || index < 0 || index >= round.allItemsList.itemsList.Count) return;
@@ -108,12 +119,13 @@ namespace CEGACompany
         private static void DropLoot(MaskedPlayerEnemy __instance)
         {
             Carry carry;
-            if (__instance == null || !carried.TryGetValue(__instance, out carry)) return;
+            if (__instance == null || !__instance.isEnemyDead || !carried.TryGetValue(__instance, out carry)) return;
             Vector3 spot = carry.Visual != null ? carry.Visual.transform.position : __instance.transform.position;
             if (carry.Visual != null) UnityEngine.Object.Destroy(carry.Visual);
             carry.Visual = null;
             if (!__instance.IsServer || carry.Dropped || carry.Item == null || carry.Item.spawnPrefab == null) return;
             carry.Dropped = true;
+            SendCarry(__instance.NetworkObjectId, 0, true);
             GameObject created = UnityEngine.Object.Instantiate(carry.Item.spawnPrefab, spot, Quaternion.identity);
             GrabbableObject loot = created.GetComponent<GrabbableObject>();
             NetworkObject net = created.GetComponent<NetworkObject>();
@@ -133,7 +145,6 @@ namespace CEGACompany
             loot.FallToGround(false, false, spot);
             if (RoundManager.Instance != null)
                 RoundManager.Instance.SyncScrapValuesClientRpc(new[] { new NetworkObjectReference(net) }, new[] { carry.DroppedValue });
-            SendCarry(__instance.NetworkObjectId, 0, true);
         }
 
         private static void Pose(MaskedPlayerEnemy enemy, Carry carry)
@@ -175,25 +186,43 @@ namespace CEGACompany
 
         static GameObject BuildVisual(GameObject prefab, Transform holder)
         {
-            GameObject created = UnityEngine.Object.Instantiate(prefab);
+            GameObject created = new GameObject("CEGA carried loot visual");
             created.SetActive(false);
             created.transform.SetParent(holder, false);
-            created.transform.localPosition = Vector3.zero;
-            created.transform.localRotation = Quaternion.identity;
-            Component[] parts = created.GetComponentsInChildren<Component>(true);
-            for (int i = 0; i < parts.Length; i++)
-            {
-                Component part = parts[i];
-                if (part == null || part is Transform || part is MeshFilter || part is MeshRenderer || part is SkinnedMeshRenderer) continue;
-                UnityEngine.Object.DestroyImmediate(part);
-            }
-            if (created.GetComponentInChildren<Renderer>() == null)
+            created.transform.localScale = prefab.transform.localScale;
+            if (!CopyVisualMeshes(prefab.transform, created.transform))
             {
                 UnityEngine.Object.Destroy(created);
                 return null;
             }
             created.SetActive(true);
             return created;
+        }
+
+        static bool CopyVisualMeshes(Transform source, Transform destination)
+        {
+            bool visible = false;
+            MeshFilter mesh = source.GetComponent<MeshFilter>();
+            MeshRenderer renderer = source.GetComponent<MeshRenderer>();
+            if (mesh != null && mesh.sharedMesh != null && renderer != null && renderer.enabled)
+            {
+                destination.gameObject.AddComponent<MeshFilter>().sharedMesh = mesh.sharedMesh;
+                destination.gameObject.AddComponent<MeshRenderer>().sharedMaterials = renderer.sharedMaterials;
+                visible = true;
+            }
+            for (int i = 0; i < source.childCount; i++)
+            {
+                Transform child = source.GetChild(i);
+                if (!child.gameObject.activeSelf) continue;
+                GameObject copy = new GameObject("Mesh");
+                copy.transform.SetParent(destination, false);
+                copy.transform.localPosition = child.localPosition;
+                copy.transform.localRotation = child.localRotation;
+                copy.transform.localScale = child.localScale;
+                if (CopyVisualMeshes(child, copy.transform)) visible = true;
+                else UnityEngine.Object.Destroy(copy);
+            }
+            return visible;
         }
 
         static int IndexOf(StartOfRound round, Item item)

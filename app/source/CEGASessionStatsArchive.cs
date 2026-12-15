@@ -286,7 +286,7 @@ namespace CEGACompany
                     + ",\"productVersion\":" + Quote(productVersion)
                     + ",\"revision\":" + revision.ToString(CultureInfo.InvariantCulture)
                     + ",\"contentHash\":" + Quote(hash)
-                    + ",\"report\":" + StripPersonal(report) + "}";
+                    + ",\"report\":" + SessionReportProjection.Build(report) + "}";
                 WriteAtomic(Path.Combine(folder, "report-" + reportId + ".r" + revision.ToString(CultureInfo.InvariantCulture) + ".json"), body);
             }
             catch (Exception) { }
@@ -362,65 +362,6 @@ namespace CEGACompany
             }
             catch (Exception) { }
             return run != null && run.Length <= 80 ? run : (run ?? "").Substring(0, Math.Min(80, (run ?? "").Length));
-        }
-
-        static string StripPersonal(string json)
-        {
-            if (string.IsNullOrEmpty(json)) return "{}";
-            StringBuilder output = new StringBuilder(json.Length);
-            string lastKey = "";
-            int i = 0;
-            while (i < json.Length)
-            {
-                char c = json[i];
-                if (c == '"')
-                {
-                    int start = i++;
-                    while (i < json.Length)
-                    {
-                        if (json[i] == '\\') { i += 2; continue; }
-                        if (json[i] == '"') { i++; break; }
-                        i++;
-                    }
-                    string token = json.Substring(start, i - start);
-                    int j = i;
-                    while (j < json.Length && char.IsWhiteSpace(json[j])) j++;
-                    bool key = j < json.Length && json[j] == ':';
-                    if (key)
-                    {
-                        lastKey = token.Trim('"').ToLowerInvariant();
-                        output.Append(token);
-                    }
-                    else if (KeepText(lastKey)) output.Append(token);
-                    else output.Append("\"\"");
-                    continue;
-                }
-                if (c == '-' || char.IsDigit(c))
-                {
-                    int start = i;
-                    if (json[i] == '-') i++;
-                    int digits = 0;
-                    while (i < json.Length && char.IsDigit(json[i])) { digits++; i++; }
-                    if (i < json.Length && json[i] == '.')
-                    {
-                        i++;
-                        while (i < json.Length && char.IsDigit(json[i])) i++;
-                        output.Append(json, start, i - start);
-                    }
-                    else if (digits >= 16) output.Append('0');
-                    else output.Append(json, start, i - start);
-                    continue;
-                }
-                output.Append(c);
-                i++;
-            }
-            return output.ToString();
-        }
-
-        static bool KeepText(string key)
-        {
-            return key == "moon" || key == "weather" || key == "version" || key == "phase"
-                || key == "planet" || key == "level" || key == "scene" || key == "difficulty" || key == "cause";
         }
 
         static string DayIdFor(string report)

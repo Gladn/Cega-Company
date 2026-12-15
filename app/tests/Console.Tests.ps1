@@ -259,7 +259,14 @@ Assert-True (!(Test-Path (Join-Path $releaseHome '.cega/download-abc123'))) 'Par
 Assert-True (!(Test-Path (Join-Path $rollbackGame 'Cache\bundle.bin')) -and !(Test-Path (Join-Path $rollbackGame 'BepInEx\cache\asset.bin'))) 'Game bundle cache was not cleared.'
 Assert-True ((Test-Path (Join-Path $previous 'marker.txt')) -and (Test-Path (Join-Path $releaseHome '.cega/active.json'))) 'Cache cleanup removed a release or its pointer.'
 Assert-True ($cleared.Count -ge 3) 'Cache cleanup did not report the removed locations.'
-$report=Write-CegaDiagnostics $releaseHome $current $rollbackGame '1.31'
+$previousProfile=$env:USERPROFILE
+try {
+    $env:USERPROFILE=Join-Path $fixture 'diagnostics-profile'
+    $playerLogs=Join-Path $env:USERPROFILE 'AppData/LocalLow/ZeekerssRBLX/Lethal Company'
+    New-Item -ItemType Directory -Path $playerLogs -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $playerLogs 'Player.log') 'fixture player log'
+    $report=Write-CegaDiagnostics $releaseHome $current $rollbackGame '1.31'
+} finally { $env:USERPROFILE=$previousProfile }
 Assert-True ((Test-Path $report) -and ((Get-Content $report -Raw) -match 'Installer: 1.31')) 'Diagnostics report was not written.'
 Write-Host 'PASS: integrity, nearest rollback, failed rollback, cache cleanup and diagnostics.'
 Write-Host "ALL TESTS PASSED. Fixtures: $fixture" -ForegroundColor Green

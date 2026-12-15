@@ -38,6 +38,14 @@ try {
     if ($LASTEXITCODE -ne 0 -or $dirty.Count) { throw 'Commit the reviewed release files before publishing.' }
     $commit=(& git rev-parse HEAD).Trim()
     if ($LASTEXITCODE -ne 0) { throw 'No release commit found.' }
+    foreach ($workflow in @('gameplay.yml','diagnostics.yml','installer.yml')) {
+        $history = & gh run list --repo $config.repository --workflow $workflow --branch main --commit $commit --limit 1 --json headSha,status,conclusion,url
+        if ($LASTEXITCODE -ne 0) { throw "Could not verify $workflow for $commit." }
+        $run = @($history | ConvertFrom-Json | Where-Object { $_.headSha -eq $commit }) | Select-Object -First 1
+        if (!$run -or $run.status -ne 'completed' -or $run.conclusion -ne 'success') {
+            throw "Release blocked: $workflow must pass on $commit. $($run.url)"
+        }
+    }
     & (Join-Path $PSScriptRoot 'New-Release.ps1') -ReleaseRoot $ReleaseRoot -OutputDirectory $artifactDirectory
     & (Join-Path $PSScriptRoot 'New-Release.ps1') -ReleaseRoot $ReleaseRoot -OutputDirectory $artifactDirectory -PowerShellOnly
     $dirty=@(& git status --porcelain)

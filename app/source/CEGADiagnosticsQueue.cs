@@ -61,6 +61,7 @@ namespace CEGACompany
             text = UrlSecret.Replace(text, "$1[redacted]");
             text = Email.Replace(text, "[redacted email]");
             text = Steam.Replace(text, "[redacted id]");
+            text = Regex.Replace(text, @"</?(?:script|iframe|object)\b[^>]*>", "[redacted markup]", RegexOptions.IgnoreCase);
             text = Ipv4.Replace(text, delegate(Match match)
             {
                 string[] parts = match.Value.Split('.');

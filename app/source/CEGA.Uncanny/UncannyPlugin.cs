@@ -11,7 +11,7 @@ using UnityEngine.AI;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.uncanny", "CEGA Uncanny", "1.0.1")]
+    [BepInPlugin("cega.company.uncanny", "CEGA Uncanny", "1.0.2")]
     [BepInDependency("thej01.lc.FearOverhauled", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("com.insanitymod.lethalcompany", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("Jordo.NeedyCats", BepInDependency.DependencyFlags.SoftDependency)]
@@ -213,14 +213,15 @@ namespace CEGACompany
         {
             if (local == null) return;
             HorrorMoment moment = BuildMoment(now, round, local);
-            if (!HorrorGates.Allow(moment))
+            HorrorGateReason gate = HorrorGates.Evaluate(moment);
+            if (gate != HorrorGateReason.Allowed)
             {
-                UncannyStats.SkipGate++;
+                UncannyStats.RecordGate(gate);
                 return;
             }
             float intensity = ReadIntensity();
             int level = HorrorScale.Level(intensity);
-            if (level <= 0) return;
+            if (level <= 0) { UncannyStats.RecordGate(HorrorGateReason.NoIntensity); return; }
             if (now - nextHorror < HorrorEvents.Gap(level))
             {
                 UncannyStats.SkipInterval++;
@@ -371,13 +372,21 @@ namespace CEGACompany
             return true;
         }
 
+        static bool ConnectedPlayer(PlayerControllerB player)
+        {
+            NetworkManager network = NetworkManager.Singleton;
+            return player != null && player.isPlayerControlled && !player.isPlayerDead
+                && player.IsSpawned && network != null && network.IsServer
+                && network.ConnectedClients.ContainsKey(player.actualClientId);
+        }
+
         void SamplePlayers(float now, StartOfRound round)
         {
             if (round.allPlayerScripts == null) return;
             for (int i = 0; i < round.allPlayerScripts.Length; i++)
             {
                 PlayerControllerB player = round.allPlayerScripts[i];
-                if (player == null || player.actualClientId == 0UL || !player.isPlayerControlled) continue;
+                if (!ConnectedPlayer(player)) continue;
                 MemoryProfile profile = book.Open(player.actualClientId);
                 if (profile == null) continue;
                 int mode = player.isCrouching ? 2 : player.isSprinting ? 1 : Slow(player) ? 3 : 0;
@@ -405,7 +414,7 @@ namespace CEGACompany
             for (int i = 0; i < manager.SpawnedEnemies.Count; i++)
             {
                 MaskedPlayerEnemy mimic = manager.SpawnedEnemies[i] as MaskedPlayerEnemy;
-                if (mimic == null || mimic.isEnemyDead || mimic.mimickingPlayer == null) continue;
+                if (mimic == null || mimic.isEnemyDead || !ConnectedPlayer(mimic.mimickingPlayer)) continue;
                 ulong donor = mimic.mimickingPlayer.actualClientId;
                 MemoryProfile profile = book.Find(donor);
                 MemoryPhase phase = PhaseOf(mimic);

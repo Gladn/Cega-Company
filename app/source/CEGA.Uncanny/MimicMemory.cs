@@ -173,7 +173,7 @@ namespace CEGACompany
         public static MemoryAct Choose(MemoryProfile profile, ulong appearanceDonor, ulong behaviourDonor, MemoryPhase phase, bool enabled, bool routes, float now, int roll)
         {
             if (!enabled || profile == null) return MemoryAct.None;
-            if (appearanceDonor == 0UL || appearanceDonor != behaviourDonor) return MemoryAct.None;
+            if (profile.SessionId != appearanceDonor || appearanceDonor != behaviourDonor) return MemoryAct.None;
             if (phase != MemoryPhase.Search && phase != MemoryPhase.Imitate) return MemoryAct.None;
             if (profile.First <= 0f || now - profile.First < Warmup || profile.Observations < 8) return MemoryAct.None;
             int unit = roll % 100;
@@ -208,7 +208,6 @@ namespace CEGACompany
 
         public MemoryProfile Find(ulong sessionId)
         {
-            if (sessionId == 0UL) return null;
             for (int i = 0; i < profiles.Length; i++)
             {
                 MemoryProfile profile = profiles[i];

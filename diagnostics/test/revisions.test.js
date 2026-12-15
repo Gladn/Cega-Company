@@ -66,3 +66,23 @@ test('an export snapshot ignores rows written after it starts', () => {
   assert.equal(snapshot.complete, undefined)
   store.close()
 })
+import { projectSessionReport } from '../src/report-projection.js'
+
+test('day reports preserve gameplay fields without exporting player identity', () => {
+  const report = {
+    Seed: -10,
+    Players: { '99999999999999999': { Name: 'Private person', Alive: false, CauseOfDeath: 'Gravity' } },
+    MoonInfo: { Name: 'Assurance' },
+    PerformanceInfo: { CollectedTotal: 7e2 },
+    IndoorSpawns: [{ Enemy: 'Bracken', SpawnPosition: [1, -2, 3] }],
+    SpawnedItems: [{ ItemType: 'Shovel', Value: 20 }]
+  }
+  const payload = projectSessionReport(report)
+  assert.deepEqual(payload.Players, { 'player-1': { Alive: false, CauseOfDeath: 'Gravity' } })
+  assert.deepEqual(payload.IndoorSpawns, report.IndoorSpawns)
+  assert.deepEqual(payload.SpawnedItems, report.SpawnedItems)
+  assert.deepEqual(payload.PerformanceInfo, report.PerformanceInfo)
+  assert.deepEqual(payload.MoonInfo, report.MoonInfo)
+  assert.equal(payload.Seed, -10)
+  assert.deepEqual(projectSessionReport(payload), payload)
+})

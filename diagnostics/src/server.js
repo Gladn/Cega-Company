@@ -1,3 +1,4 @@
+import { projectSessionReport } from './report-projection.js'
 import http from 'node:http'
 import { createHash, timingSafeEqual, randomBytes } from 'node:crypto'
 import { gunzipSync } from 'node:zlib'
@@ -199,7 +200,7 @@ function readEvents(body) {
 }
 
 function readReport(body, receivedAt) {
-  const encoded = JSON.stringify(body.report ?? null)
+  const encoded = JSON.stringify(projectSessionReport(body.report))
   if (encoded.length > 200000) fail(413, 'report_too_large')
   return {
     reportId: id(body.reportId, 'reportId'),

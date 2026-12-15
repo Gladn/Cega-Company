@@ -1,3 +1,7 @@
+using System;
+using System.Globalization;
+using System.Text;
+
 namespace CEGACompany
 {
     public static class UncannyStats
@@ -14,9 +18,19 @@ namespace CEGACompany
         public static int SkipClip;
         public static int SkipArbiter;
         public static float SchedulerMs;
+        static readonly int[] GateCounts = new int[(int)HorrorGateReason.NoIntensity + 1];
+
+        public static void RecordGate(HorrorGateReason reason)
+        {
+            SkipGate++;
+            GateCounts[(int)reason]++;
+        }
 
         public static string Summary()
         {
+            var gates = new StringBuilder();
+            for (int i = 1; i < GateCounts.Length; i++)
+                if (GateCounts[i] != 0) gates.Append(' ').Append((HorrorGateReason)i).Append('=').Append(GateCounts[i]);
             return "uncanny planned=" + Planned
                 + " played=" + Played
                 + " bait=" + Bait
@@ -28,7 +42,8 @@ namespace CEGACompany
                 + " navFail=" + NavFails
                 + " adapters=" + AdapterErrors
                 + " profiles=" + Profiles
-                + " schedulerMs=" + SchedulerMs.ToString("0.00");
+                + " schedulerMs=" + SchedulerMs.ToString("0.00", CultureInfo.InvariantCulture)
+                + " gateCumulative:" + gates;
         }
 
         public static void Clear()
@@ -45,6 +60,7 @@ namespace CEGACompany
             SkipClip = 0;
             SkipArbiter = 0;
             SchedulerMs = 0f;
+            Array.Clear(GateCounts, 0, GateCounts.Length);
         }
     }
 }
