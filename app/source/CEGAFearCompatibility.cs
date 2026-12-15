@@ -13,18 +13,37 @@ namespace CEGACompany
         }
     }
 
-    [BepInPlugin("cega.company.fearcompatibility", "CEGA Fear Compatibility", "1.0.0")]
+    [BepInPlugin("cega.company.fearcompatibility", "CEGA Fear Compatibility", "1.0.1")]
     [BepInDependency("thej01.lc.FearOverhauled", BepInDependency.DependencyFlags.HardDependency)]
     public sealed class FearCompatibility : BaseUnityPlugin
     {
+        private Harmony harmony;
+
         private void Awake()
         {
             var target = AccessTools.Method(AccessTools.TypeByName("FearOverhauled.Patches.PlayerControllerBPatch"), "PostUpdate", new[] { typeof(PlayerControllerB) });
             if (target == null || !target.IsStatic || target.ReturnType != typeof(void))
                 throw new MissingMethodException("Unsupported FearOverhauled PostUpdate.");
-            new Harmony("cega.company.fearcompatibility").Patch(target,
-                prefix: new HarmonyMethod(typeof(FearCompatibility), "AllowFearUpdate"));
+            Harmony created = new Harmony("cega.company.fearcompatibility");
+            try
+            {
+                created.Patch(target, prefix: new HarmonyMethod(typeof(FearCompatibility), "AllowFearUpdate"));
+            }
+            catch (Exception ex)
+            {
+                created.UnpatchSelf();
+                Logger.LogError("Fear guard was not installed: " + ex.Message);
+                return;
+            }
+            harmony = created;
             Logger.LogInfo("Fear effects restricted to the living, controlled local player.");
+        }
+
+        private void OnDestroy()
+        {
+            if (harmony == null) return;
+            harmony.UnpatchSelf();
+            harmony = null;
         }
 
         // This patches Fear's static postfix, not PlayerControllerB.Update itself.

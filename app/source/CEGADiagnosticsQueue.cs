@@ -139,6 +139,11 @@ namespace CEGACompany
             return true;
         }
 
+        static bool SameContext(DiagnosticEvent prior, DiagnosticEvent item)
+        {
+            return prior.SessionId == item.SessionId && prior.Level == item.Level && prior.Source == item.Source && prior.Message == item.Message && prior.Role == item.Role && prior.Phase == item.Phase && prior.Moon == item.Moon && prior.Seed == item.Seed;
+        }
+
         internal void Add(DiagnosticEvent item)
         {
             lock (gate)
@@ -154,7 +159,7 @@ namespace CEGACompany
                 for (int i = 0; i < pending.Count; i++)
                 {
                     DiagnosticEvent prior = pending[i];
-                    if (prior.SessionId == item.SessionId && prior.Level == item.Level && prior.Source == item.Source && prior.Message == item.Message)
+                    if (SameContext(prior, item))
                     {
                         prior.Repeats += item.Repeats;
                         return;

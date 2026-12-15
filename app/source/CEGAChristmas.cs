@@ -59,18 +59,21 @@ namespace CEGACompany
     public struct ChristmasLatch
     {
         public bool Set;
+        public bool Applied;
         public ChristmasChoice Choice;
 
         public void Begin(string mode, bool decorations, bool decorativeSnow, bool weatherBoost, bool holidayDropship, int month, int day)
         {
             if (Set) return;
             Set = true;
+            Applied = false;
             Choice = ChristmasCalendar.Choose(mode, decorations, decorativeSnow, weatherBoost, holidayDropship, month, day);
         }
 
         public void End()
         {
             Set = false;
+            Applied = false;
             Choice = new ChristmasChoice();
         }
     }

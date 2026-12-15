@@ -27,6 +27,7 @@ namespace CEGACompany
             public float LeadTime;
             public bool LeadMoving;
             public float NextSense;
+            public float NextNotice;
             public float NextPath;
         }
 
@@ -49,6 +50,16 @@ namespace CEGACompany
             MethodInfo touch = AccessTools.Method(revampType, "OnCollideWithPlayer");
             if (chase != null) harmony.Patch(chase, prefix: new HarmonyMethod(typeof(PlayerActPatch), "AllowChase"));
             if (touch != null) harmony.Patch(touch, prefix: new HarmonyMethod(typeof(PlayerActPatch), "AllowChase"));
+            MethodInfo destroy = AccessTools.Method(typeof(MaskedPlayerEnemy), "OnDestroy");
+            if (destroy != null) harmony.Patch(destroy, postfix: new HarmonyMethod(typeof(PlayerActPatch), "ReleaseVoice"));
+            MethodInfo death = AccessTools.Method(typeof(MaskedPlayerEnemy), "KillEnemy");
+            if (death != null) harmony.Patch(death, postfix: new HarmonyMethod(typeof(PlayerActPatch), "ReleaseVoice"));
+        }
+
+        private static void ReleaseVoice(MaskedPlayerEnemy __instance)
+        {
+            if (__instance == null) return;
+            VoiceLibrary.ReleaseOwner(__instance.GetInstanceID());
         }
 
         private static void WatchPlayers(MaskedPlayerEnemy __instance)
@@ -83,7 +94,9 @@ namespace CEGACompany
             if (enemy == null) return;
             Act act = acts.GetValue(enemy, delegate(MaskedPlayerEnemy key) { return new Act(); });
             if (act.Started || act.Ended) return;
-            if (Nearest(enemy, PlayerAct.NoticeDistance) == null) return;
+            if (Time.time < act.NextNotice) return;
+            act.NextNotice = Time.time + 0.2f;
+            if (!NoticePlayer(enemy)) return;
             act.StartedAt = Time.time;
             act.Temper = PlayerAct.Temper(Personality(enemy));
             act.Started = true;
@@ -242,6 +255,25 @@ namespace CEGACompany
         {
             if (player.gameplayCamera != null) return player.gameplayCamera.transform.forward;
             return player.transform.forward;
+        }
+
+        private static bool NoticePlayer(MaskedPlayerEnemy enemy)
+        {
+            StartOfRound round = StartOfRound.Instance;
+            if (round == null || round.allPlayerScripts == null || enemy == null) return false;
+            float range = PlayerAct.NoticeDistance;
+            for (int i = 0; i < round.allPlayerScripts.Length; i++)
+            {
+                PlayerControllerB player = round.allPlayerScripts[i];
+                if (!Living(player)) continue;
+                Vector3 eyes = Eyes(player);
+                Vector3 chest = enemy.transform.position + Vector3.up * 1.6f;
+                Vector3 gap = chest - eyes;
+                float vertical = player.transform.position.y - enemy.transform.position.y;
+                float horizontal = HorizontalSquare(player.transform.position, enemy.transform.position);
+                if (PlayerAct.Noticed(horizontal, vertical, range, Blocked(eyes, chest, gap), true)) return true;
+            }
+            return false;
         }
 
         private static PlayerControllerB Nearest(MaskedPlayerEnemy enemy, float range)

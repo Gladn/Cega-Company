@@ -24,6 +24,8 @@ static class CarriedLootHarness
         Assert(CarriedLoot.DropValue(80) == 12, "Dropped loot was not capped at 12.");
         Assert(CarriedLoot.DropValue(8) == 2, "A cheap item was not reduced to a quarter of its minimum.");
         Assert(CarriedLoot.DropValue(0) == 1, "A zero-value drop disappeared.");
+        Assert(CarriedLoot.DelayedScrapValue(1, 1, 80) == 80, "The carried price was not sent while the item was still held.");
+        Assert(CarriedLoot.DelayedScrapValue(1, 2, 12) == -1, "A delayed sync sent the old price after the loot was dropped.");
         Console.WriteLine("PASS: mimics can appear holding cheap vanilla loot.");
     }
 }

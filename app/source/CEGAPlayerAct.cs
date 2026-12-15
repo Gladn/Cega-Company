@@ -41,6 +41,8 @@ namespace CEGACompany
             return 6f;
         }
 
+        // Limit is how long the mimic stays patient, not a maximum scene length.
+        // While the player is watching, Release stays false even after this time.
         public static float Limit(Kind kind)
         {
             if (kind == Kind.Impatient) return 8f;
@@ -53,6 +55,13 @@ namespace CEGACompany
             if (kind == Kind.Impatient) return 1.2f;
             if (kind == Kind.Stealthy) return 1.5f;
             return 2.5f;
+        }
+
+        public static bool Noticed(float horizontalSquare, float vertical, float range, bool blocked, bool living)
+        {
+            if (!living || blocked || range < 0f) return false;
+            float verticalSquare = vertical * vertical;
+            return horizontalSquare + verticalSquare <= range * range;
         }
 
         public static bool Looking(float dot, float distance, bool blocked)

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using UnityEngine;
 
 namespace CEGACompany
@@ -48,7 +49,15 @@ namespace CEGACompany
         internal static Action<Phrase> PhraseStored;
         internal static Action<byte[][]> BroadcastReady;
         private static readonly Dictionary<int, AudioClip> liveClips = new Dictionary<int, AudioClip>();
+        private static readonly List<AudioClip> retired = new List<AudioClip>();
         private static readonly Dictionary<int, bool> mimicLocal = new Dictionary<int, bool>();
+        private static readonly Queue<DiskJob> diskJobs = new Queue<DiskJob>();
+        private static readonly object diskGate = new object();
+        private static Thread diskThread;
+        private static int diskFailures;
+        // Off by default so the harness still sees index.tsv before Capture returns.
+        // The game turns this on from Update; PCM and the shelf stay on the caller.
+        internal static bool DeferDisk;
         internal static Func<double> Unit = null;
         internal static Action<string> Notice;
         internal static string LastStatus = "";
@@ -93,6 +102,7 @@ namespace CEGACompany
 
         internal static void Open(bool allow, bool persist, bool deleteOnDisable, int maxAgeDays, string directory, string peer)
         {
+            FlushDisk();
             ReleaseClip();
             enabled = allow;
             sessionOnly = allow && !persist;
@@ -124,10 +134,33 @@ namespace CEGACompany
 
         internal static void BeginSession() { sessionStart = DateTime.UtcNow.Ticks; }
 
-        internal static void RegisterClient(ulong clientId, string peer)
+        internal static int LobbyGeneration { get; private set; }
+
+        // A new NetworkManager starts a freshness boundary. The phrase archive stays.
+        internal static void BeginLobby()
         {
-            if (!ValidPeer(peer)) return;
+            LobbyGeneration++;
+            sessionStart = DateTime.UtcNow.Ticks;
+            ReleaseClip();
+        }
+
+        internal static void EndConnection()
+        {
+            clients.Clear();
+        }
+
+        internal static void ForgetClient(ulong clientId)
+        {
+            clients.Remove(clientId);
+        }
+
+        internal static bool RegisterClient(ulong clientId, string peer)
+        {
+            if (!ValidPeer(peer)) return false;
+            string existing;
+            if (clients.TryGetValue(clientId, out existing)) return existing == peer;
             clients[clientId] = peer;
+            return true;
         }
 
         internal static string PeerForClient(ulong clientId)
@@ -148,6 +181,12 @@ namespace CEGACompany
 
         internal static void Maintain()
         {
+            RetireFinished();
+            if (diskFailures > 0)
+            {
+                diskFailures = 0;
+                ReportWriteFailure();
+            }
             if (!enabled || folder == null) return;
             if (DateTime.UtcNow < nextPrune) return;
             nextPrune = DateTime.UtcNow.AddSeconds(60);
@@ -156,6 +195,7 @@ namespace CEGACompany
 
         internal static void Close()
         {
+            FlushDisk();
             ReleaseClip();
             mimicLocal.Clear();
             clients.Clear();
@@ -386,7 +426,34 @@ namespace CEGACompany
             clip.SetData(pcm, 0);
             liveClips[owner] = clip;
             playing = clip;
+            RetireFinished();
             return clip;
+        }
+
+        internal static void ReleaseOwner(int owner)
+        {
+            AudioClip clip;
+            liveClips.TryGetValue(owner, out clip);
+            liveClips.Remove(owner);
+            mimicLocal.Remove(owner);
+            if (clip == null) return;
+            if (clip == playing)
+            {
+                if (!retired.Contains(clip)) retired.Add(clip);
+                return;
+            }
+            UnityEngine.Object.Destroy(clip);
+        }
+
+        private static void RetireFinished()
+        {
+            for (int i = retired.Count - 1; i >= 0; i--)
+            {
+                AudioClip clip = retired[i];
+                if (clip != null && clip == playing) continue;
+                if (clip != null) UnityEngine.Object.Destroy(clip);
+                retired.RemoveAt(i);
+            }
         }
 
         internal sealed class WireClip
@@ -533,6 +600,8 @@ namespace CEGACompany
             for (int index = 1; index < count; index++)
             {
                 if (chunks[index] == null || chunks[index].Length < 22 || chunks[index][2] != index) return null;
+                if (chunks[index][0] != 1 || chunks[index][1] != chunks[0][1] || chunks[index][3] != count) return null;
+                for (int header = 4; header < 20; header++) if (chunks[index][header] != chunks[0][header]) return null;
                 int samples = (chunks[index].Length - 20) / 2;
                 if (filled + samples > clip.Pcm.Length) return null;
                 ReadSamples(chunks[index], 20, clip.Pcm, filled, samples);
@@ -545,6 +614,8 @@ namespace CEGACompany
         {
             List<AudioClip> clips = new List<AudioClip>(liveClips.Values);
             liveClips.Clear();
+            clips.AddRange(retired);
+            retired.Clear();
             for (int i = 0; i < clips.Count; i++) if (clips[i] != null) UnityEngine.Object.Destroy(clips[i]);
             playing = null;
         }
@@ -619,7 +690,7 @@ namespace CEGACompany
             string path = folder == null ? null : Path.Combine(clipsFolder, phrase.Id + ".wav");
             try
             {
-                if (path != null) WriteWav(path, pcm, frequency);
+                if (path != null && !DeferDisk) WriteWav(path, pcm, frequency);
                 if (evicted != null) phrases.RemoveAt(oldest);
                 phrases.Add(phrase);
             }
@@ -630,7 +701,16 @@ namespace CEGACompany
                 ReportWriteFailure();
                 return false;
             }
-            if (path != null && !Save())
+            if (path != null && DeferDisk)
+            {
+                if (!QueuePhraseFiles(path, pcm, frequency, evicted))
+                {
+                    phrases.Remove(phrase);
+                    if (evicted != null) phrases.Insert(oldest, evicted);
+                    return false;
+                }
+            }
+            else if (path != null && !Save())
             {
                 phrases.Remove(phrase);
                 if (evicted != null) phrases.Insert(oldest, evicted);
@@ -639,7 +719,7 @@ namespace CEGACompany
             }
             if (evicted != null)
             {
-                if (path != null)
+                if (path != null && !DeferDisk)
                     try { File.Delete(Path.Combine(clipsFolder, evicted.Id + ".wav")); } catch (Exception) { }
                 if (evicted.Id == lastPlayedId) lastPlayedId = null;
             }
@@ -991,25 +1071,34 @@ namespace CEGACompany
             return true;
         }
 
+        private static string IndexText()
+        {
+            StringBuilder body = new StringBuilder();
+            body.Append("1\n");
+            if (activePeer != null) body.Append("A\t").Append(activePeer).Append('\n');
+            if (lastPlayedId != null) body.Append("L\t").Append(lastPlayedId).Append('\n');
+            for (int i = 0; i < phrases.Count; i++)
+            {
+                Phrase phrase = phrases[i];
+                body.Append("P\t").Append(phrase.Id).Append('\t').Append(phrase.CreatedUtc).Append('\t').Append(phrase.LastPlayedUtc).Append('\t').Append(phrase.PlayCount).Append('\t').Append(phrase.PeerId).Append('\t').Append(phrase.Fingerprint).Append('\t').Append(phrase.Frequency).Append('\n');
+            }
+            return body.ToString();
+        }
+
+        private static void WriteIndexFile(string index, string text, bool keepBackup)
+        {
+            string temp = index + ".tmp";
+            File.WriteAllText(temp, text, new UTF8Encoding(false));
+            if (File.Exists(index)) File.Replace(temp, index, keepBackup ? null : index + ".bak");
+            else File.Move(temp, index);
+        }
+
         private static bool Save()
         {
             if (folder == null) return false;
             try
             {
-                StringBuilder body = new StringBuilder();
-                body.Append("1\n");
-                if (activePeer != null) body.Append("A\t").Append(activePeer).Append('\n');
-                if (lastPlayedId != null) body.Append("L\t").Append(lastPlayedId).Append('\n');
-                for (int i = 0; i < phrases.Count; i++)
-                {
-                    Phrase phrase = phrases[i];
-                    body.Append("P\t").Append(phrase.Id).Append('\t').Append(phrase.CreatedUtc).Append('\t').Append(phrase.LastPlayedUtc).Append('\t').Append(phrase.PlayCount).Append('\t').Append(phrase.PeerId).Append('\t').Append(phrase.Fingerprint).Append('\t').Append(phrase.Frequency).Append('\n');
-                }
-                string index = Path.Combine(folder, "index.tsv");
-                string temp = index + ".tmp";
-                File.WriteAllText(temp, body.ToString(), new UTF8Encoding(false));
-                if (File.Exists(index)) File.Replace(temp, index, recoveredIndex ? null : index + ".bak");
-                else File.Move(temp, index);
+                WriteIndexFile(Path.Combine(folder, "index.tsv"), IndexText(), recoveredIndex);
                 recoveredIndex = false;
                 return true;
             }
@@ -1085,6 +1174,133 @@ namespace CEGACompany
             catch (Exception)
             {
                 return null;
+            }
+        }
+
+        private sealed class DiskJob
+        {
+            public string WavPath;
+            public float[] Pcm;
+            public int Frequency;
+            public string IndexPath;
+            public string IndexBody;
+            public bool KeepBackup;
+            public string DeletePath;
+        }
+
+        private static bool QueuePhraseFiles(string path, float[] pcm, int frequency, Phrase evicted)
+        {
+            try
+            {
+                DiskJob job = new DiskJob();
+                job.WavPath = path;
+                job.Pcm = pcm;
+                job.Frequency = frequency;
+                job.IndexPath = Path.Combine(folder, "index.tsv");
+                job.IndexBody = IndexText();
+                job.KeepBackup = recoveredIndex;
+                job.DeletePath = evicted == null ? null : Path.Combine(clipsFolder, evicted.Id + ".wav");
+                recoveredIndex = false;
+                lock (diskGate)
+                {
+                    if (diskJobs.Count >= 8)
+                    {
+                        WriteJob(job);
+                        return true;
+                    }
+                    diskJobs.Enqueue(job);
+                    if (diskThread == null)
+                    {
+                        diskThread = new Thread(DiskLoop);
+                        diskThread.IsBackground = true;
+                        diskThread.Name = "CEGA voice disk";
+                        diskThread.Start();
+                    }
+                    Monitor.Pulse(diskGate);
+                }
+                return true;
+            }
+            catch (Exception)
+            {
+                ReportWriteFailure();
+                return false;
+            }
+        }
+
+        internal static int LastDiskThread;
+
+        internal static void FlushDisk()
+        {
+            while (true)
+            {
+                DiskJob job = null;
+                lock (diskGate)
+                {
+                    if (diskJobs.Count == 0) break;
+                    job = diskJobs.Dequeue();
+                }
+                try { WriteJob(job); }
+                catch (Exception) { ReportWriteFailure(); }
+            }
+        }
+
+        private static void DiskLoop()
+        {
+            while (true)
+            {
+                DiskJob job;
+                lock (diskGate)
+                {
+                    while (diskJobs.Count == 0) Monitor.Wait(diskGate);
+                    job = diskJobs.Dequeue();
+                }
+                try { WriteJob(job); }
+                catch (Exception) { Interlocked.Increment(ref diskFailures); }
+            }
+        }
+
+        private static void WriteJob(DiskJob job)
+        {
+            LastDiskThread = Thread.CurrentThread.ManagedThreadId;
+            if (job.WavPath != null) WriteWav(job.WavPath, job.Pcm, job.Frequency);
+            if (job.IndexPath != null) WriteIndexFile(job.IndexPath, job.IndexBody, job.KeepBackup);
+            if (job.DeletePath != null)
+                try { File.Delete(job.DeletePath); } catch (Exception) { }
+        }
+
+        internal static class VoiceAdmission
+        {
+            internal const int MaxGlobalBags = 64;
+            internal const int MaxBagsPerSender = 32;
+            internal const int MaxBufferedBytes = 8 * 1024 * 1024;
+
+            internal static bool DirectionAllows(int kind, bool receiverIsServer, bool senderIsServer, bool senderIsLocal)
+            {
+                if (kind == 1 || kind == 2) return receiverIsServer && !senderIsLocal;
+                if (kind == 3) return !receiverIsServer && senderIsServer;
+                return false;
+            }
+
+            internal static string BagKey(int lobby, ulong sender, int kind, string messageId)
+            {
+                return lobby + ":" + sender + ":" + kind + ":" + messageId;
+            }
+
+            internal enum BagDecision { Accept, IgnoreDuplicate, DropConflict, Reject }
+
+            internal static BagDecision DecideBag(bool exists, int existingParts, int incomingParts, bool slotFilled, bool sameBytes, int globalBags, int senderBags, int buffered, int payloadLength)
+            {
+                if (exists && existingParts != incomingParts) return BagDecision.DropConflict;
+                if (exists && slotFilled) return sameBytes ? BagDecision.IgnoreDuplicate : BagDecision.DropConflict;
+                if (!exists && (globalBags >= MaxGlobalBags || senderBags >= MaxBagsPerSender || buffered + payloadLength > MaxBufferedBytes)) return BagDecision.Reject;
+                return BagDecision.Accept;
+            }
+
+            internal static bool SameChunk(byte[] left, byte[] right)
+            {
+                if (left == null || right == null || left.Length != right.Length) return false;
+                for (int i = 0; i < left.Length; i++) if (left[i] != right[i]) return false;
+                return true;
             }
         }
     }
