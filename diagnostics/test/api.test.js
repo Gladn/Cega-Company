@@ -11,8 +11,8 @@ const writeToken = 'write-token-0123456789'
 const adminToken = 'admin-token-0123456789'
 const diagnosticsPassword = 'd'.repeat(64)
 
-async function listen(store, trustForwarded = false) {
-  const server = createServer({ writeToken, adminToken, diagnosticsPassword, store, trustForwarded })
+async function listen(store, trustForwarded = false, latestVersion = () => '1.35') {
+  const server = createServer({ writeToken, adminToken, diagnosticsPassword, store, trustForwarded, latestVersion })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   const { port } = server.address()
   return { server, base: `http://127.0.0.1:${port}` }
@@ -40,10 +40,44 @@ function batch(id = 'batch-0001', peerId = 'peer-00001') {
     batchId: id,
     sessionId: 'session-001',
     peerId,
+    productVersion: '1.35',
     dropped: 2,
     events: [{ eventId: 'event-0001', sequence: 1, level: 'Error', source: 'Game', message: 'C:\\Users\\Alex\\log failed', utc: '2026-12-14T00:00:00Z' }]
   })
 }
+
+test('only the current published build can write sessions, batches or reports', async () => {
+  const store = openStore(':memory:')
+  let latest = '1.86'
+  const { server, base } = await listen(store, false, () => latest)
+  try {
+    const token = await register(base)
+    const session = { sessionId: 'session-latest01', peerId: 'peer-00001' }
+    const samples = {
+      sessions: session,
+      batches: { ...session, batchId: 'batch-latest01', events: [] },
+      reports: { ...session, reportId: 'report-latest01', runId: 'run-latest01', dayId: 'day-latest01', report: {} }
+    }
+    for (const [route, sample] of Object.entries(samples)) {
+      const post = productVersion => call(base, 'POST', '/api/v1/diagnostics/' + route, token, JSON.stringify({ ...sample, productVersion }))
+      for (const old of ['1.5', '1.50', '1.85', undefined]) {
+        assert.deepEqual(await post(old), { status: 426, json: { error: 'update_required', requiredVersion: '1.86' } })
+      }
+      assert.equal((await post('1.87')).status, 409)
+    }
+    assert.equal((await call(base, 'GET', '/api/v1/admin/sessions/session-latest01', adminToken)).status, 404)
+    for (const [route, sample] of Object.entries(samples)) {
+      const result = await call(base, 'POST', '/api/v1/diagnostics/' + route, token, JSON.stringify({ ...sample, productVersion: '1.86' }))
+      assert.equal(result.status, route === 'sessions' ? 201 : 200)
+    }
+    latest = '1.87'
+    assert.equal((await call(base, 'GET', '/api/v1/diagnostics/version')).json.requiredVersion, latest)
+    const report = JSON.stringify({ ...samples.reports, productVersion: '1.86' })
+    assert.equal((await call(base, 'POST', '/api/v1/diagnostics/reports', token, report)).status, 426)
+    latest = null
+    assert.equal((await call(base, 'POST', '/api/v1/diagnostics/reports', token, report)).status, 503)
+  } finally { server.close(); store.close() }
+})
 
 test('installer enrollment uses a separate password and issues a device token', async () => {
   const store = openStore(':memory:')
@@ -90,11 +124,11 @@ test('rejects anonymous writes and duplicate batches', async () => {
     }))
     assert.equal(created.status, 201)
     const report = await call(base, 'POST', '/api/v1/diagnostics/reports', uploadToken, JSON.stringify({
-      reportId: 'report-0001', sessionId: 'session-002', runId: 'run-000001', dayId: 'day-000001', report: { seed: 7 }
+      reportId: 'report-0001', sessionId: 'session-002', runId: 'run-000001', dayId: 'day-000001', productVersion: '1.35', report: { seed: 7 }
     }))
     assert.equal(report.json.duplicate, false)
     assert.equal((await call(base, 'POST', '/api/v1/diagnostics/reports', uploadToken, JSON.stringify({
-      reportId: 'report-0001', sessionId: 'session-002', runId: 'run-000001', dayId: 'day-000001', report: { seed: 7 }
+      reportId: 'report-0001', sessionId: 'session-002', runId: 'run-000001', dayId: 'day-000001', productVersion: '1.35', report: { seed: 7 }
     }))).json.duplicate, true)
     assert.equal((await call(base, 'GET', '/api/v1/admin/sessions/session-001', writeToken)).status, 401)
     const view = await call(base, 'GET', '/api/v1/admin/sessions/session-001', adminToken)
@@ -140,7 +174,7 @@ test('stores the sender address and forgets old rounds', async () => {
     assert.equal(sent.status, 200)
     const mateToken = await register(base, 'install-000000000002', 'peer-00002')
     const mate = JSON.stringify({
-      batchId: 'batch-0100', sessionId: 'session-001', peerId: 'peer-00002', role: 'client', productVersion: '1.39', dropped: 0,
+      batchId: 'batch-0100', sessionId: 'session-001', peerId: 'peer-00002', role: 'client', productVersion: '1.35', dropped: 0,
       events: [{ eventId: 'event-0002', sequence: 1, level: 'Error', source: 'Game', message: 'C:\\Users\\Alex\\log failed', utc: '2026-12-14T00:00:01Z' }]
     })
     assert.equal((await call(base, 'POST', '/api/v1/diagnostics/batches', mateToken, mate)).status, 200)
@@ -148,7 +182,7 @@ test('stores the sender address and forgets old rounds', async () => {
     const view = await call(base, 'GET', '/api/v1/admin/sessions/session-001', adminToken)
     assert.equal(view.json.session.client_ip, null)
     assert.equal(view.json.participants.length, 2)
-    assert.equal(view.json.session.product_version, '1.39')
+    assert.equal(view.json.session.product_version, '1.35')
     assert.ok(view.json.groups[0].repeats >= 2)
     for (let i = 0; i < 45; i++) {
       store.saveSession({ sessionId: 'session-old-' + String(i).padStart(2, '0') + 'aaaa', peerId: 'peer-00001', role: 'host', productVersion: '1', lockHash: null, receivedAt: '2000-01-01T00:' + String(i).padStart(2, '0') + ':00.000Z', clientIp: '198.51.100.20' })
@@ -189,7 +223,7 @@ test('repeat deliveries add up and a replay does not double count', async () => 
   try {
     const uploadToken = await register(base)
     const packet = (batchId, eventId, repeats) => JSON.stringify({
-      batchId, sessionId: 'session-001', peerId: 'peer-00001', role: 'host', productVersion: '1.56', dropped: 0,
+      batchId, sessionId: 'session-001', peerId: 'peer-00001', role: 'host', productVersion: '1.35', dropped: 0,
       events: [{ eventId, sequence: 1, repeats, level: 'Error', source: 'Game', message: 'boom', utc: '2026-12-14T00:00:00Z' }]
     })
     assert.equal((await call(base, 'POST', '/api/v1/diagnostics/batches', uploadToken, packet('batch-r1', 'event-r1', 100))).status, 200)

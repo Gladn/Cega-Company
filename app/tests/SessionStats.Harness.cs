@@ -43,12 +43,13 @@ static class SessionStatsHarness
         File.WriteAllText(Path.Combine(diag, "session-id"), "session-aaaaaaaa");
         SessionStatsArchive.DiagnosticsRootOverride = diag;
         SessionStatsArchive.UploadOverride = true;
-        SessionStatsArchive bound = new SessionStatsArchive(root, new DateTime(2026, 12, 14, 6, 0, 0, DateTimeKind.Utc));
+        SessionStatsArchive bound = new SessionStatsArchive(root, new DateTime(2026, 12, 14, 6, 0, 0, DateTimeKind.Utc), "1.86");
         File.WriteAllText(Path.Combine(diag, "session-id"), "session-bbbbbbbb");
         bound.Save("{\"Seed\":9,\"note\":\"bound\"}");
         string[] reports = Directory.GetFiles(diag, "report-*.json");
         if (reports.Length != 1) Fail("bound report was not written");
         string reportText = File.ReadAllText(reports[0]);
+        if (reportText.IndexOf("\"productVersion\":\"1.86\"", StringComparison.Ordinal) < 0) Fail("report did not keep its installed build version");
         if (reportText.IndexOf("session-aaaaaaaa", StringComparison.Ordinal) < 0 || reportText.IndexOf("session-bbbbbbbb", StringComparison.Ordinal) >= 0) Fail("report did not keep the session captured at run start");
         bound.Save("{\"Seed\":9,\"note\":\"revised\"}");
         string[] revisedFiles = Directory.GetFiles(diag, "report-*.json");

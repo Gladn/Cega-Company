@@ -42,6 +42,7 @@ namespace CEGACompany
         readonly string runId;
         readonly string createdAtUtc;
         readonly string boundSession;
+        readonly string productVersion;
         internal static string DiagnosticsRootOverride;
         internal static bool? UploadOverride;
         readonly object gate = new object();
@@ -50,12 +51,13 @@ namespace CEGACompany
         bool writing;
         string closedAtUtc;
 
-        internal SessionStatsArchive(string root, DateTime utcNow)
+        internal SessionStatsArchive(string root, DateTime utcNow, string productVersion = "unknown")
         {
             runId = utcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N");
             directory = Path.Combine(root, runId);
             createdAtUtc = utcNow.ToString("o", CultureInfo.InvariantCulture);
             boundSession = CaptureSession(runId);
+            this.productVersion = productVersion;
         }
 
         internal string Directory { get { return directory; } }
@@ -258,6 +260,7 @@ namespace CEGACompany
                     + ",\"sessionId\":" + Quote(session)
                     + ",\"runId\":" + Quote(run)
                     + ",\"dayId\":" + Quote(dayId)
+                    + ",\"productVersion\":" + Quote(productVersion)
                     + ",\"revision\":" + revision.ToString(CultureInfo.InvariantCulture)
                     + ",\"contentHash\":" + Quote(hash)
                     + ",\"report\":" + StripPersonal(report) + "}";
