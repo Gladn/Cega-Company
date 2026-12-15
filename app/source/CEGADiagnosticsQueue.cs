@@ -29,6 +29,10 @@ namespace CEGACompany
         internal string ObjectKey;
         internal string Detail;
         internal int SchemaVersion;
+        internal string Scene;
+        internal int Frame;
+        internal string ContextStatus;
+        internal int Bytes;
     }
 
     internal static class DiagnosticsText
@@ -57,8 +61,16 @@ namespace CEGACompany
             text = UrlSecret.Replace(text, "$1[redacted]");
             text = Email.Replace(text, "[redacted email]");
             text = Steam.Replace(text, "[redacted id]");
-            text = Ipv4.Replace(text, "[redacted ip]");
-            text = text.Replace("<", "[").Replace(">", "]");
+            text = Ipv4.Replace(text, delegate(Match match)
+            {
+                string[] parts = match.Value.Split('.');
+                for (int i = 0; i < parts.Length; i++)
+                {
+                    int octet;
+                    if (!int.TryParse(parts[i], NumberStyles.None, CultureInfo.InvariantCulture, out octet) || octet > 255) return match.Value;
+                }
+                return "[redacted ip]";
+            });
             if (text.IndexOf("PRIVATE KEY", StringComparison.OrdinalIgnoreCase) >= 0) return "[redacted key]";
             if (max > 0 && text.Length > max)
             {
@@ -103,6 +115,8 @@ namespace CEGACompany
         readonly SessionFilePublisher sessions;
         int sequence;
         int dropped;
+        int pendingBytes;
+        const int ByteBudget = 8 * 1024 * 1024;
         string lastState;
         internal string SessionId;
         internal string PeerId;
@@ -178,12 +192,14 @@ namespace CEGACompany
 
         static string ContextKey(DiagnosticEvent item)
         {
-            return (item.SessionId ?? "") + "\n" + (item.Level ?? "") + "\n" + (item.Source ?? "") + "\n" + (item.Message ?? "") + "\n" + (item.Role ?? "") + "\n" + (item.Phase ?? "") + "\n" + (item.Moon ?? "") + "\n" + (item.Seed.HasValue ? item.Seed.Value.ToString(CultureInfo.InvariantCulture) : "") + "\n" + (item.ObjectKey ?? "") + "\n" + (item.EventType ?? "");
+            string stack = item.Stack ?? "";
+            if (stack.Length > 180) stack = stack.Substring(0, 180);
+            return (item.SessionId ?? "") + "\n" + (item.Level ?? "") + "\n" + (item.Source ?? "") + "\n" + (item.Message ?? "") + "\n" + (item.Role ?? "") + "\n" + (item.Phase ?? "") + "\n" + (item.Moon ?? "") + "\n" + (item.Seed.HasValue ? item.Seed.Value.ToString(CultureInfo.InvariantCulture) : "") + "\n" + (item.ObjectKey ?? "") + "\n" + (item.EventType ?? "") + "\n" + stack;
         }
 
         static bool SameContext(DiagnosticEvent prior, DiagnosticEvent item)
         {
-            return prior.SessionId == item.SessionId && prior.Level == item.Level && prior.Source == item.Source && prior.Message == item.Message && prior.Role == item.Role && prior.Phase == item.Phase && prior.Moon == item.Moon && prior.Seed == item.Seed && prior.ObjectKey == item.ObjectKey && prior.EventType == item.EventType;
+            return ContextKey(prior) == ContextKey(item);
         }
 
         internal void Add(DiagnosticEvent item)
@@ -202,6 +218,12 @@ namespace CEGACompany
                 }
             }
             item.Detail = LogContract.Bound(item.Detail);
+            item.Bytes = Encoding.UTF8.GetByteCount(item.Message ?? "") + Encoding.UTF8.GetByteCount(item.Stack ?? "") + Encoding.UTF8.GetByteCount(item.Detail ?? "") + Encoding.UTF8.GetByteCount(item.Source ?? "");
+            if (item.Bytes > 24 * 1024)
+            {
+                item.Detail = "{\"capture\":\"partial\",\"truncatedFields\":[\"event\"]}";
+                item.Bytes = Encoding.UTF8.GetByteCount(item.Message ?? "") + Encoding.UTF8.GetByteCount(item.Stack ?? "") + Encoding.UTF8.GetByteCount(item.Detail) + Encoding.UTF8.GetByteCount(item.Source ?? "");
+            }
             if (item.SchemaVersion < 1) item.SchemaVersion = string.IsNullOrEmpty(item.EventType) ? 1 : 2;
             lock (gate)
             {
@@ -218,7 +240,9 @@ namespace CEGACompany
                     prior.Repeats += item.Repeats;
                     return;
                 }
-                if (pending.Count >= 2000)
+                bool overCount = pending.Count >= 2000;
+                bool overBytes = pendingBytes + item.Bytes > ByteBudget;
+                if (overCount || overBytes)
                 {
                     int dropAt = -1;
                     for (int i = 0; i < pending.Count; i++)
@@ -230,14 +254,21 @@ namespace CEGACompany
                         dropped++;
                         return;
                     }
+                    pendingBytes -= pending[dropAt].Bytes;
                     byContext.Remove(ContextKey(pending[dropAt]));
                     pending.RemoveAt(dropAt);
                     dropped++;
+                    if (pendingBytes + item.Bytes > ByteBudget)
+                    {
+                        dropped++;
+                        return;
+                    }
                 }
                 sequence++;
                 item.Sequence = sequence;
                 if (string.IsNullOrEmpty(item.EventId)) item.EventId = "event-" + Guid.NewGuid().ToString("N");
                 pending.Add(item);
+                pendingBytes += item.Bytes;
                 byContext[key] = item;
             }
         }
@@ -282,6 +313,7 @@ namespace CEGACompany
                         if (!pending.Contains(live[i])) continue;
                         if (live[i].Repeats <= batch[i].Repeats)
                         {
+                            pendingBytes -= live[i].Bytes;
                             byContext.Remove(ContextKey(live[i]));
                             pending.Remove(live[i]);
                         }
@@ -364,6 +396,10 @@ namespace CEGACompany
                 if (item.SchemaVersion > 1) json.Append(",\"schemaVersion\":").Append(item.SchemaVersion.ToString(CultureInfo.InvariantCulture));
                 if (!string.IsNullOrEmpty(item.EventType)) json.Append(",\"eventType\":").Append(Quote(item.EventType));
                 if (!string.IsNullOrEmpty(item.Stack)) json.Append(",\"stack\":").Append(Quote(item.Stack));
+                if (!string.IsNullOrEmpty(item.ObjectKey)) json.Append(",\"objectKey\":").Append(Quote(item.ObjectKey));
+                if (!string.IsNullOrEmpty(item.Scene)) json.Append(",\"scene\":").Append(Quote(item.Scene));
+                if (item.Frame > 0) json.Append(",\"frame\":").Append(item.Frame.ToString(CultureInfo.InvariantCulture));
+                if (!string.IsNullOrEmpty(item.ContextStatus)) json.Append(",\"contextStatus\":").Append(Quote(item.ContextStatus));
                 if (!string.IsNullOrEmpty(item.Detail)) json.Append(",\"detail\":").Append(item.Detail);
                 json.Append('}');
             }
@@ -404,7 +440,11 @@ namespace CEGACompany
                 Stack = item.Stack,
                 ObjectKey = item.ObjectKey,
                 Detail = item.Detail,
-                SchemaVersion = item.SchemaVersion
+                SchemaVersion = item.SchemaVersion,
+                Scene = item.Scene,
+                Frame = item.Frame,
+                ContextStatus = item.ContextStatus,
+                Bytes = item.Bytes
             };
         }
 

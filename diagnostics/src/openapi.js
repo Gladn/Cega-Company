@@ -204,7 +204,16 @@ export const openApi = {
             role: { type: 'string' },
             phase: { type: 'string' },
             moon: { type: 'string' },
-            seed: { type: 'integer' }
+            seed: { type: 'integer' },
+            repeats: { type: 'integer' },
+            schemaVersion: { type: 'integer', enum: [1, 2] },
+            eventType: { type: 'string', nullable: true },
+            stack: { type: 'string', nullable: true },
+            detail: { type: 'string', nullable: true, description: 'JSON-текст объекта detail. Обрезка уменьшает поля, а не режет готовую строку.' },
+            objectKey: { type: 'string', nullable: true },
+            scene: { type: 'string', nullable: true },
+            frame: { type: 'integer', nullable: true },
+            contextStatus: { type: 'string', nullable: true }
           } } }
         } } } } },
         responses: {

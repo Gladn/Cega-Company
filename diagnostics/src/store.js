@@ -81,6 +81,10 @@ export function openStore(path) {
   ensureColumn(db, 'events', 'schema_version')
   ensureColumn(db, 'events', 'stack')
   ensureColumn(db, 'events', 'detail')
+  ensureColumn(db, 'events', 'object_key')
+  ensureColumn(db, 'events', 'scene')
+  ensureColumn(db, 'events', 'frame')
+  ensureColumn(db, 'events', 'context_status')
   ensureColumn(db, 'sessions', 'last_activity_at')
   ensureColumn(db, 'installs', 'peer_id')
   ensureColumn(db, 'installs', 'last_seen_at')
@@ -91,8 +95,8 @@ export function openStore(path) {
   const insertBatch = db.prepare(`INSERT INTO batches (batch_id, session_id, peer_id, received_at, event_count, dropped, client_ip)
     VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(batch_id) DO NOTHING`)
   const insertEvent = db.prepare(`INSERT OR IGNORE INTO events (
-      event_id, session_id, peer_id, batch_id, sequence, level, source, message, utc, role, phase, moon, seed, received_at, fingerprint, repeats, event_type, schema_version, stack, detail
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      event_id, session_id, peer_id, batch_id, sequence, level, source, message, utc, role, phase, moon, seed, received_at, fingerprint, repeats, event_type, schema_version, stack, detail, object_key, scene, frame, context_status
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
   const upsertSession = db.prepare(`INSERT INTO sessions (session_id, peer_id, role, product_version, lock_hash, created_at, client_ip, last_activity_at, host_peer_id)
     VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)
     ON CONFLICT(session_id) DO UPDATE SET
@@ -119,7 +123,7 @@ export function openStore(path) {
   const exportParticipants = db.prepare(`SELECT peer_id, role, product_version, lock_hash, connected_at
     FROM participants WHERE session_id = ? ORDER BY connected_at, peer_id`)
   const exportEvents = db.prepare(`SELECT event_id, peer_id, batch_id, sequence, level, source, message, utc,
-    role, phase, moon, seed, received_at, fingerprint, repeats, event_type, schema_version, stack, detail FROM events
+    role, phase, moon, seed, received_at, fingerprint, repeats, event_type, schema_version, stack, detail, object_key, scene, frame, context_status FROM events
     WHERE session_id = ? ORDER BY received_at, event_id, peer_id`)
   const exportReports = db.prepare(`SELECT report_id, run_id, day_id, received_at, body FROM reports
     WHERE session_id = ? ORDER BY received_at, report_id`)
@@ -159,7 +163,8 @@ export function openStore(path) {
           const result = insertEvent.run(
             event.eventId, row.sessionId, row.peerId, row.batchId, event.sequence ?? null, event.level ?? null, event.source ?? null,
             event.message ?? null, event.utc ?? null, event.role ?? null, event.phase ?? null, event.moon ?? null, event.seed ?? null, row.receivedAt, event.fingerprint || null, repeats,
-            event.eventType ?? null, event.schemaVersion == null ? null : String(event.schemaVersion), event.stack ?? null, event.detail ?? null
+            event.eventType ?? null, event.schemaVersion == null ? null : String(event.schemaVersion), event.stack ?? null, event.detail ?? null,
+            event.objectKey ?? null, event.scene ?? null, event.frame == null ? null : String(event.frame), event.contextStatus ?? null
           )
           if (result.changes === 0) stored += raiseRepeats.run(repeats, row.sessionId, row.peerId, event.eventId, repeats).changes
           else stored += result.changes
@@ -239,13 +244,13 @@ export function openStore(path) {
       }
     },
     listEvents(sessionId, limit, offset) {
-      return db.prepare(`SELECT event_id, peer_id, level, source, message, utc, repeats, fingerprint, received_at, event_type, schema_version, stack, detail
+      return db.prepare(`SELECT event_id, peer_id, level, source, message, utc, repeats, fingerprint, received_at, event_type, schema_version, stack, detail, object_key, scene, frame, context_status
         FROM events WHERE session_id = ? ORDER BY received_at, event_id LIMIT ? OFFSET ?`).all(sessionId, limit, offset)
     },
     getSession(sessionId) {
       const session = db.prepare('SELECT * FROM sessions WHERE session_id = ?').get(sessionId)
       if (!session) return null
-      const events = db.prepare(`SELECT event_id, peer_id, level, source, message, utc, role, phase, moon, seed, repeats, received_at, event_type, schema_version, stack, detail
+      const events = db.prepare(`SELECT event_id, peer_id, level, source, message, utc, role, phase, moon, seed, repeats, received_at, event_type, schema_version, stack, detail, object_key, scene, frame, context_status
         FROM events WHERE session_id = ? ORDER BY received_at DESC LIMIT 200`).all(sessionId)
       const reports = db.prepare(`SELECT report_id, run_id, day_id, received_at FROM reports
         WHERE session_id = ? ORDER BY received_at DESC LIMIT 50`).all(sessionId)

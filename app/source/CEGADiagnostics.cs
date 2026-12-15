@@ -12,7 +12,7 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.diagnostics", "CEGA Diagnostics", "1.4.9")]
+    [BepInPlugin("cega.company.diagnostics", "CEGA Diagnostics", "1.4.10")]
     [BepInDependency("cega.company.runtimefixes", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("LethalCompanyModding.ShipInventoryUpdated", BepInDependency.DependencyFlags.SoftDependency)]
     public sealed class DiagnosticsPlugin : BaseUnityPlugin
@@ -34,6 +34,11 @@ namespace CEGACompany
         static PropertyInfo lobbyProperty;
         static bool lobbyLooked;
         readonly RoundEvidence evidence = new RoundEvidence();
+        internal static ContextShot Published;
+        static readonly object UnityGate = new object();
+        static string unityMessage;
+        static string unityStack;
+        bool unityHooked;
 
         private void Awake()
         {
@@ -54,6 +59,8 @@ namespace CEGACompany
             outbox.ProductVersion = DiagnosticPreference.ReadInstalledVersion(Application.dataPath);
             listener = new DiagnosticsListener(outbox, mode.Value);
             BepInEx.Logging.Logger.Listeners.Add(listener);
+            Application.logMessageReceivedThreaded += OnUnityLog;
+            unityHooked = true;
             wake = new AutoResetEvent(false);
             running = true;
             worker = new Thread(Drain);
@@ -160,10 +167,40 @@ namespace CEGACompany
                 outbox.UseSession(shared);
             }
             else outbox.UseRound(seed);
-            outbox.Role = Role();
-            outbox.Phase = Phase(round);
-            outbox.Moon = Moon(round);
-            outbox.Seed = seed;
+            ContextShot shot = new ContextShot();
+            shot.Role = Role();
+            shot.Phase = Phase(round);
+            shot.Moon = Moon(round);
+            shot.Seed = seed;
+            shot.Scene = round == null ? "" : "round";
+            shot.Frame = Time.frameCount;
+            shot.MonotonicMs = (long)(Time.realtimeSinceStartup * 1000f);
+            shot.Status = round == null ? "unknown" : "ready";
+            Published = shot;
+            outbox.Role = shot.Role;
+            outbox.Phase = shot.Phase;
+            outbox.Moon = shot.Moon;
+            outbox.Seed = shot.Seed;
+        }
+
+        static void OnUnityLog(string condition, string stackTrace, LogType type)
+        {
+            if (string.IsNullOrEmpty(stackTrace)) return;
+            lock (UnityGate)
+            {
+                unityMessage = condition ?? "";
+                unityStack = stackTrace;
+            }
+        }
+
+        internal static string MatchingUnityStack(string message)
+        {
+            if (string.IsNullOrEmpty(message)) return null;
+            lock (UnityGate)
+            {
+                if (unityStack == null || unityMessage != message) return null;
+                return unityStack;
+            }
         }
 
         void Sample()
@@ -273,6 +310,8 @@ namespace CEGACompany
         {
             running = false;
             if (wake != null) wake.Set();
+            if (unityHooked) Application.logMessageReceivedThreaded -= OnUnityLog;
+            unityHooked = false;
             if (listener != null) BepInEx.Logging.Logger.Listeners.Remove(listener);
             if (worker != null && worker.IsAlive) worker.Join(8000);
             if (outbox != null) outbox.WaitForSessionFile(500);
@@ -410,15 +449,33 @@ namespace CEGACompany
                 if (eventArgs == null || eventArgs.Source == null) return;
                 string source = eventArgs.Source.SourceName ?? "";
                 if (source.IndexOf("CEGA Diagnostics", StringComparison.OrdinalIgnoreCase) >= 0) return;
-                string message = eventArgs.Data == null ? "" : eventArgs.Data.ToString();
+                Exception error = eventArgs.Data as Exception;
+                string message = error == null ? (eventArgs.Data == null ? "" : eventArgs.Data.ToString()) : error.Message;
+                string stack = error == null ? null : error.StackTrace;
+                if (error != null && error.InnerException != null && !string.IsNullOrEmpty(error.InnerException.StackTrace))
+                    stack = (stack ?? "") + "\ninner " + error.InnerException.GetType().Name + "\n" + error.InnerException.StackTrace;
+                if (string.IsNullOrEmpty(stack)) stack = DiagnosticsPlugin.MatchingUnityStack(message);
                 if (!DiagnosticsText.Want(mode, (int)eventArgs.Level, message)) return;
-                outbox.Add(new DiagnosticEvent
+                ContextShot shot = DiagnosticsPlugin.Published;
+                DiagnosticEvent item = new DiagnosticEvent
                 {
                     Level = eventArgs.Level.ToString(),
                     Source = source,
                     Message = message,
+                    Stack = stack,
                     Utc = DateTime.UtcNow.ToString("o")
-                });
+                };
+                if (shot != null)
+                {
+                    item.Role = shot.Role;
+                    item.Phase = shot.Phase;
+                    item.Moon = shot.Moon;
+                    item.Seed = shot.Seed;
+                    item.Scene = shot.Scene;
+                    item.Frame = shot.Frame;
+                    item.ContextStatus = shot.Status;
+                }
+                outbox.Add(item);
             }
             catch (Exception) { }
         }
