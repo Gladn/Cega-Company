@@ -62,7 +62,6 @@ foreach($sample in @(@('Grab : [E]','Взять : [E]'),@('3 days left','Дне�
     @('Hide Poltergeist Controls: [H]','Скрыть управление: [H]'),
     @('Manifest; [J] (Cost: 10)','Проявиться: [J] (Цена: 10)'),
     @('Celestial body: 41 Experimentation','Луна: 41 Experimentation'),
-    @("PROFIT`nQUOTA:`n10 /`nQUOTA: 30","КВОТА:`n10 /`n30"),
     @('<color=#ffff00>226 EXP</color>','<color=#ffff00>226 ОПЫТ</color>'), @('+160 CREDITS','+160 кр.'))) {
     $matched=$false
     foreach($line in $dictionary | Where-Object { $_.StartsWith('r:"') }) {
@@ -76,6 +75,16 @@ foreach($sample in @(@('Grab : [E]','Взять : [E]'),@('3 days left','Дне�
 }
 $interface = $fontAssembly.GetType('CEGACompany.InterfaceTextFormatting', $true)
 $translateBlock = $interface.GetMethod('TranslateBlock', [Reflection.BindingFlags]'Static,NonPublic')
+foreach ($sample in @(
+    @("PROFIT QUOTA:`n0 / 130","Квота`n0 / 130"),
+    @("PROFIT`r`nQUOTA:`r`n10 /`r`nQUOTA: 30","Квота`n10 / 30"),
+    @("КВОТА ПО ВЫРУЧКЕ:`n10 /`nКВОТА ПО ВЫРУЧКЕ:`n30","Квота`n10 / 30"),
+    @("Квота`n1,250 / 2,500","Квота`n1,250 / 2,500"),
+    @("DEADLINE:`n3 Days","DEADLINE:`n3 Days"),
+    @("VALUE:`n10 / 30","VALUE:`n10 / 30")
+)) {
+    Assert-True ([string]$translateBlock.Invoke($null, @($sample[0], $lookup)) -ceq $sample[1]) "Unexpected quota monitor format for $($sample[0])."
+}
 $phraseLookup = [Func[string,string]] {
     param($phrase)
     if ($phrase -ceq 'Glad joined the ship.') { return 'Glad на борту.' }

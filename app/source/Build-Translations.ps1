@@ -88,7 +88,6 @@ $rules=@(
     @('(?i)^Entering the atmosphere\s*(?:\.{3}|…)$','Вход в атмосферу...'),
     @('(?i)^Celestial body:[ \t]*(.+)$','Луна: $1'),
     @('(?i)^(.+?) joined the ship\.$','$1 на борту.'),
-    @('(?i)^(?:PROFIT[ \t]+QUOTA|PROFIT\r?\nQUOTA):(?<break>\r?\n)[ \t]*(?<earned>[^\r\n/]+?)[ \t]*/(?<gap>[ \t]*(?:\r?\n[ \t]*)?)(?:QUOTA:[ \t]*)?(?<target>[^\r\n]+)$','КВОТА:${break}${earned} /${gap}${target}'),
     @('(?i)^// Vanilla EXP:[ \t]*(\d+)$','// Опыт в игре: $1'),
     @('(?i)^(<color\x3D[^>]+>)?(\d+) EXP(</color>)?$','$1$2 ОПЫТ$3'),
     @('(?i)^([+-])\$(\d+)[ \t]+credits$','$1$2 кр.'),

@@ -1,4 +1,4 @@
-// CEGA COMPANY Russian Text 1.0.8 — original offline translations
+// CEGA COMPANY Russian Text 1.0.9 — original offline translations
 #1 SCAVENGER=ЛУЧШИЙ СБОРЩИК
 #1 Scavenger=Лучший сборщик
 (RECOMMENDED)=(РЕКОМЕНДУЕТСЯ)
@@ -2186,7 +2186,6 @@ r:"(?i)^Load \$(\d+)/\$(\d+) scrap into the chamber$"=Загрузите лут 
 r:"(?i)^Entering the atmosphere\s*(?:\.{3}|…)$"=Вход в атмосферу...
 r:"(?i)^Celestial body:[ \t]*(.+)$"=Луна: $1
 r:"(?i)^(.+?) joined the ship\.$"=$1 на борту.
-r:"(?i)^(?:PROFIT[ \t]+QUOTA|PROFIT\r?\nQUOTA):(?<break>\r?\n)[ \t]*(?<earned>[^\r\n/]+?)[ \t]*/(?<gap>[ \t]*(?:\r?\n[ \t]*)?)(?:QUOTA:[ \t]*)?(?<target>[^\r\n]+)$"=КВОТА:${break}${earned} /${gap}${target}
 r:"(?i)^// Vanilla EXP:[ \t]*(\d+)$"=// Опыт в игре: $1
 r:"(?i)^(<color\x3D[^>]+>)?(\d+) EXP(</color>)?$"=$1$2 ОПЫТ$3
 r:"(?i)^([+-])\$(\d+)[ \t]+credits$"=$1$2 кр.
