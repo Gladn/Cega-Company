@@ -9,9 +9,10 @@ import { openStore } from '../src/store.js'
 
 const writeToken = 'write-token-0123456789'
 const adminToken = 'admin-token-0123456789'
+const diagnosticsPassword = 'd'.repeat(64)
 
 async function listen(store, trustForwarded = false) {
-  const server = createServer({ writeToken, adminToken, store, trustForwarded })
+  const server = createServer({ writeToken, adminToken, diagnosticsPassword, store, trustForwarded })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   const { port } = server.address()
   return { server, base: `http://127.0.0.1:${port}` }
@@ -43,6 +44,22 @@ function batch(id = 'batch-0001', peerId = 'peer-00001') {
     events: [{ eventId: 'event-0001', sequence: 1, level: 'Error', source: 'Game', message: 'C:\\Users\\Alex\\log failed', utc: '2026-12-14T00:00:00Z' }]
   })
 }
+
+test('installer enrollment uses a separate password and issues a device token', async () => {
+  const store = openStore(':memory:')
+  const { server, base } = await listen(store)
+  try {
+    const body = JSON.stringify({ installId: 'install-activation01', peerId: 'peer-00001' })
+    const route = '/api/v1/diagnostics/activate'
+    assert.equal((await call(base, 'POST', route, null, body)).status, 401)
+    assert.equal((await call(base, 'POST', route, writeToken, body)).status, 401)
+    const registration = await call(base, 'POST', route, diagnosticsPassword, body)
+    assert.equal(registration.status, 201)
+    assert.match(registration.json.uploadToken, /^[a-f0-9]{64}$/)
+    assert.equal((await call(base, 'POST', '/api/v1/diagnostics/batches', diagnosticsPassword, batch())).status, 401)
+    assert.equal((await call(base, 'POST', '/api/v1/diagnostics/batches', registration.json.uploadToken, batch())).status, 200)
+  } finally { await new Promise(resolve => server.close(resolve)) }
+})
 
 test('rejects anonymous writes and duplicate batches', async () => {
   const store = openStore(':memory:')

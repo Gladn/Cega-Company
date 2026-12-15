@@ -9,6 +9,7 @@ export const openApi = {
   components: {
     securitySchemes: {
       writeToken: { type: 'http', scheme: 'bearer', description: 'Токен записи игрового клиента.' },
+      diagnosticsPassword: { type: 'http', scheme: 'bearer', description: 'Отдельный 64-символьный пароль для включения отправки логов в установщике.' },
       adminToken: { type: 'http', scheme: 'bearer', description: 'Токен чтения журналов. Его нет в сборке.' },
       cacheDownload: { type: 'http', scheme: 'bearer', description: 'CEGA_CACHE_DOWNLOAD_PASSWORD, ровно 64 строчных шестнадцатеричных символа.' },
       cacheUpload: { type: 'http', scheme: 'bearer', description: 'CEGA_CACHE_UPLOAD_PASSWORD, отдельный 64-символьный пароль владельца сервера.' }
@@ -88,6 +89,24 @@ export const openApi = {
         summary: 'Зарегистрировать компьютер и получить токен записи',
         security: [{ writeToken: [] }],
         responses: { '201': { description: 'Токен этой установки' }, '401': { description: 'Нет ключа регистрации' }, '409': { description: 'Установка уже зарегистрирована' } }
+      }
+    },
+    '/api/v1/diagnostics/activate': {
+      post: {
+        summary: 'Включить отправку логов из установщика',
+        security: [{ diagnosticsPassword: [] }],
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['installId', 'peerId'], properties: {
+          installId: { $ref: '#/components/schemas/Id' },
+          peerId: { $ref: '#/components/schemas/Id' }
+        } } } } },
+        responses: {
+          '201': { description: 'Токен этой установки', content: { 'application/json': { schema: { type: 'object', properties: {
+            uploadToken: { type: 'string', pattern: '^[a-f0-9]{64}$' }
+          } } } } },
+          '401': { description: 'Неверный пароль диагностики' },
+          '409': { description: 'Установка уже зарегистрирована' },
+          '429': { description: 'Слишком много попыток' }
+        }
       }
     },
     '/api/v1/diagnostics/sessions': {

@@ -288,11 +288,11 @@ namespace CEGACompany
             string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             if (string.IsNullOrEmpty(local)) return false;
             string pref = Path.Combine(local, "CEGA Company", "Preferences.json");
-            if (!File.Exists(pref)) return true;
+            if (!File.Exists(pref)) return false;
             try
             {
                 bool? upload = DiagnosticPreference.ReadUpload(File.ReadAllText(pref));
-                return upload == true;
+                return upload == true && DiagnosticPreference.ReadToken(DiagnosticPreference.UploadFolder(local)) != null;
             }
             catch (Exception) { return false; }
         }
@@ -302,7 +302,7 @@ namespace CEGACompany
             if (!string.IsNullOrEmpty(DiagnosticsRootOverride)) return DiagnosticsRootOverride;
             string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             if (string.IsNullOrEmpty(local)) return Path.Combine(Path.GetTempPath(), "CEGA Company", "Diagnostics");
-            return Path.Combine(local, "CEGA Company", "Diagnostics");
+            return DiagnosticPreference.UploadFolder(local);
         }
 
         static string SharedSession(string folder, string run)

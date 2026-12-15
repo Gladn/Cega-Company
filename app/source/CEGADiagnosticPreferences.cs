@@ -1,6 +1,8 @@
 using System;
 using System.Globalization;
+using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace CEGACompany
 {
@@ -10,7 +12,6 @@ namespace CEGACompany
         {
             Allow,
             Deny,
-            WriteEnabled,
             WriteDisabled,
             MirrorOff
         }
@@ -24,10 +25,25 @@ namespace CEGACompany
                 // A config opt-out is durable. An update that restores the default config must still see upload:false.
                 return Decision.WriteDisabled;
             }
-            if (!fileExists) return Decision.WriteEnabled;
+            if (!fileExists) return Decision.Deny;
             if (upload == true) return Decision.Allow;
             if (upload == false) return Decision.MirrorOff;
             return Decision.Deny;
+        }
+
+        internal static string UploadFolder(string local)
+        {
+            return Path.Combine(local, "CEGA Company", "Diagnostics", "OptIn");
+        }
+
+        internal static string ReadToken(string folder)
+        {
+            try
+            {
+                string token = File.ReadAllText(Path.Combine(folder, "install-token")).Trim();
+                return Regex.IsMatch(token, "\\A[a-f0-9]{64}\\z") ? token : null;
+            }
+            catch (Exception) { return null; }
         }
 
         internal static bool? ReadUpload(string json)

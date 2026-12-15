@@ -19,6 +19,7 @@ $AppHome=[IO.Path]::GetFullPath($AppHome).TrimEnd('\')
 . (Join-Path $root 'AutoInstall.ps1')
 . (Join-Path $root 'Remove.ps1')
 . (Join-Path $root 'Update.ps1')
+. (Join-Path $root 'source/DiagnosticsConsent.ps1')
 
 function Start-CegaConsole([string]$ReleaseRoot, [string]$ApplicationHome, [string]$Mode, [string]$Game) {
     $arguments=@('-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path (Get-CegaPayloadRoot $ReleaseRoot) 'CegaCompany.ps1'),'-Action',$Mode,'-AppHome',$ApplicationHome)
@@ -110,17 +111,35 @@ try {
             Write-Host '6. Откатить обновление'
             Write-Host '7. Очистить кеш'
             Write-Host '8. Удалить моды'
+            Write-Host '9. Включить или выключить отправку логов'
             Write-Host '0. Выход'
             $choice=Read-Host 'Выберите пункт'
             if ($choice -eq '0') { break }
             $operation=switch($choice) {
                 '1' {'Info'} '2' {'Install'} '3' {'Update'} '4' {'Integrity'}
-                '5' {'Diagnose'} '6' {'Rollback'} '7' {'ClearCache'} '8' {'Remove'}
+                '5' {'Diagnose'} '6' {'Rollback'} '7' {'ClearCache'} '8' {'Remove'} '9' {'DiagnosticsUpload'}
                 default {''}
             }
             if (!$operation) { Write-Host 'Введите номер пункта или 0.'; continue }
         } else { $operation=$Action }
         try {
+            if ($operation -eq 'DiagnosticsUpload') {
+                Write-Host ''
+                Write-Host 'Отправка диагностических логов в CEGA API'
+                Write-Host '1. Включить логирование'
+                Write-Host '2. Выключить отправку'
+                Write-Host '3. Назад'
+                $setting = Read-Host 'Выберите пункт'
+                if ($setting -in @('1','2')) {
+                    if ($setting -eq '1') {
+                        Write-Host 'В API будут отправляться ошибки, состояние катки и отчёты статистики хоста.'
+                    }
+                    Set-CegaDiagnosticsUpload ($setting -eq '1') $game
+                    if ($setting -eq '1') { Write-Host 'ГОТОВО: отправка логов включена.' -ForegroundColor Green }
+                    else { Write-Host 'ГОТОВО: отправка логов выключена.' -ForegroundColor Green }
+                }
+                continue
+            }
             if ($operation -eq 'Install' -and $Action -eq 'Menu') {
                 Write-Host ''
                 Write-Host 'Установка модов'
