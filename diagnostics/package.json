@@ -10,9 +10,7 @@
     "test": "node --test"
   },
   "dependencies": {
+    "yauzl": "3.2.0",
     "yazl": "3.3.1"
-  },
-  "devDependencies": {
-    "yauzl": "3.2.0"
   }
 }
