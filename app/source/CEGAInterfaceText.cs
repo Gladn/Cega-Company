@@ -273,10 +273,20 @@ namespace CEGACompany
         private static readonly Regex NoteTitle = new Regex(
             "\\*\\s*(?<title>[^<\\r\\n]+)",
             RegexOptions.CultureInvariant);
+        private const string QuotaLabel = @"(?:(?:PROFIT\s+)?QUOTA|КВОТА(?:\s+ПО\s+ВЫРУЧКЕ)?)";
+        private static readonly Regex QuotaBlock = new Regex(
+            @"^\s*" + QuotaLabel + @"\s*:?\s*(?<earned>\d[\d,.]*)\s*/\s*(?:" + QuotaLabel + @"\s*:?\s*)?(?<target>\d[\d,.]*)\s*$",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         internal static string TranslateBlock(string text, Func<string, string> lookup)
         {
-            if (string.IsNullOrEmpty(text) || lookup == null || text.IndexOf('\n') < 0 && text.IndexOf('\r') < 0)
+            if (string.IsNullOrEmpty(text) || lookup == null) return text;
+            if (text.IndexOf('/') >= 0)
+            {
+                Match quota = QuotaBlock.Match(text);
+                if (quota.Success) return "Квота\n" + quota.Groups["earned"].Value + " / " + quota.Groups["target"].Value;
+            }
+            if (text.IndexOf('\n') < 0 && text.IndexOf('\r') < 0)
                 return TranslateLine(text, lookup);
             string normalized = text.Replace("\r\n", "\n").Replace("\r", "\n");
             string[] lines = normalized.Split(new char[] { '\n' });
