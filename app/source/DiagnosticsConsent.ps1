@@ -24,7 +24,8 @@ function Set-CegaDiagnosticsUpload([bool]$Enabled, [string]$Game) {
 
     $folder = Join-Path $local 'Diagnostics/OptIn'
     $peerPath = Join-Path $local 'Diagnostics/peer-id'
-    $peer = if ([IO.File]::Exists($peerPath)) { [IO.File]::ReadAllText($peerPath).Trim() }
+    [string]$peer = ''
+    if ([IO.File]::Exists($peerPath)) { $peer = [IO.File]::ReadAllText($peerPath).Trim() }
     if ($peer -cnotmatch '^[A-Za-z0-9-]{8,80}$') { $peer = 'peer-' + [guid]::NewGuid().ToString('N') }
     $body = @{installId=('install-' + [guid]::NewGuid().ToString('N'));peerId=$peer} | ConvertTo-Json -Compress
     try {
@@ -38,7 +39,8 @@ function Set-CegaDiagnosticsUpload([bool]$Enabled, [string]$Game) {
         }
         throw 'Регистрация в CEGA API не удалась. Настройка отправки логов не изменилась.'
     } finally { $password = $null }
-    if ($registration.uploadToken -cnotmatch '^[a-f0-9]{64}$') { throw 'CEGA API вернул неверный токен установки.' }
+    [string]$token = $registration.uploadToken
+    if ($token -cnotmatch '^[a-f0-9]{64}$') { throw 'CEGA API вернул неверный токен установки.' }
 
     if ($Game) {
         $config = Join-Path $Game 'BepInEx/config/cega.company.diagnostics.cfg'
@@ -52,6 +54,6 @@ function Set-CegaDiagnosticsUpload([bool]$Enabled, [string]$Game) {
     }
     New-Item -ItemType Directory -Path $folder -Force | Out-Null
     Write-CegaDiagnosticText $peerPath $peer
-    Write-CegaDiagnosticText (Join-Path $folder 'install-token') $registration.uploadToken
+    Write-CegaDiagnosticText (Join-Path $folder 'install-token') $token
     Write-CegaJson $preferences @{upload=$true}
 }
