@@ -37,6 +37,7 @@ test('package cache separates access and publishes only a completed, verified up
   const packageId = 'Example-Extra-1.0.0'
   const lockHash = createHash('sha256').update(packageId).digest('hex')
   const expected = { version: '1.99', lockHash, packageCount: 1 }
+  const publicInfo = { version: expected.version, packageCount: expected.packageCount }
   const handle = createPackageCache({ directory, downloadPassword: readPassword, uploadPassword: writePassword,
     latestPackages: () => expected })
   const server = createServer((req, res) => handle(req, res, new URL(req.url, 'http://localhost')))
@@ -61,18 +62,18 @@ test('package cache separates access and publishes only a completed, verified up
 
   assert.equal((await call('package-cache.zip', 'HEAD')).status, 401)
   const latest = async () => (await fetch(origin + '/latest/status')).json()
-  assert.deepEqual(await latest(), { ...expected, state: 'missing', available: false })
+  assert.deepEqual(await latest(), { ...publicInfo, state: 'missing', available: false })
   assert.equal((await call('package-cache.zip', 'HEAD', writePassword)).status, 401)
   assert.equal((await call('upload', 'HEAD', readPassword)).status, 401)
   assert.equal((await put(0, zip, '0'.repeat(64))).status, 422)
   assert.equal((await call('upload', 'HEAD', writePassword)).headers.get('upload-offset'), '0')
   assert.equal((await put(0, zip.subarray(0, 4))).status, 204)
-  assert.equal((await (await call('status', 'GET')).json()).state, 'missing')
+  assert.deepEqual(await (await call('status', 'GET')).json(), { state: 'missing', available: false })
   assert.equal((await call('upload', 'HEAD', writePassword)).headers.get('upload-offset'), '4')
   assert.equal((await call('package-cache.zip', 'HEAD', readPassword)).status, 404)
   assert.equal((await put(0, zip)).status, 409)
   assert.equal((await put(4, zip.subarray(4))).status, 201)
-  assert.deepEqual(await latest(), { ...expected, state: 'current', available: true })
+  assert.deepEqual(await latest(), { ...publicInfo, state: 'current', available: true })
   assert.equal((await call('package-cache.zip', 'GET')).status, 401)
   assert.equal((await put(0, zip)).status, 409)
   const ranged = await call('package-cache.zip', 'GET', readPassword, { Range: 'bytes=2-5' })
