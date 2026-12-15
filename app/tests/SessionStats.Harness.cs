@@ -45,17 +45,19 @@ static class SessionStatsHarness
         SessionStatsArchive.UploadOverride = true;
         SessionStatsArchive bound = new SessionStatsArchive(root, new DateTime(2026, 12, 14, 6, 0, 0, DateTimeKind.Utc), "1.86");
         File.WriteAllText(Path.Combine(diag, "session-id"), "session-bbbbbbbb");
-        bound.Save("{\"Seed\":9,\"note\":\"bound\"}");
+        bound.Save("{\"Seed\":9,\"note\":\"bound\"}", "session-aaaaaaaa");
+        bound.Save("{\"Seed\":10,\"note\":\"next-round\"}", "session-bbbbbbbb");
         string[] reports = Directory.GetFiles(diag, "report-*.json");
-        if (reports.Length != 1) Fail("bound report was not written");
-        string reportText = File.ReadAllText(reports[0]);
-        if (reportText.IndexOf("\"productVersion\":\"1.86\"", StringComparison.Ordinal) < 0) Fail("report did not keep its installed build version");
-        if (reportText.IndexOf("session-aaaaaaaa", StringComparison.Ordinal) < 0 || reportText.IndexOf("session-bbbbbbbb", StringComparison.Ordinal) >= 0) Fail("report did not keep the session captured at run start");
-        bound.Save("{\"Seed\":9,\"note\":\"revised\"}");
+        if (reports.Length != 2) Fail("each day did not keep its own report");
+        string firstDay = FindReport(reports, "session-aaaaaaaa");
+        string secondDay = FindReport(reports, "session-bbbbbbbb");
+        if (firstDay == null || secondDay == null || firstDay == secondDay) Fail("a later session rewrote the earlier day");
+        if (firstDay.IndexOf("\"productVersion\":\"1.86\"", StringComparison.Ordinal) < 0) Fail("report did not keep its installed build version");
+        bound.Save("{\"Seed\":9,\"note\":\"revised\"}", "session-aaaaaaaa");
         string[] revisedFiles = Directory.GetFiles(diag, "report-*.json");
-        if (revisedFiles.Length != 1) Fail("a changed report created a second server row");
-        string revised = File.ReadAllText(revisedFiles[0]);
-        if (revised.IndexOf("\"revision\":2", StringComparison.Ordinal) < 0) Fail("the current day revision was not stored");
+        string revised = FindReport(revisedFiles, "\"revision\":2");
+        if (revised == null) Fail("the current day revision was not stored");
+        if (FindReport(revisedFiles, "session-bbbbbbbb") == null) Fail("revising one day removed the other session");
         SessionStatsArchive.UploadOverride = false;
         SessionStatsArchive quiet = new SessionStatsArchive(root, new DateTime(2026, 12, 14, 6, 1, 0, DateTimeKind.Utc));
         int before = Directory.GetFiles(diag, "report-*.json").Length;
@@ -65,6 +67,16 @@ static class SessionStatsHarness
         SessionStatsArchive.DiagnosticsRootOverride = null;
         SessionStatsArchive.UploadOverride = null;
         Console.WriteLine(archive.Directory);
+    }
+
+    static string FindReport(string[] files, string marker)
+    {
+        for (int i = 0; i < files.Length; i++)
+        {
+            string text = File.ReadAllText(files[i]);
+            if (text.IndexOf(marker, StringComparison.Ordinal) >= 0) return text;
+        }
+        return null;
     }
 
     static int DayCount(string directory)

@@ -209,6 +209,7 @@ static class VoiceHarness {
   Assert(drift < 0.001f, "The shared phrase changed the recorded voice");
   VoiceLibrary.Unit = null;
   Assert(VoiceLibrary.RegisterClient(7, bobPeer) && !VoiceLibrary.RegisterClient(7, own) && VoiceLibrary.PeerForClient(7) == bobPeer, "A second hello rebound the sender");
+  Assert(!VoiceLibrary.RegisterClient(8, bobPeer) && VoiceLibrary.PeerForClient(7) == bobPeer, "One peer was bound to two senders");
   int archived = VoiceLibrary.Count;
   int generation = VoiceLibrary.LobbyGeneration;
   VoiceLibrary.BeginLobby();
@@ -221,6 +222,8 @@ static class VoiceHarness {
   Assert(VoiceLibrary.VoiceAdmission.DecideBag(true, 2, 2, true, true, 1, 1, 0, 20) == VoiceLibrary.VoiceAdmission.BagDecision.IgnoreDuplicate, "A repeated chunk was counted twice");
   Assert(VoiceLibrary.VoiceAdmission.DecideBag(true, 2, 2, true, false, 1, 1, 0, 20) == VoiceLibrary.VoiceAdmission.BagDecision.DropConflict, "A conflicting chunk replaced the transfer");
   Assert(VoiceLibrary.VoiceAdmission.DecideBag(false, 0, 2, false, false, 64, 1, 0, 20) == VoiceLibrary.VoiceAdmission.BagDecision.Reject, "The global transfer cap was ignored");
+  Assert(VoiceLibrary.VoiceAdmission.DecideBag(true, 2, 2, false, false, 1, 1, VoiceLibrary.VoiceAdmission.MaxBufferedBytes - 10, 20) == VoiceLibrary.VoiceAdmission.BagDecision.Reject, "An existing transfer grew past the byte budget");
+  Assert(VoiceLibrary.VoiceAdmission.DecideBag(true, 2, 2, true, true, 1, 1, VoiceLibrary.VoiceAdmission.MaxBufferedBytes, 20) == VoiceLibrary.VoiceAdmission.BagDecision.IgnoreDuplicate, "A duplicate was rejected as a new byte");
   int fullShelfBytes = 24 * ((6 * 16000 + 1499) / 1500) * 4096;
   Assert(24 <= VoiceLibrary.VoiceAdmission.MaxBagsPerSender && fullShelfBytes <= VoiceLibrary.VoiceAdmission.MaxBufferedBytes, "A full shelf of phrases no longer fits in the transfer caps");
   string deferred = Path.Combine(Path.GetTempPath(), "cega-voice-defer-" + Guid.NewGuid().ToString("N"));

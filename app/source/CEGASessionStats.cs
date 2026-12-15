@@ -9,7 +9,7 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.sessionstats", "CEGA Session Stats", "1.3.4")]
+    [BepInPlugin("cega.company.sessionstats", "CEGA Session Stats", "1.3.5")]
     [BepInDependency("OreoM.StatsTracker", BepInDependency.DependencyFlags.HardDependency)]
     public sealed class SessionStats : BaseUnityPlugin
     {
@@ -73,7 +73,7 @@ namespace CEGACompany
                     archive.OnError = ReportWriteError;
                     currentLobby = lobby;
                 }
-                archive.Enqueue(report);
+                archive.Enqueue(report, DiagnosticSession.Current);
             }
             catch (IOException error) { ReportWriteError(error); }
             catch (UnauthorizedAccessException error) { ReportWriteError(error); }

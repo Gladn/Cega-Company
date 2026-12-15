@@ -5,7 +5,7 @@ $fixture = Join-Path (Resolve-Path -LiteralPath $FixtureParent).ProviderPath ('c
 New-Item -ItemType Directory -Path $fixture | Out-Null
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework/v4.0.30319/csc.exe'
 $exe = Join-Path $fixture 'Diagnostics.exe'
-& $compiler /nologo /target:exe ('/out:' + $exe) (Join-Path $ReleaseRoot 'source/CEGADiagnosticsQueue.cs') (Join-Path $PSScriptRoot 'Diagnostics.Harness.cs')
+& $compiler /nologo /target:exe ('/out:' + $exe) (Join-Path $ReleaseRoot 'source/CEGADiagnosticPreferences.cs') (Join-Path $ReleaseRoot 'source/CEGAFrameTime.cs') (Join-Path $ReleaseRoot 'source/CEGADiagnosticsQueue.cs') (Join-Path $PSScriptRoot 'Diagnostics.Harness.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Diagnostics fixture compilation failed.' }
 & $exe $fixture
 if ($LASTEXITCODE -ne 0) { throw 'Diagnostics outbox test failed.' }

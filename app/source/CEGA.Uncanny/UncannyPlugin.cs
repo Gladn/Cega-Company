@@ -1,0 +1,889 @@
+using System;
+using System.Reflection;
+using BepInEx;
+using BepInEx.Configuration;
+using GameNetcodeStuff;
+using HarmonyLib;
+using Unity.Collections;
+using Unity.Netcode;
+using UnityEngine;
+using UnityEngine.AI;
+
+namespace CEGACompany
+{
+    [BepInPlugin("cega.company.uncanny", "CEGA Uncanny", "1.0.0")]
+    [BepInDependency("thej01.lc.FearOverhauled", BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency("com.insanitymod.lethalcompany", BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency("Jordo.NeedyCats", BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency("cega.company.mimicbalance", BepInDependency.DependencyFlags.SoftDependency)]
+    public sealed class UncannyPlugin : BaseUnityPlugin
+    {
+        const string BaitChannel = "CEGA.Bait.v1";
+
+        ConfigEntry<bool> horrorEnabled;
+        ConfigEntry<bool> horrorAudio;
+        ConfigEntry<bool> horrorVisual;
+        ConfigEntry<bool> allowShip;
+        ConfigEntry<bool> baitEnabled;
+        ConfigEntry<bool> maskedBait;
+        ConfigEntry<bool> brackenBait;
+        ConfigEntry<bool> otherBait;
+        ConfigEntry<bool> itemBait;
+        ConfigEntry<bool> memoryEnabled;
+        ConfigEntry<bool> routeSteering;
+        Harmony harmony;
+        AudioSource[] voices;
+        GameObject rig;
+        GameObject phantom;
+        int phantomKind = -1;
+        float phantomUntil;
+        float phantomBorn;
+        float nextTick;
+        float nextHorror;
+        float landedAt = -1f;
+        float baitUntil;
+        float lastLobbyBait = -100f;
+        int baitEvents;
+        int roll = 1;
+        bool wasLanded;
+        bool catsLooked;
+        bool doorLooked;
+        bool dropLooked;
+        bool stepLooked;
+        bool loggedAdapter;
+        float catLoudness = 0.5f;
+        AudioClip meowClip;
+        AudioClip alarmClip;
+        AudioClip stepClip;
+        AudioClip doorClip;
+        AudioClip dropClip;
+        AudioClip flashClip;
+        AudioClip radioClip;
+        AudioClip ladderClip;
+        AudioClip breathClip;
+        readonly Transform[] cats = new Transform[8];
+        int catCount;
+        readonly BaitSlot[] baitSlots = new BaitSlot[32];
+        readonly MemoryBook book = new MemoryBook();
+        readonly int[] eligible = new int[HorrorEvents.Count];
+        readonly byte[] packet = new byte[BaitWire.Size];
+        CustomMessagingManager handled;
+        MethodInfo insanityValue;
+        Type fearMod;
+        float nextMoodLook;
+        AudioSource pendingSource;
+        AudioClip pendingClip;
+        float pendingAt;
+        NavMeshAgent pausedAgent;
+        MaskedPlayerEnemy pausedMimic;
+        float pauseUntil;
+        MethodInfo sceneRunning;
+        bool sceneLooked;
+        readonly object[] sceneArgs = new object[1];
+        static UncannyPlugin current;
+
+        struct BaitSlot
+        {
+            public ulong Id;
+            public float Last;
+            public int Used;
+            public int Meows;
+            public bool Live;
+        }
+
+        void Awake()
+        {
+            current = this;
+            horrorEnabled = Config.Bind("Horror", "Enabled", true, "Personal hallucinations for the local player.");
+            horrorAudio = Config.Bind("Horror", "Audio", true, "False sounds heard only by the local player.");
+            horrorVisual = Config.Bind("Horror", "Visual", true, "Local silhouettes and phantom props.");
+            allowShip = Config.Bind("Horror", "AllowOnShip", false, "Hallucinations on the ship. Off by default.");
+            baitEnabled = Config.Bind("Bait", "Enabled", true, "Physical bait sounds from Masked and Bracken.");
+            maskedBait = Config.Bind("Bait", "Masked", true, "Masked may use bait sounds.");
+            brackenBait = Config.Bind("Bait", "Bracken", true, "Bracken may meow.");
+            otherBait = Config.Bind("Bait", "OtherEnemies", false, "Other enemies stay off until they are tested.");
+            itemBait = Config.Bind("Bait", "ItemSounds", false, "Item and equipment bait. Off until that pass is tested.");
+            memoryEnabled = Config.Bind("Memory", "Enabled", true, "Remember how the copied player moved during this session.");
+            routeSteering = Config.Bind("Memory", "ApplyRoutes", false, "Steer a searching mimic toward a remembered point. Off: it would fight the existing AI.");
+            BuildRig();
+            harmony = new Harmony("cega.company.uncanny");
+            try
+            {
+                MethodInfo damage = AccessTools.Method(typeof(PlayerControllerB), "DamagePlayer");
+                if (damage != null) harmony.Patch(damage, postfix: new HarmonyMethod(typeof(UncannyPlugin), "NotedDamage"));
+                MethodInfo floor = AccessTools.Method(typeof(RoundManager), "GenerateNewFloor");
+                if (floor != null) harmony.Patch(floor, prefix: new HarmonyMethod(typeof(UncannyPlugin), "FloorChanged"));
+            }
+            catch (Exception ex)
+            {
+                UncannyStats.AdapterErrors++;
+                Logger.LogError("Uncanny hooks were not installed: " + ex.Message);
+            }
+            Logger.LogInfo("Uncanny hallucinations, bait, and mimic memory are ready.");
+        }
+
+        void OnDestroy()
+        {
+            if (current == this) current = null;
+            StopLocal();
+            if (pausedAgent != null) pausedAgent.isStopped = false;
+            pausedAgent = null;
+            pausedMimic = null;
+            if (handled != null)
+            {
+                try { handled.UnregisterNamedMessageHandler(BaitChannel); }
+                catch (Exception) { }
+                handled = null;
+            }
+            if (harmony != null) harmony.UnpatchSelf();
+            if (rig != null) Destroy(rig);
+        }
+
+        void Update()
+        {
+            bool horror = horrorEnabled.Value;
+            bool bait = baitEnabled.Value;
+            bool memory = memoryEnabled.Value;
+            if (!horror && !bait && !memory) return;
+            float now = Time.time;
+            if (pendingSource != null && now >= pendingAt)
+            {
+                Play(pendingSource, pendingClip, catLoudness, true);
+                pendingSource = null;
+                pendingClip = null;
+            }
+            ExpirePhantom(now);
+            if (now < nextTick) return;
+            float started = Time.realtimeSinceStartup;
+            nextTick = now + 0.5f;
+            try { Tick(now, horror, bait, memory); }
+            catch (Exception ex)
+            {
+                UncannyStats.AdapterErrors++;
+                if (!loggedAdapter)
+                {
+                    loggedAdapter = true;
+                    Logger.LogError("Uncanny tick failed: " + ex.Message);
+                }
+            }
+            UncannyStats.SchedulerMs = (Time.realtimeSinceStartup - started) * 1000f;
+            UncannyStats.Profiles = book.Used;
+        }
+
+        void Tick(float now, bool horror, bool bait, bool memory)
+        {
+            StartOfRound round = StartOfRound.Instance;
+            bool landed = round != null && round.shipHasLanded;
+            if (landed && !wasLanded)
+            {
+                landedAt = now;
+                for (int i = 0; i < baitSlots.Length; i++) baitSlots[i].Live = false;
+            }
+            if (!landed && wasLanded) book.ClearRoutes();
+            wasLanded = landed;
+            PlayerControllerB local = round == null ? null : round.localPlayerController;
+            if (local == null || local.isPlayerDead || !local.isPlayerControlled)
+            {
+                StopLocal();
+                if (local == null) book.Clear();
+            }
+            if (horror) ConsiderHorror(now, round, local);
+            if (!bait && !memory) return;
+            if (round == null || !RoundManager.Instance || !RoundManager.Instance.IsServer) return;
+            EnsureHandler();
+            if (memory) SamplePlayers(now, round);
+            if (bait) ConsiderBait(now, round);
+            if (memory) ConsiderMemory(now);
+        }
+
+        void ConsiderHorror(float now, StartOfRound round, PlayerControllerB local)
+        {
+            if (local == null) return;
+            HorrorMoment moment = BuildMoment(now, round, local);
+            if (!HorrorGates.Allow(moment))
+            {
+                UncannyStats.SkipGate++;
+                return;
+            }
+            float intensity = ReadIntensity();
+            int level = HorrorScale.Level(intensity);
+            if (level <= 0) return;
+            if (now - nextHorror < HorrorEvents.Gap(level))
+            {
+                UncannyStats.SkipInterval++;
+                return;
+            }
+            UncannyStats.Planned++;
+            int id = HorrorEvents.Pick(intensity, NextRoll(), horrorAudio.Value, horrorVisual.Value, eligible);
+            if (id < 0) return;
+            if (!PlayHorror(id, local)) return;
+            nextHorror = now;
+            UncannyStats.Played++;
+        }
+
+        bool PlayHorror(int id, PlayerControllerB local)
+        {
+            bool visual = HorrorEvents.Visual(id);
+            Vector3 spot = local.transform.position + (visual ? local.transform.right * 6f : -local.transform.forward * 6f) + Vector3.up;
+            Vector3 to = spot - local.transform.position;
+            float distance = to.magnitude;
+            float dot = distance <= 0.01f ? 1f : Vector3.Dot(local.transform.forward, to / distance);
+            RaycastHit hit = new RaycastHit();
+            bool surface = !visual || Physics.Raycast(spot + Vector3.up, Vector3.down, out hit, 8f, ~0, QueryTriggerInteraction.Ignore);
+            if (surface && visual) spot = hit.point;
+            RaycastHit wall;
+            bool blocked = Physics.Linecast(local.transform.position + Vector3.up * 1.4f, spot, out wall);
+            bool clear = !blocked || wall.distance >= distance - 0.5f;
+            if (!PhantomRules.Spot(visual, distance, dot, surface, clear))
+            {
+                UncannyStats.NavFails++;
+                return false;
+            }
+            if (visual)
+            {
+                if (phantom == null || phantom.GetComponent<Collider>() != null) return false;
+                phantom.transform.position = spot;
+                phantom.SetActive(true);
+                phantomKind = id;
+                phantomBorn = Time.time;
+                phantomUntil = Time.time + HorrorEvents.Life(id, NextRoll());
+                UncannyStats.Phantoms = 1;
+                return true;
+            }
+            AudioClip clip = ClipFor(id);
+            if (clip == null)
+            {
+                UncannyStats.SkipClip++;
+                return false;
+            }
+            if (id == HorrorEvents.Meow && baitUntil > Time.time)
+            {
+                UncannyStats.SkipArbiter++;
+                return false;
+            }
+            AudioSource source = FreeVoice();
+            if (source == null) return false;
+            source.transform.SetParent(rig.transform, false);
+            source.transform.position = spot;
+            source.maxDistance = 18f;
+            float volume = id == HorrorEvents.Meow ? catLoudness : 0.35f;
+            Play(source, clip, volume, false);
+            return true;
+        }
+
+        void ConsiderBait(float now, StartOfRound round)
+        {
+            RoundManager manager = RoundManager.Instance;
+            if (manager.SpawnedEnemies == null) return;
+            CacheCats();
+            for (int i = 0; i < manager.SpawnedEnemies.Count; i++)
+            {
+                EnemyAI enemy = manager.SpawnedEnemies[i];
+                if (enemy == null) continue;
+                BaitQuery query = new BaitQuery();
+                query.Enabled = true;
+                query.Offer = BaitRules.OfferFor(KindOf(enemy), maskedBait.Value, brackenBait.Value, otherBait.Value);
+                PlayerControllerB nearest;
+                query.Distance = Nearest(enemy, out nearest);
+                query.Now = now;
+                BaitSlot slot = Slot(enemy.thisNetworkObject == null ? 0UL : enemy.thisNetworkObject.NetworkObjectId);
+                query.LastOwn = slot.Last;
+                query.LastLobby = lastLobbyBait;
+                query.Active = baitUntil > now ? 1 : 0;
+                query.UsedThisLanding = slot.Used;
+                query.Attacking = enemy.targetPlayer != null && enemy.movingTowardsTargetPlayer;
+                query.Stunned = enemy.stunNormalizedTimer > 0f || enemy.stunnedIndefinitely > 0;
+                query.Dead = enemy.isEnemyDead;
+                query.Special = enemy.inSpecialAnimation;
+                query.VanillaBusy = Playing(enemy.creatureVoice) || Playing(enemy.creatureSFX);
+                query.VoiceBusy = VoicePlaying(enemy);
+                query.CatNearby = CatNear(enemy.transform.position);
+                query.ConsecutiveMeows = slot.Meows;
+                query.Roll = NextRoll();
+                query.MeowReady = meowClip != null;
+                query.AlarmReady = alarmClip != null;
+                query.StepsReady = stepClip != null || CacheStep(round);
+                query.ItemsReady = dropClip != null;
+                query.ItemsEnabled = itemBait.Value;
+                BaitSound sound = BaitRules.Choose(query);
+                if (sound == BaitSound.None) continue;
+                if (!PlayBait(enemy, sound, now)) continue;
+                slot.Last = now;
+                slot.Used++;
+                int meows = BaitRules.MeowCount(sound);
+                slot.Meows = meows > 0 ? slot.Meows + meows : 0;
+                Store(slot);
+                lastLobbyBait = now;
+                baitUntil = now + (sound == BaitSound.MeowDouble ? 2.5f : 1.5f);
+                UncannyStats.Bait++;
+                SendBait(round, enemy, sound);
+                return;
+            }
+        }
+
+        bool PlayBait(EnemyAI enemy, BaitSound sound, float now)
+        {
+            AudioClip clip = sound == BaitSound.Footsteps ? stepClip : sound == BaitSound.Item ? dropClip : sound == BaitSound.MeowAlarm ? alarmClip : meowClip;
+            if (clip == null) return false;
+            AudioSource source = FreeVoice();
+            if (source == null) return false;
+            source.transform.SetParent(enemy.transform, false);
+            source.transform.localPosition = Vector3.zero;
+            source.maxDistance = 22f;
+            float volume = sound == BaitSound.Footsteps || sound == BaitSound.Item ? 0.35f : catLoudness;
+            Play(source, clip, volume, true);
+            if (sound == BaitSound.MeowDouble)
+            {
+                pendingSource = source;
+                pendingClip = clip;
+                pendingAt = now + BaitWire.GapSeconds(BaitWire.GapTenths(baitEvents + 1));
+            }
+            return true;
+        }
+
+        void SamplePlayers(float now, StartOfRound round)
+        {
+            if (round.allPlayerScripts == null) return;
+            for (int i = 0; i < round.allPlayerScripts.Length; i++)
+            {
+                PlayerControllerB player = round.allPlayerScripts[i];
+                if (player == null || player.actualClientId == 0UL || !player.isPlayerControlled) continue;
+                MemoryProfile profile = book.Open(player.actualClientId);
+                if (profile == null) continue;
+                int mode = player.isCrouching ? 2 : player.isSprinting ? 1 : Slow(player) ? 3 : 0;
+                MimicMemory.NoteMotion(profile, now, mode, 0.5f);
+                Vector3 position = player.transform.position;
+                MimicMemory.NotePoint(profile, now, position.x, position.y, position.z);
+                if (player.performingEmote) MimicMemory.NoteEmote(profile, 0);
+                GrabbableObject held = player.currentlyHeldObjectServer != null ? player.currentlyHeldObjectServer : player.currentlyHeldObject;
+                if (held != null && held.itemProperties != null && held.itemProperties.itemName != null)
+                    MimicMemory.NoteItem(profile, Bucket(held.itemProperties.itemName));
+                MimicMemory.DropOldPoints(profile, now);
+            }
+        }
+
+        void ConsiderMemory(float now)
+        {
+            if (pausedAgent != null && (now >= pauseUntil || pausedMimic == null || pausedMimic.isEnemyDead || pausedMimic.targetPlayer != null || pausedMimic.inSpecialAnimation || SceneRunning(pausedMimic)))
+            {
+                pausedAgent.isStopped = false;
+                pausedAgent = null;
+                pausedMimic = null;
+            }
+            RoundManager manager = RoundManager.Instance;
+            if (manager.SpawnedEnemies == null) return;
+            for (int i = 0; i < manager.SpawnedEnemies.Count; i++)
+            {
+                MaskedPlayerEnemy mimic = manager.SpawnedEnemies[i] as MaskedPlayerEnemy;
+                if (mimic == null || mimic.isEnemyDead || mimic.mimickingPlayer == null) continue;
+                ulong donor = mimic.mimickingPlayer.actualClientId;
+                MemoryProfile profile = book.Find(donor);
+                MemoryPhase phase = PhaseOf(mimic);
+                MemoryAct act = MimicMemory.Choose(profile, donor, donor, phase, true, routeSteering.Value, now, NextRoll());
+                if (act == MemoryAct.None) continue;
+                if (act == MemoryAct.Pause && pausedAgent == null && mimic.agent != null)
+                {
+                    pausedAgent = mimic.agent;
+                    pausedMimic = mimic;
+                    pauseUntil = now + 0.6f;
+                    pausedAgent.isStopped = true;
+                }
+                else if (act == MemoryAct.Toward && routeSteering.Value && mimic.agent != null)
+                {
+                    float x, y, z;
+                    if (!MimicMemory.TryPoint(profile, now, NextRoll(), out x, out y, out z))
+                    {
+                        UncannyStats.NavFails++;
+                        continue;
+                    }
+                    NavMeshHit navHit;
+                    if (!NavMesh.SamplePosition(new Vector3(x, y, z), out navHit, 2f, mimic.agent.areaMask))
+                    {
+                        UncannyStats.NavFails++;
+                        continue;
+                    }
+                    mimic.agent.SetDestination(navHit.position);
+                }
+            }
+        }
+
+        MemoryPhase PhaseOf(MaskedPlayerEnemy mimic)
+        {
+            if (mimic.isEnemyDead) return MemoryPhase.Dead;
+            if (mimic.stunNormalizedTimer > 0f || mimic.stunnedIndefinitely > 0) return MemoryPhase.Stunned;
+            if (mimic.inSpecialAnimation) return MemoryPhase.Special;
+            if (SceneRunning(mimic)) return MemoryPhase.PlayerAct;
+            if (mimic.targetPlayer != null) return mimic.movingTowardsTargetPlayer ? MemoryPhase.Attack : MemoryPhase.Chase;
+            return mimic.mimickingPlayer != null ? MemoryPhase.Imitate : MemoryPhase.Search;
+        }
+
+        HorrorMoment BuildMoment(float now, StartOfRound round, PlayerControllerB local)
+        {
+            HorrorMoment moment = new HorrorMoment();
+            moment.Loading = local == null || (!local.isPlayerControlled && !local.isPlayerDead);
+            moment.Spectating = local != null && local.isPlayerDead;
+            moment.Menu = local != null && (local.inSpecialMenu || local.inTerminalMenu);
+            moment.Cutscene = (round != null && round.firingPlayersCutsceneRunning) || (local != null && local.inSpecialInteractAnimation);
+            moment.Landed = round != null && round.shipHasLanded;
+            moment.OnShip = local != null && local.isInHangarShipRoom;
+            moment.ShipAllowed = allowShip.Value;
+            moment.UnderAttack = Hunted(local);
+            moment.Dead = local != null && local.isPlayerDead;
+            moment.RoundActive = moment.Landed;
+            moment.SinceLanding = landedAt < 0f ? 0f : now - landedAt;
+            moment.SinceDamage = UncannyDamage.Last < 0f ? -1f : now - UncannyDamage.Last;
+            return moment;
+        }
+
+        bool Hunted(PlayerControllerB local)
+        {
+            RoundManager manager = RoundManager.Instance;
+            if (local == null || manager == null || manager.SpawnedEnemies == null) return false;
+            for (int i = 0; i < manager.SpawnedEnemies.Count; i++)
+            {
+                EnemyAI enemy = manager.SpawnedEnemies[i];
+                if (enemy == null || enemy.targetPlayer != local) continue;
+                if (Vector3.Distance(enemy.transform.position, local.transform.position) < 6f) return true;
+            }
+            return false;
+        }
+
+        float ReadIntensity()
+        {
+            LookMood();
+            float fear = -1f;
+            if (fearMod != null)
+            {
+                StartOfRound round = StartOfRound.Instance;
+                if (round != null) fear = HorrorScale.Normalize(round.fearLevel, 0f, 1f, true);
+            }
+            float insanity = -1f;
+            if (insanityValue != null)
+            {
+                try
+                {
+                    object raw = insanityValue.Invoke(null, null);
+                    if (raw is float) insanity = HorrorScale.Normalize((float)raw, 0f, 100f, true);
+                }
+                catch (Exception)
+                {
+                    insanityValue = null;
+                    UncannyStats.AdapterErrors++;
+                }
+            }
+            return HorrorScale.Blend(insanity, fear);
+        }
+
+        void LookMood()
+        {
+            if (Time.time < nextMoodLook) return;
+            nextMoodLook = Time.time + 5f;
+            if (insanityValue != null && fearMod != null) return;
+            Assembly[] loaded = AppDomain.CurrentDomain.GetAssemblies();
+            for (int i = 0; i < loaded.Length; i++)
+            {
+                if (fearMod == null) fearMod = loaded[i].GetType("FearOverhauled.FearOverhauledMod");
+                if (insanityValue == null)
+                {
+                    Type manager = loaded[i].GetType("InsanityMod.Managers.InsanityManager");
+                    if (manager != null) insanityValue = manager.GetProperty("Insanity", BindingFlags.Public | BindingFlags.Static).GetGetMethod();
+                }
+            }
+        }
+
+        void CacheCats()
+        {
+            if (catsLooked) return;
+            catsLooked = true;
+            Type type = null;
+            Assembly[] loaded = AppDomain.CurrentDomain.GetAssemblies();
+            for (int i = 0; i < loaded.Length && type == null; i++) type = loaded[i].GetType("NeedyCats.NeedyCatProp");
+            if (type == null) return;
+            UnityEngine.Object[] found = UnityEngine.Object.FindObjectsOfType(type);
+            FieldInfo noise = type.GetField("noiseSFX", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            FieldInfo flee = type.GetField("fleeSFX", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            FieldInfo loud = type.GetField("maxLoudness", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            catCount = 0;
+            for (int i = 0; i < found.Length && catCount < cats.Length; i++)
+            {
+                MonoBehaviour cat = found[i] as MonoBehaviour;
+                if (cat == null) continue;
+                cats[catCount] = cat.transform;
+                catCount++;
+                if (meowClip == null && noise != null)
+                {
+                    AudioClip[] clips = noise.GetValue(cat) as AudioClip[];
+                    if (clips != null && clips.Length > 0) meowClip = clips[0];
+                }
+                if (alarmClip == null && flee != null)
+                {
+                    AudioClip[] clips = flee.GetValue(cat) as AudioClip[];
+                    if (clips != null && clips.Length > 0) alarmClip = clips[0];
+                }
+                if (loud != null)
+                {
+                    object value = loud.GetValue(cat);
+                    if (value is float && (float)value > 0f) catLoudness = (float)value;
+                }
+            }
+        }
+
+        bool CacheStep(StartOfRound round)
+        {
+            if (stepClip != null) return true;
+            if (stepLooked && Time.time < nextTick) return false;
+            stepLooked = true;
+            PlayerControllerB local = round == null ? null : round.localPlayerController;
+            if (local != null && local.movementAudio != null) stepClip = local.movementAudio.clip;
+            return stepClip != null;
+        }
+
+        AudioClip ClipFor(int id)
+        {
+            if (id == HorrorEvents.Footsteps || id == HorrorEvents.Run) return CacheStep(StartOfRound.Instance) ? stepClip : null;
+            if (id == HorrorEvents.Door) return Door();
+            if (id == HorrorEvents.Meow)
+            {
+                CacheCats();
+                return meowClip;
+            }
+            if (id == HorrorEvents.Drop || id == HorrorEvents.Crowbar) return Drop();
+            if (id == HorrorEvents.Flash) return Once(ref flashClip, "FlashlightItem", "flashlightClips");
+            if (id == HorrorEvents.Radio) return Once(ref radioClip, "WalkieTalkie", "startTransmissionSFX");
+            if (id == HorrorEvents.Ladder) return Once(ref ladderClip, "ExtensionLadderItem", "ladderExtendSFX");
+            if (id == HorrorEvents.Breath) return Breath();
+            return null;
+        }
+
+        AudioClip Door()
+        {
+            if (doorLooked) return doorClip;
+            doorLooked = true;
+            SoundManager sound = SoundManager.Instance;
+            if (sound != null && sound.woodDoorOpenSFX != null && sound.woodDoorOpenSFX.Length > 0) doorClip = sound.woodDoorOpenSFX[0];
+            return doorClip;
+        }
+
+        AudioClip Drop()
+        {
+            if (dropClip != null || dropLooked) return dropClip;
+            dropLooked = true;
+            UnityEngine.Object[] found = UnityEngine.Object.FindObjectsOfType(typeof(GrabbableObject));
+            for (int i = 0; i < found.Length; i++)
+            {
+                GrabbableObject item = found[i] as GrabbableObject;
+                if (item == null || item.itemProperties == null || item.itemProperties.dropSFX == null) continue;
+                dropClip = item.itemProperties.dropSFX;
+                break;
+            }
+            return dropClip;
+        }
+
+        AudioClip Breath()
+        {
+            if (breathClip != null) return breathClip;
+            HUDManager hud = HUDManager.Instance;
+            if (hud != null && hud.breathingUnderwaterAudio != null) breathClip = hud.breathingUnderwaterAudio.clip;
+            return breathClip;
+        }
+
+        AudioClip Once(ref AudioClip slot, string typeName, string fieldName)
+        {
+            if (slot != null) return slot;
+            Type type = null;
+            Assembly[] loaded = AppDomain.CurrentDomain.GetAssemblies();
+            for (int i = 0; i < loaded.Length && type == null; i++) type = loaded[i].GetType(typeName);
+            if (type == null) return null;
+            UnityEngine.Object[] found = UnityEngine.Object.FindObjectsOfType(type);
+            if (found == null || found.Length == 0) return null;
+            FieldInfo field = type.GetField(fieldName, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            if (field == null) return null;
+            object value = field.GetValue(found[0]);
+            AudioClip[] many = value as AudioClip[];
+            if (many != null && many.Length > 0) slot = many[0];
+            else slot = value as AudioClip;
+            return slot;
+        }
+
+        void ExpirePhantom(float now)
+        {
+            if (phantom == null || !phantom.activeSelf) return;
+            PlayerControllerB local = StartOfRound.Instance == null ? null : StartOfRound.Instance.localPlayerController;
+            float distance = local == null ? 0f : Vector3.Distance(local.transform.position, phantom.transform.position);
+            bool item = phantomKind == HorrorEvents.Item;
+            if ((item && PhantomRules.ItemGone(distance, now - phantomBorn, phantomUntil - phantomBorn)) || now >= phantomUntil || local == null || local.isPlayerDead)
+            {
+                phantom.SetActive(false);
+                phantomKind = -1;
+                UncannyStats.Phantoms = 0;
+            }
+        }
+
+        void StopLocal()
+        {
+            if (phantom != null) phantom.SetActive(false);
+            phantomKind = -1;
+            UncannyStats.Phantoms = 0;
+            pendingSource = null;
+            pendingClip = null;
+            if (voices == null) return;
+            for (int i = 0; i < voices.Length; i++) if (voices[i] != null) voices[i].Stop();
+        }
+
+        bool SceneRunning(MaskedPlayerEnemy mimic)
+        {
+            if (!sceneLooked)
+            {
+                sceneLooked = true;
+                Assembly[] loaded = AppDomain.CurrentDomain.GetAssemblies();
+                for (int i = 0; i < loaded.Length && sceneRunning == null; i++)
+                {
+                    Type gate = loaded[i].GetType("CEGACompany.PlayerActGate");
+                    if (gate != null) sceneRunning = gate.GetMethod("SceneRunning", BindingFlags.Public | BindingFlags.Static);
+                }
+            }
+            if (sceneRunning == null) return false;
+            sceneArgs[0] = mimic;
+            object value = sceneRunning.Invoke(null, sceneArgs);
+            return value is bool && (bool)value;
+        }
+
+        static bool Slow(PlayerControllerB player)
+        {
+            CharacterController body = player.GetComponent<CharacterController>();
+            return body == null || body.velocity.sqrMagnitude < 0.04f;
+        }
+
+        void EnsureHandler()
+        {
+            NetworkManager manager = NetworkManager.Singleton;
+            if (manager == null || manager.CustomMessagingManager == null) return;
+            if (handled == manager.CustomMessagingManager) return;
+            if (handled != null)
+            {
+                try { handled.UnregisterNamedMessageHandler(BaitChannel); }
+                catch (Exception) { }
+            }
+            manager.CustomMessagingManager.RegisterNamedMessageHandler(BaitChannel, OnBait);
+            handled = manager.CustomMessagingManager;
+        }
+
+        void SendBait(StartOfRound round, EnemyAI enemy, BaitSound sound)
+        {
+            NetworkManager manager = NetworkManager.Singleton;
+            if (manager == null || !manager.IsServer || manager.CustomMessagingManager == null || enemy.thisNetworkObject == null) return;
+            baitEvents++;
+            byte gap = BaitWire.GapTenths(baitEvents);
+            BaitWire.Write(packet, round.randomMapSeed, baitEvents, enemy.thisNetworkObject.NetworkObjectId, (byte)sound, gap);
+            foreach (ulong clientId in manager.ConnectedClientsIds)
+            {
+                if (clientId == manager.LocalClientId) continue;
+                FastBufferWriter writer = new FastBufferWriter(packet.Length, Allocator.Temp, packet.Length);
+                try
+                {
+                    writer.WriteBytesSafe(packet, packet.Length, 0);
+                    manager.CustomMessagingManager.SendNamedMessage(BaitChannel, clientId, writer, NetworkDelivery.Reliable);
+                }
+                finally { writer.Dispose(); }
+            }
+        }
+
+        static void OnBait(ulong sender, FastBufferReader reader)
+        {
+            if (current == null || NetworkManager.Singleton == null || sender != NetworkManager.ServerClientId) return;
+            int available = reader.Length - reader.Position;
+            if (available != BaitWire.Size) return;
+            byte[] buffer = current.packet;
+            reader.ReadBytesSafe(ref buffer, buffer.Length, 0);
+            int roundId;
+            int eventId;
+            ulong objectId;
+            byte sound;
+            byte gap;
+            if (!BaitWire.Read(buffer, out roundId, out eventId, out objectId, out sound, out gap)) return;
+            StartOfRound round = StartOfRound.Instance;
+            if (round == null || round.randomMapSeed != roundId) return;
+            EnemyAI enemy = FindEnemy(objectId);
+            if (enemy == null) return;
+            current.PlayBait(enemy, (BaitSound)sound, Time.time);
+        }
+
+        static EnemyAI FindEnemy(ulong objectId)
+        {
+            RoundManager manager = RoundManager.Instance;
+            if (manager == null || manager.SpawnedEnemies == null) return null;
+            for (int i = 0; i < manager.SpawnedEnemies.Count; i++)
+            {
+                EnemyAI enemy = manager.SpawnedEnemies[i];
+                if (enemy != null && enemy.thisNetworkObject != null && enemy.thisNetworkObject.NetworkObjectId == objectId) return enemy;
+            }
+            return null;
+        }
+
+        BaitSlot Slot(ulong id)
+        {
+            int free = -1;
+            for (int i = 0; i < baitSlots.Length; i++)
+            {
+                if (baitSlots[i].Live && baitSlots[i].Id == id) return baitSlots[i];
+                if (!baitSlots[i].Live && free < 0) free = i;
+            }
+            BaitSlot created = new BaitSlot();
+            if (free >= 0)
+            {
+                created.Live = true;
+                created.Id = id;
+                created.Last = -100f;
+                baitSlots[free] = created;
+            }
+            return created;
+        }
+
+        void Store(BaitSlot slot)
+        {
+            for (int i = 0; i < baitSlots.Length; i++)
+            {
+                if (baitSlots[i].Live && baitSlots[i].Id == slot.Id) baitSlots[i] = slot;
+            }
+        }
+
+        static EnemyKind KindOf(EnemyAI enemy)
+        {
+            if (enemy is MaskedPlayerEnemy) return EnemyKind.Masked;
+            string name = enemy.GetType().Name;
+            if (name == "FlowermanAI") return EnemyKind.Bracken;
+            if (name.IndexOf("Faceless", StringComparison.Ordinal) >= 0) return EnemyKind.Faceless;
+            if (name.IndexOf("Observer", StringComparison.Ordinal) >= 0 || name.IndexOf("Peeper", StringComparison.Ordinal) >= 0) return EnemyKind.Observer;
+            if (name.IndexOf("Hoarder", StringComparison.Ordinal) >= 0) return EnemyKind.Hoarder;
+            if (name == "SpringManAI") return EnemyKind.CoilHead;
+            if (name == "JesterAI") return EnemyKind.Jester;
+            if (name == "MouthDogAI") return EnemyKind.Dog;
+            if (name == "ForestGiantAI") return EnemyKind.Keeper;
+            return EnemyKind.Other;
+        }
+
+        static float Nearest(EnemyAI enemy, out PlayerControllerB player)
+        {
+            player = null;
+            float best = 999f;
+            StartOfRound round = StartOfRound.Instance;
+            if (round == null || round.allPlayerScripts == null) return best;
+            for (int i = 0; i < round.allPlayerScripts.Length; i++)
+            {
+                PlayerControllerB candidate = round.allPlayerScripts[i];
+                if (candidate == null || candidate.isPlayerDead || !candidate.isPlayerControlled) continue;
+                float distance = Vector3.Distance(enemy.transform.position, candidate.transform.position);
+                if (distance >= best) continue;
+                best = distance;
+                player = candidate;
+            }
+            return best;
+        }
+
+        bool CatNear(Vector3 position)
+        {
+            for (int i = 0; i < catCount; i++)
+            {
+                if (cats[i] == null) continue;
+                if (Vector3.Distance(cats[i].position, position) <= 12f) return true;
+            }
+            return false;
+        }
+
+        static bool Playing(AudioSource source)
+        {
+            return source != null && source.isPlaying;
+        }
+
+        static bool VoicePlaying(EnemyAI enemy)
+        {
+            if (enemy == null) return false;
+            Transform child = enemy.transform.Find("CEGA Creature Voice");
+            if (child == null) return false;
+            AudioSource source = child.GetComponent<AudioSource>();
+            return source != null && source.isPlaying;
+        }
+
+        AudioSource FreeVoice()
+        {
+            for (int i = 0; i < voices.Length; i++)
+            {
+                if (voices[i] != null && !voices[i].isPlaying) return voices[i];
+            }
+            return null;
+        }
+
+        static void Play(AudioSource source, AudioClip clip, float volume, bool bait)
+        {
+            if (source == null || clip == null) return;
+            if (volume < 0f) volume = 0f;
+            if (bait && volume > 1f) volume = 1f;
+            source.volume = volume;
+            source.PlayOneShot(clip, 1f);
+        }
+
+        void BuildRig()
+        {
+            rig = new GameObject("CEGA Uncanny");
+            DontDestroyOnLoad(rig);
+            voices = new AudioSource[4];
+            for (int i = 0; i < voices.Length; i++)
+            {
+                GameObject child = new GameObject("CEGA Uncanny Voice");
+                child.transform.SetParent(rig.transform, false);
+                AudioSource source = child.AddComponent<AudioSource>();
+                source.playOnAwake = false;
+                source.loop = false;
+                source.spatialBlend = 1f;
+                source.rolloffMode = AudioRolloffMode.Linear;
+                source.minDistance = 2f;
+                source.maxDistance = 18f;
+                source.dopplerLevel = 0f;
+                voices[i] = source;
+            }
+            phantom = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+            phantom.name = "CEGA Phantom";
+            phantom.transform.SetParent(rig.transform, false);
+            Collider body = phantom.GetComponent<Collider>();
+            if (body != null) Destroy(body);
+            phantom.SetActive(false);
+        }
+
+        int NextRoll()
+        {
+            roll = roll * 1103515245 + 12345;
+            if (roll == int.MinValue) roll = 1;
+            if (roll < 0) roll = -roll;
+            return roll;
+        }
+
+        static int Bucket(string name)
+        {
+            int bucket = 0;
+            for (int i = 0; i < name.Length; i++) bucket = (bucket * 31 + name[i]) & 15;
+            return bucket;
+        }
+
+        static void NotedDamage(PlayerControllerB __instance)
+        {
+            UncannyDamage.Note(__instance);
+        }
+
+        static void FloorChanged()
+        {
+            if (current != null) current.book.ClearRoutes();
+        }
+    }
+
+    static class UncannyDamage
+    {
+        public static float Last = -1f;
+
+        public static void Note(PlayerControllerB player)
+        {
+            if (player == null || player.playersManager == null) return;
+            if (player != player.playersManager.localPlayerController) return;
+            Last = Time.time;
+        }
+    }
+}

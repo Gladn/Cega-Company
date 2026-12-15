@@ -128,7 +128,11 @@ export function createServer(options) {
         return send(res, 200, saved)
       }
       if (req.method === 'POST' && url.pathname === '/api/v1/diagnostics/reports') {
-        const saved = store.saveReport(readReport(body, receivedAt))
+        const row = readReport(body, receivedAt)
+        if (!row.sessionId) return send(res, 400, { error: 'session_required' })
+        if (!install || !store.reportWriteAllowed(row.sessionId, install.peer_id)) return send(res, 403, { error: 'session_forbidden' })
+        const saved = store.saveReport(row)
+        if (saved.conflict) return send(res, 409, { error: 'revision_conflict' })
         store.touchInstall(install.install_id, receivedAt)
         return send(res, 200, saved)
       }
@@ -191,7 +195,9 @@ function readReport(body, receivedAt) {
     runId: id(body.runId, 'runId'),
     dayId: id(body.dayId, 'dayId'),
     receivedAt,
-    body: encoded
+    body: encoded,
+    revision: Math.max(1, Math.min(1000000, Number(body.revision) || 1)),
+    contentHash: optionalText(body.contentHash, 64)
   }
 }
 

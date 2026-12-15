@@ -6,6 +6,11 @@ using System.Text.RegularExpressions;
 
 namespace CEGACompany
 {
+    internal static class DiagnosticSession
+    {
+        internal static string Current;
+    }
+
     internal static class DiagnosticPreference
     {
         internal enum Decision

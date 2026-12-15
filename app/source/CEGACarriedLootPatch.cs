@@ -20,6 +20,7 @@ namespace CEGACompany
             public bool Skip;
             public bool Posed;
             public float NextPose;
+            public float NextSearch;
             public float GiveUpAt;
             public GrabbableObject Loot;
             public int ShownValue;
@@ -59,6 +60,8 @@ namespace CEGACompany
                 carry.Skip = true;
                 return;
             }
+            if (Time.time < carry.NextSearch) return;
+            carry.NextSearch = Time.time + 0.5f;
             Transform holder = FindHolder(__instance.transform);
             Item item = holder == null ? null : Pick(round, __instance);
             if (holder == null || item == null || item.spawnPrefab == null) return;

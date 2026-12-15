@@ -3,8 +3,9 @@ import { pipeline } from 'node:stream/promises'
 import yazl from 'yazl'
 
 export async function sendSessionArchive(res, store, count) {
-  const sessions = store.listGameSessionsForExport(count)
-  const generatedAt = new Date().toISOString()
+  const snapshot = store.readExportSnapshot(count)
+  const sessions = snapshot.sessions
+  const generatedAt = snapshot.generatedAt
   const filename = `cega-logs-${generatedAt.replace(/[:.]/g, '-')}.zip`
   const zip = new yazl.ZipFile()
   let input
@@ -28,18 +29,19 @@ export async function sendSessionArchive(res, store, count) {
   addJson({
     schemaVersion: 1,
     generatedAt,
+    snapshot: generatedAt,
+    complete: true,
     requestedSessions: count,
     sessionCount: sessions.length,
-    sessions: sessions.map(({ session_id, created_at }, i) => ({
-      folder: String(i + 1).padStart(2, '0'), sessionId: session_id, createdAt: created_at
+    sessions: sessions.map(({ session }, i) => ({
+      folder: String(i + 1).padStart(2, '0'), sessionId: session.session_id, createdAt: session.created_at
     }))
   }, 'manifest.json')
-  for (const [i, session] of sessions.entries()) {
+  for (const [i, copied] of sessions.entries()) {
     const folder = String(i + 1).padStart(2, '0')
-    const id = session.session_id
-    addJson({ session, participants: store.listExportParticipants(id) }, `${folder}/session.json`)
-    addRows(`${folder}/events.ndjson`, () => store.iterateExportEvents(id))
-    addRows(`${folder}/reports.ndjson`, () => store.iterateExportReports(id))
+    addJson({ session: copied.session, participants: copied.participants }, `${folder}/session.json`)
+    addRows(`${folder}/events.ndjson`, () => copied.events)
+    addRows(`${folder}/reports.ndjson`, () => copied.reports)
   }
 
   res.writeHead(200, {

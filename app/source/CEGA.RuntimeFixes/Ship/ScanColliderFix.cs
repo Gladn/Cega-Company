@@ -21,12 +21,14 @@ namespace CEGACompany
 
         private static void PrepareCartNode(ScanNodeProperties __0)
         {
-            if (__0 == null || !IsPayloadCart(__0) || __0.GetComponent<BoxCollider>() != null) return;
+            string kind = ScanKind(__0);
+            if (__0 == null || (kind != "payload-cart" && kind != "waste-incinerator") || __0.GetComponent<BoxCollider>() != null) return;
             // GoodItemScan expects a box on the scan-node object itself. Keep it
-            // a trigger so the cart's physical collision remains unchanged.
+            // a trigger so the object's physical collision remains unchanged.
+            // The engine default size is used: the prefab bounds were not measured here.
             BoxCollider scanBox = __0.gameObject.AddComponent<BoxCollider>();
             scanBox.isTrigger = true;
-            if (reported.Add("added:payload-cart")) log.LogInfo("CEGA telemetry: scan kind=payload-cart collider=added-trigger");
+            if (reported.Add("added:" + kind)) log.LogInfo("CEGA telemetry: scan kind=" + kind + " collider=added-trigger");
         }
 
         private static void ReportScanCollider(ScanNodeProperties __0, bool __result)
@@ -46,13 +48,16 @@ namespace CEGACompany
             if (string.Equals(name, "PAYLOAD CART", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "ГРУЗОВАЯ ТЕЛЕЖКА", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "PayloadCart", StringComparison.OrdinalIgnoreCase)) return "payload-cart";
             if (string.Equals(name, "BEER", StringComparison.OrdinalIgnoreCase) || name == "Пиво") return "beer";
             if (string.Equals(name, "SHOVEL", StringComparison.OrdinalIgnoreCase) || name == "Лопата") return "shovel";
+            if (string.Equals(name, "WASTE INCINERATOR", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "Waste Incinerator", StringComparison.OrdinalIgnoreCase)) return "waste-incinerator";
             return null;
         }
 
-        private static bool IsPayloadCart(ScanNodeProperties node)
+        private static string ScanKind(ScanNodeProperties node)
         {
-            if (ProbeKind(node.headerText) == "payload-cart") return true;
-            return node.gameObject != null && ProbeKind(node.gameObject.name) == "payload-cart";
+            if (node == null) return null;
+            string kind = ProbeKind(node.headerText);
+            if (kind == null && node.gameObject != null) kind = ProbeKind(node.gameObject.name);
+            return kind;
         }
     }
 }

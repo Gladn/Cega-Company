@@ -53,8 +53,15 @@ namespace CEGACompany
         private static readonly Dictionary<int, bool> mimicLocal = new Dictionary<int, bool>();
         private static readonly Queue<DiskJob> diskJobs = new Queue<DiskJob>();
         private static readonly object diskGate = new object();
+        private static readonly Dictionary<string, ulong> peerOwners = new Dictionary<string, ulong>();
         private static Thread diskThread;
         private static int diskFailures;
+        private static int queuedBytes;
+        private static bool diskBusy;
+        private static string pendingIndexBody;
+        private static bool pendingIndexBackup;
+        internal const int MaxDiskJobs = 8;
+        internal const int MaxDiskBytes = 4 * 1024 * 1024;
         // Off by default so the harness still sees index.tsv before Capture returns.
         // The game turns this on from Update; PCM and the shelf stay on the caller.
         internal static bool DeferDisk;
@@ -147,10 +154,13 @@ namespace CEGACompany
         internal static void EndConnection()
         {
             clients.Clear();
+            peerOwners.Clear();
         }
 
         internal static void ForgetClient(ulong clientId)
         {
+            string peer;
+            if (clients.TryGetValue(clientId, out peer)) peerOwners.Remove(peer);
             clients.Remove(clientId);
         }
 
@@ -159,7 +169,10 @@ namespace CEGACompany
             if (!ValidPeer(peer)) return false;
             string existing;
             if (clients.TryGetValue(clientId, out existing)) return existing == peer;
+            ulong owner;
+            if (peerOwners.TryGetValue(peer, out owner) && owner != clientId) return false;
             clients[clientId] = peer;
+            peerOwners[peer] = clientId;
             return true;
         }
 
@@ -1096,6 +1109,20 @@ namespace CEGACompany
         private static bool Save()
         {
             if (folder == null) return false;
+            if (DeferDisk)
+            {
+                string body = IndexText();
+                bool backup = recoveredIndex;
+                lock (diskGate)
+                {
+                    pendingIndexBody = body;
+                    pendingIndexBackup = backup;
+                    recoveredIndex = false;
+                    EnsureDiskThread();
+                    Monitor.Pulse(diskGate);
+                }
+                return true;
+            }
             try
             {
                 WriteIndexFile(Path.Combine(folder, "index.tsv"), IndexText(), recoveredIndex);
@@ -1201,21 +1228,15 @@ namespace CEGACompany
                 job.KeepBackup = recoveredIndex;
                 job.DeletePath = evicted == null ? null : Path.Combine(clipsFolder, evicted.Id + ".wav");
                 recoveredIndex = false;
+                int bytes = pcm == null ? 0 : pcm.Length * 4;
                 lock (diskGate)
                 {
-                    if (diskJobs.Count >= 8)
-                    {
-                        WriteJob(job);
-                        return true;
-                    }
+                    if (diskJobs.Count >= MaxDiskJobs || queuedBytes + bytes > MaxDiskBytes)
+                        return false;
                     diskJobs.Enqueue(job);
-                    if (diskThread == null)
-                    {
-                        diskThread = new Thread(DiskLoop);
-                        diskThread.IsBackground = true;
-                        diskThread.Name = "CEGA voice disk";
-                        diskThread.Start();
-                    }
+                    queuedBytes += bytes;
+                    pendingIndexBody = null;
+                    EnsureDiskThread();
                     Monitor.Pulse(diskGate);
                 }
                 return true;
@@ -1231,17 +1252,20 @@ namespace CEGACompany
 
         internal static void FlushDisk()
         {
-            while (true)
+            lock (diskGate)
             {
-                DiskJob job = null;
-                lock (diskGate)
-                {
-                    if (diskJobs.Count == 0) break;
-                    job = diskJobs.Dequeue();
-                }
-                try { WriteJob(job); }
-                catch (Exception) { ReportWriteFailure(); }
+                while (diskJobs.Count > 0 || diskBusy || pendingIndexBody != null)
+                    Monitor.Wait(diskGate);
             }
+        }
+
+        private static void EnsureDiskThread()
+        {
+            if (diskThread != null) return;
+            diskThread = new Thread(DiskLoop);
+            diskThread.IsBackground = true;
+            diskThread.Name = "CEGA voice disk";
+            diskThread.Start();
         }
 
         private static void DiskLoop()
@@ -1251,10 +1275,32 @@ namespace CEGACompany
                 DiskJob job;
                 lock (diskGate)
                 {
-                    while (diskJobs.Count == 0) Monitor.Wait(diskGate);
-                    job = diskJobs.Dequeue();
+                    while (diskJobs.Count == 0 && pendingIndexBody == null)
+                    {
+                        diskBusy = false;
+                        Monitor.PulseAll(diskGate);
+                        Monitor.Wait(diskGate);
+                    }
+                    if (diskJobs.Count > 0)
+                    {
+                        job = diskJobs.Dequeue();
+                        if (job.Pcm != null)
+                        {
+                            queuedBytes -= job.Pcm.Length * 4;
+                            if (queuedBytes < 0) queuedBytes = 0;
+                        }
+                    }
+                    else
+                    {
+                        job = new DiskJob();
+                        job.IndexPath = folder == null ? null : Path.Combine(folder, "index.tsv");
+                        job.IndexBody = pendingIndexBody;
+                        job.KeepBackup = pendingIndexBackup;
+                        pendingIndexBody = null;
+                    }
+                    diskBusy = true;
                 }
-                try { WriteJob(job); }
+                try { if (job.IndexPath != null || job.WavPath != null) WriteJob(job); }
                 catch (Exception) { Interlocked.Increment(ref diskFailures); }
             }
         }
@@ -1290,9 +1336,12 @@ namespace CEGACompany
 
             internal static BagDecision DecideBag(bool exists, int existingParts, int incomingParts, bool slotFilled, bool sameBytes, int globalBags, int senderBags, int buffered, int payloadLength)
             {
+                if (payloadLength < 0) return BagDecision.Reject;
                 if (exists && existingParts != incomingParts) return BagDecision.DropConflict;
                 if (exists && slotFilled) return sameBytes ? BagDecision.IgnoreDuplicate : BagDecision.DropConflict;
-                if (!exists && (globalBags >= MaxGlobalBags || senderBags >= MaxBagsPerSender || buffered + payloadLength > MaxBufferedBytes)) return BagDecision.Reject;
+                if (!exists && (globalBags >= MaxGlobalBags || senderBags >= MaxBagsPerSender)) return BagDecision.Reject;
+                long next = (long)buffered + payloadLength;
+                if (next > MaxBufferedBytes) return BagDecision.Reject;
                 return BagDecision.Accept;
             }
 

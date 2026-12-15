@@ -60,6 +60,34 @@ static class DiagnosticsHarness
         if (phases.Pending != 2) Fail("different phases were merged");
         phases.Add(new DiagnosticEvent { Level = "Error", Source = "Game", Message = "same-fault", Phase = "Landing", Role = "host", Moon = "A", Seed = 1 });
         if (phases.Pending != 2) Fail("the same context did not merge");
+        FrameTimeCollector frames = new FrameTimeCollector();
+        for (int i = 0; i < 60; i++) frames.Add(1f / 60f);
+        FrameWindow window = frames.Take();
+        if (!window.Valid || window.Fps < 59 || window.Fps > 61 || window.Samples != 60) Fail("uniform frame window");
+        frames.Add(float.NaN);
+        frames.Add(0f);
+        frames.Add(-1f);
+        FrameWindow rejected = frames.Take();
+        if (rejected.Valid || rejected.Filtered != 3) Fail("invalid frame times entered the window");
+        FrameWindow none = new FrameTimeCollector().Take();
+        if (none.Valid || PerformanceFormat.Text(none, new MemoryReading()).IndexOf("fps=0", StringComparison.Ordinal) >= 0) Fail("an empty window was reported as 0 fps");
+        if (PerformanceFormat.Mib(5L * 1024L * 1024L * 1024L) != "5120") Fail("a large working set overflowed");
+        MemoryReading missing = new MemoryReading();
+        if (PerformanceFormat.Text(none, missing).IndexOf("ram=unavailable", StringComparison.Ordinal) < 0) Fail("missing memory was reported as zero");
+        string sessionRoot = Path.Combine(root, "session-file");
+        Directory.CreateDirectory(sessionRoot);
+        DiagnosticsOutbox stable = new DiagnosticsOutbox(sessionRoot, "session-00777777", "peer-00777777");
+        for (int i = 0; i < 1000; i++) stable.UseRound(7);
+        stable.WaitForSessionFile(2000);
+        if (stable.SessionWrites != 1) Fail("stable session rewrote its id");
+        string savedId = File.ReadAllText(Path.Combine(sessionRoot, "session-id")).Trim();
+        if (savedId != stable.SessionId) Fail("session file did not keep the latest id");
+        SessionFilePublisher.BlockWrites = true;
+        DiagnosticsOutbox blocked = new DiagnosticsOutbox(Path.Combine(root, "session-blocked"), "session-00666666", "peer-00666666");
+        int started = Environment.TickCount;
+        blocked.UseSession("lobby-blocked1");
+        if (unchecked(Environment.TickCount - started) > 200) Fail("session publish waited for disk");
+        SessionFilePublisher.BlockWrites = false;
         Console.WriteLine(path);
     }
 
