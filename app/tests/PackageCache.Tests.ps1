@@ -54,14 +54,17 @@ $ready=Show-CegaPackageCacheStatus $release 6>&1 | Out-String
 if ($script:uri -cne "https://cega-company.glladn.xyz/api/v1/package-cache/$key/status") { throw 'Console did not use the installation package key.' }
 $script:answer=@{state='missing';lockHash=$key}
 $missing=Show-CegaPackageCacheStatus $release 6>&1 | Out-String
+$script:answer=@{state='mismatch';lockHash=$key}
+$mismatch=Show-CegaPackageCacheStatus $release 6>&1 | Out-String
 $script:answer=$null
 $unavailable=Show-CegaPackageCacheStatus $release 6>&1 | Out-String
-if (!$ready.Trim() -or !$unavailable.Trim() -or $ready -eq $unavailable -or !$missing.Contains($key) -or $ready.Contains($key) -or $unavailable.Contains($key)) {
-    throw 'Console did not distinguish present, missing and unreachable status.'
+if ($missing -ne $mismatch -or @($ready,$missing,$unavailable | Select-Object -Unique).Count -ne 3 -or
+    @($ready,$missing,$mismatch,$unavailable | Where-Object { !$_.Trim() -or $_.Contains($key) }).Count) {
+    throw 'Console did not distinguish current, outdated and unreachable without displaying the cache identifier.'
 }
-$script:answer=@{state='current';lockHash=$key;version='9.99'}
+$script:answer=@{state='current';version='9.99'}
 $latest=Show-CegaPackageCacheStatus 6>&1 | Out-String
 if ($script:uri -cne 'https://cega-company.glladn.xyz/api/v1/package-cache/latest/status' -or !$latest.Contains('9.99')) {
     throw 'Console status did not show the latest release independent of the local installer version.'
 }
-Write-Host 'PASS: cache status uses the same package set and distinguishes all three results.'
+Write-Host 'PASS: cache status distinguishes all three results without printing package keys.'

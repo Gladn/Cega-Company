@@ -26,20 +26,14 @@ function Show-CegaPackageCacheStatus([string]$ReleaseRoot) {
             $uri = "$base/latest/status"
         }
         $result = Invoke-RestMethod -UseBasicParsing -Uri $uri -TimeoutSec 12 -MaximumRedirection 0 -ErrorAction Stop
-        if ($result.lockHash -cnotmatch '^[a-f0-9]{64}$' -or ($ReleaseRoot -and $result.lockHash -cne $key)) { throw 'Invalid cache status response.' }
         if (!$ReleaseRoot) {
             if ($result.version -notmatch '^\d+\.\d+$') { throw 'Invalid release version.' }
             $version = $result.version
         }
         switch -CaseSensitive ($result.state) {
             'current' { Write-Host "Кеш CEGA API актуален для релиза $version. Список пакетов в ZIP совпадает." -ForegroundColor Green }
-            'missing' {
-                Write-Host "Кеш CEGA API неактуален для релиза $version. Нужен ZIP с его набором пакетов." -ForegroundColor Yellow
-                Write-Host "Ключ пакетов для загрузки: $($result.lockHash)"
-            }
-            'mismatch' {
-                Write-Host "Кеш CEGA API для $version не прошёл сверку. Проверь ZIP и его файл SHA-256 на сервере." -ForegroundColor Yellow
-                Write-Host "Ключ архива для замены: $($result.lockHash)"
+            { $_ -cin @('missing','mismatch') } {
+                Write-Host "Кеш CEGA API устарел для релиза $version. Нужен актуальный архив пакетов." -ForegroundColor Yellow
             }
             default { throw 'Unknown cache status.' }
         }
