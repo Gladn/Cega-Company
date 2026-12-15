@@ -78,10 +78,11 @@ static class UncannyHarness
         BaitQuery masked = Ready(EnemyKind.Masked);
         Assert(BaitRules.Choose(masked) == BaitSound.MeowAlarm || BaitRules.MeowCount(BaitRules.Choose(masked)) > 0, "Masked can meow");
         masked.Roll = 40;
-        Assert(BaitRules.Choose(masked) == BaitSound.Footsteps, "Masked footsteps when meow loses the roll");
+        Assert(BaitRules.Choose(masked) == BaitSound.None, "Most checks stay silent");
+        masked.Roll = 6;
         masked.VoiceBusy = true;
-        masked.Roll = 5;
         BaitSound voiced = BaitRules.Choose(masked);
+        Assert(voiced == BaitSound.Footsteps, "Masked footsteps when the meow is blocked");
         Assert(voiced != BaitSound.Meow && voiced != BaitSound.MeowAlarm && voiced != BaitSound.MeowDouble, "No meow over a voice");
         BaitQuery bracken = Ready(EnemyKind.Bracken);
         bracken.Roll = 40;
@@ -100,8 +101,8 @@ static class UncannyHarness
         masked.Active = 1;
         Assert(BaitRules.Choose(masked) == BaitSound.None, "One bait at a time");
         masked.Active = 0;
-        masked.UsedThisLanding = 3;
-        Assert(BaitRules.Choose(masked) == BaitSound.None, "Three baits in a landing");
+        masked.UsedThisLanding = 5;
+        Assert(BaitRules.Choose(masked) == BaitSound.None, "Five baits in a landing");
         masked.UsedThisLanding = 0;
         masked.Attacking = true;
         Assert(BaitRules.Choose(masked) == BaitSound.None, "No bait while attacking");

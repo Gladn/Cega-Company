@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Reflection;
 using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
@@ -10,64 +11,178 @@ using UnityEngine.AI;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.baboonvoice", "CEGA Baboon Voice", "1.0.0")]
+    [BepInPlugin("cega.company.baboonvoice", "CEGA Baboon Voice", "1.0.1")]
     public sealed class BaboonVoice : BaseUnityPlugin
     {
+        const int AggressiveCalm = 0;
+
+        struct Heard
+        {
+            internal ulong Id;
+            internal float Loudness;
+            internal Vector3 At;
+        }
+
+        sealed class Mind
+        {
+            internal BaboonFear Fear;
+            internal bool HasThreat;
+            internal Vector3 Threat;
+            internal ulong ThreatId;
+            internal BaboonPace Pace;
+            internal float NextRoute;
+            internal Vector3 Goal;
+            internal bool HasGoal;
+            internal bool Entered;
+        }
+
         static BaboonVoice current;
+        static Harmony harmony;
+        static MethodInfo stopFocus;
+        static MethodInfo setAggressive;
+        static readonly object[] calmMode = { AggressiveCalm };
         static readonly List<BaboonBirdAI> birds = new List<BaboonBirdAI>();
-        static readonly Dictionary<BaboonBirdAI, BaboonFear> fears = new Dictionary<BaboonBirdAI, BaboonFear>();
+        static readonly List<BaboonBirdAI> drop = new List<BaboonBirdAI>();
+        static readonly Dictionary<BaboonBirdAI, Mind> minds = new Dictionary<BaboonBirdAI, Mind>();
         static readonly Dictionary<BaboonBirdAI, int> packs = new Dictionary<BaboonBirdAI, int>();
-        static readonly Dictionary<BaboonBirdAI, Vector3> speakers = new Dictionary<BaboonBirdAI, Vector3>();
+        static readonly List<Heard> heard = new List<Heard>(8);
+        static readonly Dictionary<ulong, float> smoothed = new Dictionary<ulong, float>();
+        static readonly float[] scores = new float[32];
         static float nextVoice;
         static float nextPack;
+        static float nextReport;
+        static bool wasEnabled;
+        static int pathRequests;
+        static int pathFailures;
+        static int moodChanges;
         static ManualLogSource log;
         ConfigEntry<bool> enabledFear;
         ConfigEntry<float> maxDistance;
         ConfigEntry<float> packRadius;
         ConfigEntry<float> resistance;
+        ConfigEntry<float> sensitivity;
+        ConfigEntry<float> noiseFloor;
+        ConfigEntry<float> hesitationEnter;
+        ConfigEntry<float> retreatEnter;
+        ConfigEntry<float> panicEnter;
+        ConfigEntry<float> hesitationExit;
+        ConfigEntry<float> retreatExit;
+        ConfigEntry<float> panicExit;
+        ConfigEntry<float> memory;
+        ConfigEntry<float> rise;
+        ConfigEntry<float> decay;
+        ConfigEntry<float> updateInterval;
+        ConfigEntry<float> packRefresh;
+        bool warnedTuning;
 
         void Awake()
         {
             current = this;
             log = Logger;
-            enabledFear = Config.Bind("BaboonVoiceIntimidation", "Enabled", true, "Shouting can make a nearby baboon hawk hesitate, retreat, or panic.");
-            maxDistance = Config.Bind("BaboonVoiceIntimidation", "MaxVoiceDistance", BaboonFearMath.DefaultDistance, "Metres. Voice beyond this does not raise fear.");
-            packRadius = Config.Bind("BaboonVoiceIntimidation", "PackDetectionRadius", 15f, "Metres used to count living baboon hawks around one bird.");
-            resistance = Config.Bind("BaboonVoiceIntimidation", "PackResistance", BaboonFearMath.DefaultResistance, "How much each extra baboon hawk weakens a shout.");
-            Harmony harmony = new Harmony("cega.company.baboonvoice");
+            enabledFear = Bind("Enabled", true, "Shouting can make a nearby baboon hawk hesitate, retreat, or panic.");
+            maxDistance = Bind("MaxVoiceDistance", BaboonFearMath.DefaultDistance, "Metres. Voice beyond this does not raise fear.");
+            packRadius = Bind("PackDetectionRadius", 15f, "Metres used to count living baboon hawks around one bird.");
+            resistance = Bind("PackResistance", BaboonFearMath.DefaultResistance, "How much each extra baboon hawk weakens a shout.");
+            sensitivity = Bind("VoiceSensitivity", 1f, "Scales a normalised voice level. 1 leaves the signal unchanged.");
+            noiseFloor = Bind("VoiceNoiseFloor", 0f, "Normalised amplitude ignored as background. 0 until measured.");
+            hesitationEnter = Bind("HesitationThreshold", BaboonFearMath.HesitationEnter, "Fear needed to slow a baboon.");
+            retreatEnter = Bind("RetreatThreshold", BaboonFearMath.RetreatEnter, "Fear needed to break off and step away.");
+            panicEnter = Bind("PanicThreshold", BaboonFearMath.PanicEnter, "Fear needed to run farther from the voice.");
+            hesitationExit = Bind("HesitationExitThreshold", BaboonFearMath.HesitationExit, "Fear must fall below this to leave hesitation.");
+            retreatExit = Bind("RetreatExitThreshold", BaboonFearMath.RetreatExit, "Fear must fall below this to leave retreat.");
+            panicExit = Bind("PanicExitThreshold", BaboonFearMath.PanicExit, "Fear must fall below this to leave panic.");
+            memory = Bind("FearMemorySeconds", BaboonFearMath.MemorySeconds, "Seconds a shout is remembered after it stops.");
+            rise = Bind("FearRisePerSecond", BaboonFearMath.RisePerSecond, "How fast fear rises toward the current shout.");
+            decay = Bind("FearDecayPerSecond", BaboonFearMath.DecayPerSecond, "How fast fear falls after the memory window.");
+            updateInterval = Bind("UpdateInterval", 0.2f, "Seconds between voice samples.");
+            packRefresh = Bind("PackRefreshInterval", 1f, "Seconds between pack counts.");
+            stopFocus = AccessTools.Method(typeof(BaboonBirdAI), "StopFocusingThreat");
+            setAggressive = AccessTools.Method(typeof(BaboonBirdAI), "SetAggressiveMode", new[] { typeof(int) });
+            harmony = new Harmony("cega.company.baboonvoice");
             harmony.Patch(AccessTools.Method(typeof(BaboonBirdAI), "DoAIInterval"), postfix: new HarmonyMethod(typeof(BaboonVoice), "AfterInterval"));
+            MethodInfo end = AccessTools.Method(typeof(StartOfRound), "EndOfGame");
+            if (end != null) harmony.Patch(end, postfix: new HarmonyMethod(typeof(BaboonVoice), "AfterRound"));
+            MethodInfo gone = AccessTools.Method(typeof(EnemyAI), "OnDestroy");
+            if (gone != null) harmony.Patch(gone, postfix: new HarmonyMethod(typeof(BaboonVoice), "AfterEnemyGone"));
+            MethodInfo owner = AccessTools.Method(typeof(EnemyAI), "ChangeOwnershipOfEnemy");
+            if (owner != null) harmony.Patch(owner, postfix: new HarmonyMethod(typeof(BaboonVoice), "AfterOwner"));
             Logger.LogInfo("Baboon hawks fear a loud nearby voice. A larger pack resists. The vanilla fear used for scrap is left alone.");
+        }
+
+        ConfigEntry<T> Bind<T>(string key, T value, string hint)
+        {
+            return Config.Bind("BaboonVoiceIntimidation", key, value, hint);
         }
 
         void OnDestroy()
         {
+            ReleaseAll();
+            if (harmony != null) harmony.UnpatchSelf();
+            harmony = null;
             if (current == this) current = null;
-            birds.Clear();
-            fears.Clear();
-            packs.Clear();
-            speakers.Clear();
+            log = null;
         }
 
         void Update()
         {
-            if (enabledFear == null || !enabledFear.Value)
-            {
-                fears.Clear();
-                speakers.Clear();
-                return;
-            }
+            bool enabled = enabledFear != null && enabledFear.Value;
+            if (wasEnabled && !enabled) ReleaseAll();
+            wasEnabled = enabled;
+            if (!enabled) return;
             float now = Time.time;
+            BaboonVoiceTuning tuning = Tuning();
             if (now >= nextPack)
             {
-                nextPack = now + 1f;
-                RefreshPacks();
+                nextPack = now + tuning.PackRefresh;
+                RefreshPacks(tuning.PackRadius);
             }
             if (now < nextVoice) return;
-            nextVoice = now + 0.2f;
-            TickFear(0.2f);
+            float dt = BaboonFearMath.Step(nextVoice <= 0f ? tuning.UpdateInterval : now - nextVoice + tuning.UpdateInterval);
+            nextVoice = now + tuning.UpdateInterval;
+            TickFear(dt, tuning);
+            if (now >= nextReport)
+            {
+                nextReport = now + 30f;
+                if (log != null) log.LogInfo("Baboon voice birds=" + minds.Count + " voices=" + heard.Count + " paths=" + pathRequests + " missed=" + pathFailures + " moods=" + moodChanges);
+            }
         }
 
-        static void RefreshPacks()
+        BaboonVoiceTuning Tuning()
+        {
+            BaboonVoiceTuning raw = BaboonVoiceTuning.Stock();
+            raw.MaxDistance = Value(maxDistance, raw.MaxDistance);
+            raw.PackRadius = Value(packRadius, raw.PackRadius);
+            raw.Resistance = Value(resistance, raw.Resistance);
+            raw.Sensitivity = Value(sensitivity, raw.Sensitivity);
+            raw.NoiseFloor = Value(noiseFloor, raw.NoiseFloor);
+            raw.Memory = Value(memory, raw.Memory);
+            raw.Rise = Value(rise, raw.Rise);
+            raw.Decay = Value(decay, raw.Decay);
+            raw.UpdateInterval = Value(updateInterval, raw.UpdateInterval);
+            raw.PackRefresh = Value(packRefresh, raw.PackRefresh);
+            raw.Bands.HesitationEnter = Value(hesitationEnter, raw.Bands.HesitationEnter);
+            raw.Bands.RetreatEnter = Value(retreatEnter, raw.Bands.RetreatEnter);
+            raw.Bands.PanicEnter = Value(panicEnter, raw.Bands.PanicEnter);
+            raw.Bands.HesitationExit = Value(hesitationExit, raw.Bands.HesitationExit);
+            raw.Bands.RetreatExit = Value(retreatExit, raw.Bands.RetreatExit);
+            raw.Bands.PanicExit = Value(panicExit, raw.Bands.PanicExit);
+            bool replaced;
+            BaboonVoiceTuning safe = BaboonFearMath.Sanitize(raw, out replaced);
+            if (replaced && !warnedTuning)
+            {
+                warnedTuning = true;
+                if (log != null) log.LogWarning("Baboon voice config was outside the safe set. Stock values are used until it is fixed.");
+            }
+            if (!replaced) warnedTuning = false;
+            return safe;
+        }
+
+        static float Value(ConfigEntry<float> entry, float fallback)
+        {
+            return entry == null ? fallback : entry.Value;
+        }
+
+        static void RefreshPacks(float radius)
         {
             birds.Clear();
             RoundManager round = RoundManager.Instance;
@@ -79,7 +194,6 @@ namespace CEGACompany
                     if (bird != null && !bird.isEnemyDead) birds.Add(bird);
                 }
             }
-            float radius = current == null || current.packRadius == null ? 15f : current.packRadius.Value;
             if (float.IsNaN(radius) || radius < 1f) radius = 15f;
             float radiusSqr = radius * radius;
             packs.Clear();
@@ -93,105 +207,214 @@ namespace CEGACompany
                 }
                 packs[birds[i]] = count < 1 ? 1 : count;
             }
+            drop.Clear();
+            foreach (KeyValuePair<BaboonBirdAI, Mind> pair in minds)
+            {
+                if (pair.Key == null || pair.Key.isEnemyDead || !packs.ContainsKey(pair.Key)) drop.Add(pair.Key);
+            }
+            for (int i = 0; i < drop.Count; i++) Forget(drop[i]);
         }
 
-        static void TickFear(float dt)
+        static void TickFear(float dt, BaboonVoiceTuning tuning)
         {
-            float reach = current == null || current.maxDistance == null ? BaboonFearMath.DefaultDistance : current.maxDistance.Value;
-            float resist = current == null || current.resistance == null ? BaboonFearMath.DefaultResistance : current.resistance.Value;
+            Hear(dt, tuning);
             for (int i = 0; i < birds.Count; i++)
             {
                 BaboonBirdAI bird = birds[i];
                 if (bird == null || bird.isEnemyDead) continue;
+                if (!bird.IsOwner)
+                {
+                    ReleasePace(bird);
+                    continue;
+                }
                 int pack;
                 if (!packs.TryGetValue(bird, out pack)) pack = 1;
-                float loudness;
-                Vector3 speaker;
-                bool heard = Loudest(bird.transform.position, reach, out loudness, out speaker);
-                float distance = heard ? Vector3.Distance(bird.transform.position, speaker) : reach;
-                float target = heard ? BaboonFearMath.Target(loudness, distance, pack, resist, reach) : 0f;
-                BaboonFear fear;
-                if (!fears.TryGetValue(bird, out fear)) fear = new BaboonFear();
-                BaboonMood before = fear.Mood;
-                BaboonFearMath.Advance(ref fear, target, dt, BaboonFearMath.RisePerSecond, BaboonFearMath.DecayPerSecond, BaboonFearMath.MemorySeconds);
-                fears[bird] = fear;
-                if (heard) speakers[bird] = speaker;
-                else speakers.Remove(bird);
-                if (before != fear.Mood && log != null) log.LogInfo("Baboon voice mood " + before + " -> " + fear.Mood + " fear=" + fear.Level.ToString("0.00") + " pack=" + pack);
-                if (bird.IsOwner) Steer(bird, fear, heard, speaker);
+                Mind mind;
+                if (!minds.TryGetValue(bird, out mind))
+                {
+                    mind = new Mind();
+                    minds.Add(bird, mind);
+                }
+                int previous = -1;
+                for (int v = 0; v < heard.Count && v < scores.Length; v++)
+                {
+                    if (heard[v].Id == mind.ThreatId) previous = v;
+                    float distance = Vector3.Distance(bird.transform.position, heard[v].At);
+                    scores[v] = BaboonFearMath.Target(heard[v].Loudness, distance, pack, tuning.Resistance, tuning.MaxDistance);
+                }
+                int chosen = BaboonFearMath.Best(scores, heard.Count < scores.Length ? heard.Count : scores.Length, previous);
+                float target = 0f;
+                bool signal = chosen >= 0;
+                if (signal)
+                {
+                    target = scores[chosen];
+                    mind.Threat = heard[chosen].At;
+                    mind.ThreatId = heard[chosen].Id;
+                    mind.HasThreat = target > 0.0001f;
+                }
+                BaboonMood before = mind.Fear.Mood;
+                BaboonFearMath.Advance(ref mind.Fear, target, dt, tuning.Rise, tuning.Decay, tuning.Memory, tuning.Bands);
+                if (mind.Fear.Mood == BaboonMood.Vanilla) mind.HasThreat = false;
+                if (before != mind.Fear.Mood)
+                {
+                    moodChanges++;
+                    if (before != mind.Fear.Mood && (mind.Fear.Mood == BaboonMood.Retreat || mind.Fear.Mood == BaboonMood.Panic)) mind.Entered = true;
+                    if (log != null) log.LogInfo("Baboon voice mood " + before + " -> " + mind.Fear.Mood + " fear=" + mind.Fear.Level.ToString("0.00") + " pack=" + pack);
+                }
             }
         }
 
-        static bool Loudest(Vector3 bird, float reach, out float loudness, out Vector3 speaker)
+        static void Hear(float dt, BaboonVoiceTuning tuning)
         {
-            loudness = 0f;
-            speaker = bird;
+            heard.Clear();
             StartOfRound round = StartOfRound.Instance;
-            if (round == null || round.voiceChatModule == null || round.allPlayerScripts == null || !round.voiceChatModule.IsNetworkInitialized) return false;
-            float best = 0f;
-            Vector3 bestAt = bird;
-            bool found = false;
-            float reachSqr = reach * reach;
+            if (round == null || round.voiceChatModule == null || round.allPlayerScripts == null || !round.voiceChatModule.IsNetworkInitialized) return;
             foreach (VoicePlayerState voice in round.voiceChatModule.Players)
             {
                 if (voice == null || !voice.IsSpeaking) continue;
-                float level = voice.Amplitude;
-                if (float.IsNaN(level) || float.IsInfinity(level) || level <= best) continue;
-                PlayerControllerB player = PlayerNamed(round, voice.Name);
-                if (player == null || player.isPlayerDead || !player.isPlayerControlled) continue;
-                Vector3 at = player.transform.position;
-                if ((at - bird).sqrMagnitude > reachSqr) continue;
-                best = level > 1f ? 1f : level;
-                bestAt = at;
-                found = true;
+                PlayerControllerB player = null;
+                int matches = 0;
+                for (int i = 0; i < round.allPlayerScripts.Length; i++)
+                {
+                    PlayerControllerB candidate = round.allPlayerScripts[i];
+                    if (candidate == null || !ReferenceEquals(candidate.voicePlayerState, voice)) continue;
+                    player = candidate;
+                    matches++;
+                }
+                if (matches != 1 || player == null || player.isPlayerDead || !player.isPlayerControlled || player.speakingToWalkieTalkie) continue;
+                float level = BaboonFearMath.Normalize(voice.Amplitude, tuning.NoiseFloor, tuning.Sensitivity);
+                float previous;
+                if (!smoothed.TryGetValue(player.playerClientId, out previous)) previous = 0f;
+                level = BaboonFearMath.Smooth(previous, level, dt);
+                smoothed[player.playerClientId] = level;
+                if (level <= 0.0001f) continue;
+                Heard item = new Heard();
+                item.Id = player.playerClientId;
+                item.Loudness = level;
+                item.At = player.transform.position;
+                heard.Add(item);
             }
-            if (!found) return false;
-            loudness = best;
-            speaker = bestAt;
-            return true;
         }
 
-        static PlayerControllerB PlayerNamed(StartOfRound round, string name)
+        static void Apply(BaboonBirdAI bird, Mind mind, float now, bool entered)
         {
-            if (string.IsNullOrEmpty(name)) return null;
-            for (int i = 0; i < round.allPlayerScripts.Length; i++)
+            NavMeshAgent agent = bird.agent;
+            bool slow = mind.Fear.Mood == BaboonMood.Hesitation;
+            bool flee = mind.Fear.Mood == BaboonMood.Retreat || mind.Fear.Mood == BaboonMood.Panic;
+            if (agent != null && agent.enabled && agent.isOnNavMesh)
             {
-                PlayerControllerB player = round.allPlayerScripts[i];
-                if (player != null && string.Equals(player.playerUsername, name, System.StringComparison.OrdinalIgnoreCase)) return player;
+                float speed = mind.Pace.Next(agent.speed, slow);
+                if (mind.Pace.Held || !slow) agent.speed = speed;
             }
-            return null;
-        }
-
-        static void Apply(BaboonBirdAI bird, BaboonFear fear, bool heard, Vector3 speaker)
-        {
-            NavMeshAgent agent = bird.agent;
-            if (agent == null || !agent.isOnNavMesh) return;
-            if (fear.Mood == BaboonMood.Hesitation && agent.speed > 0.1f) agent.speed *= 0.7f;
-            Steer(bird, fear, heard, speaker);
-        }
-
-        static void Steer(BaboonBirdAI bird, BaboonFear fear, bool heard, Vector3 speaker)
-        {
-            NavMeshAgent agent = bird.agent;
-            if (agent == null || !agent.isOnNavMesh) return;
-            if (fear.Mood != BaboonMood.Retreat && fear.Mood != BaboonMood.Panic) return;
-            if (!heard) return;
-            Vector3 away = bird.transform.position - speaker;
+            else if (!slow) mind.Pace.Held = false;
+            if (!flee)
+            {
+                mind.HasGoal = false;
+                return;
+            }
+            if (entered || bird.focusingOnThreat)
+            {
+                if (stopFocus != null) stopFocus.Invoke(bird, null);
+                if (setAggressive != null) setAggressive.Invoke(bird, calmMode);
+            }
+            if (!mind.HasThreat || agent == null || !agent.enabled || !agent.isOnNavMesh) return;
+            Vector3 away = bird.transform.position - mind.Threat;
+            away.y = 0f;
             if (away.sqrMagnitude < 0.25f) away = -bird.transform.forward;
             away.y = 0f;
             if (away.sqrMagnitude < 0.01f) return;
-            float step = fear.Mood == BaboonMood.Panic ? 14f : 8f;
-            agent.SetDestination(bird.transform.position + away.normalized * step);
+            float step = mind.Fear.Mood == BaboonMood.Panic ? 14f : 8f;
+            Vector3 desired = bird.transform.position + away.normalized * step;
+            float moved = mind.HasGoal ? (desired - mind.Goal).sqrMagnitude : 100f;
+            if (!BaboonFearMath.Due(now, mind.NextRoute, moved, entered)) return;
+            if (!Aim(agent, bird.transform.position, desired, away)) return;
+            mind.Goal = desired;
+            mind.HasGoal = true;
+            mind.NextRoute = now + 0.5f;
+        }
+
+        static bool Aim(NavMeshAgent agent, Vector3 from, Vector3 desired, Vector3 away)
+        {
+            Vector3[] options = new Vector3[4];
+            options[0] = desired;
+            Vector3 side = Vector3.Cross(Vector3.up, away.normalized);
+            options[1] = from + side * 8f;
+            options[2] = from - side * 8f;
+            options[3] = from - away.normalized * 8f;
+            for (int i = 0; i < options.Length; i++)
+            {
+                NavMeshHit hit;
+                if (!NavMesh.SamplePosition(options[i], out hit, 2f, NavMesh.AllAreas)) continue;
+                pathRequests++;
+                if (agent.SetDestination(hit.position)) return true;
+                pathFailures++;
+            }
+            pathFailures++;
+            return false;
         }
 
         static void AfterInterval(BaboonBirdAI __instance)
         {
-            if (current == null || current.enabledFear == null || !current.enabledFear.Value || __instance == null) return;
-            BaboonFear fear;
-            if (!fears.TryGetValue(__instance, out fear) || !__instance.IsOwner) return;
-            Vector3 speaker;
-            bool heard = speakers.TryGetValue(__instance, out speaker);
-            Apply(__instance, fear, heard, speaker);
+            if (current == null || current.enabledFear == null || !current.enabledFear.Value || __instance == null || !__instance.IsOwner) return;
+            Mind mind;
+            if (!minds.TryGetValue(__instance, out mind)) return;
+            bool entered = mind.Entered;
+            mind.Entered = false;
+            Apply(__instance, mind, Time.time, entered);
+        }
+
+        static void AfterRound()
+        {
+            ReleaseAll();
+        }
+
+        static void AfterEnemyGone(EnemyAI __instance)
+        {
+            BaboonBirdAI bird = __instance as BaboonBirdAI;
+            if (bird != null) Forget(bird);
+        }
+
+        static void AfterOwner(EnemyAI __instance)
+        {
+            BaboonBirdAI bird = __instance as BaboonBirdAI;
+            if (bird == null) return;
+            ReleasePace(bird);
+            minds.Remove(bird);
+        }
+
+        static void Forget(BaboonBirdAI bird)
+        {
+            ReleasePace(bird);
+            minds.Remove(bird);
+            packs.Remove(bird);
+        }
+
+        static void ReleasePace(BaboonBirdAI bird)
+        {
+            if (bird == null) return;
+            Mind mind;
+            if (!minds.TryGetValue(bird, out mind) || !mind.Pace.Held) return;
+            NavMeshAgent agent = bird.agent;
+            if (agent != null && agent.enabled)
+            {
+                float restored = mind.Pace.Next(agent.speed, false);
+                agent.speed = restored;
+            }
+            else mind.Pace.Held = false;
+        }
+
+        static void ReleaseAll()
+        {
+            drop.Clear();
+            foreach (KeyValuePair<BaboonBirdAI, Mind> pair in minds) drop.Add(pair.Key);
+            for (int i = 0; i < drop.Count; i++) ReleasePace(drop[i]);
+            minds.Clear();
+            packs.Clear();
+            birds.Clear();
+            heard.Clear();
+            smoothed.Clear();
+            nextVoice = 0f;
+            nextPack = 0f;
         }
     }
 }

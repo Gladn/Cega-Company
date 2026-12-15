@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.mimicbalance", "CEGA Mimic Balance", "1.7.13")]
+    [BepInPlugin("cega.company.mimicbalance", "CEGA Mimic Balance", "1.7.14")]
     [BepInDependency("me.swipez.melonloader.morecompany", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("ALAN_TEAM.SkinwalkersCompat", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("Slayer6409.NightOfTheLivingMimic", BepInDependency.DependencyFlags.HardDependency)]
@@ -34,6 +34,8 @@ namespace CEGACompany
             naturalLimit = Config.Bind("Spawns", "NaturalMaskedLimit", 2, new ConfigDescription("Vanilla natural-spawn cap. Does not cap death-conversion spawns.", new AcceptableValueRange<int>(1, 6)));
             ConfigEntry<int> carryChance = Config.Bind("Loot", "CarryChancePercent", 60, new ConfigDescription("Chance that a mimic appears already holding vanilla scrap. Dropped scrap is worth at most 12.", new AcceptableValueRange<int>(0, 100)));
             CarryChancePercent = carryChance.Value;
+            ConfigEntry<bool> forceLoot = Config.Bind("Debug", "ForceMimicLoot", false, "Test only. Every suitable mimic carries loot. Does not bypass a missing hand or item.");
+            if (forceLoot.Value) CarryChancePercent = 100;
             Type behaviour = AccessTools.TypeByName("SkinwalkersCompat.SkinwalkerBehaviour");
             if (behaviour == null) throw new MissingMemberException("SkinwalkersCompat behaviour was not found.");
             aiField = AccessTools.Field(behaviour, "ai");
