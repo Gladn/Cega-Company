@@ -12,7 +12,7 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.diagnostics", "CEGA Diagnostics", "1.4.7")]
+    [BepInPlugin("cega.company.diagnostics", "CEGA Diagnostics", "1.4.8")]
     [BepInDependency("cega.company.runtimefixes", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("LethalCompanyModding.ShipInventoryUpdated", BepInDependency.DependencyFlags.SoftDependency)]
     public sealed class DiagnosticsPlugin : BaseUnityPlugin
@@ -29,8 +29,8 @@ namespace CEGACompany
         string uploadToken;
         bool stopped;
         int lastBatchStatus = int.MinValue;
-        readonly List<float> frameTimes = new List<float>();
-        float frameSeconds;
+        readonly FrameTimeCollector frames = new FrameTimeCollector();
+        static System.Diagnostics.Process currentProcess;
         static PropertyInfo lobbyProperty;
         static bool lobbyLooked;
         readonly RoundEvidence evidence = new RoundEvidence();
@@ -132,15 +132,7 @@ namespace CEGACompany
         private void Update()
         {
             if (!running) return;
-            float dt = Time.unscaledDeltaTime;
-            if (dt < 0f) dt = 0f;
-            frameTimes.Add(dt);
-            frameSeconds += dt;
-            while (frameTimes.Count > 1 && frameSeconds > 30f)
-            {
-                frameSeconds -= frameTimes[0];
-                frameTimes.RemoveAt(0);
-            }
+            frames.Add(Time.unscaledDeltaTime);
             if (Time.unscaledTime < nextContext) return;
             nextContext = Time.unscaledTime + 1f;
             try
@@ -239,7 +231,7 @@ namespace CEGACompany
                     File.Delete(Path.Combine(outbox.Folder, "install-token"));
                     return false;
                 }
-                if (status == 400 || status == 413 || status == 426)
+                if (status == 400 || status == 409 || status == 413 || status == 426)
                 {
                     string rejected = files[i] + ".rejected";
                     if (File.Exists(rejected)) File.Delete(rejected);
@@ -283,6 +275,9 @@ namespace CEGACompany
             if (wake != null) wake.Set();
             if (listener != null) BepInEx.Logging.Logger.Listeners.Remove(listener);
             if (worker != null && worker.IsAlive) worker.Join(8000);
+            if (outbox != null) outbox.WaitForSessionFile(500);
+            if (currentProcess != null) currentProcess.Dispose();
+            currentProcess = null;
         }
 
         static string Describe(StartOfRound round, string performance)
@@ -303,7 +298,36 @@ namespace CEGACompany
             text.Append(" living=").Append(round.livingPlayers);
             text.Append(" players=").Append(CountPlayers(round));
             text.Append(' ').Append(performance);
+            string uncanny = UncannyLine();
+            if (uncanny.Length > 0) text.Append(' ').Append(uncanny);
             return text.ToString();
+        }
+
+        static MethodInfo uncannySummary;
+
+        static string UncannyLine()
+        {
+            try
+            {
+                if (uncannySummary == null)
+                {
+                    Assembly[] loaded = AppDomain.CurrentDomain.GetAssemblies();
+                    for (int i = 0; i < loaded.Length; i++)
+                    {
+                        Type found = loaded[i].GetType("CEGACompany.UncannyStats");
+                        if (found == null) continue;
+                        uncannySummary = found.GetMethod("Summary", BindingFlags.Public | BindingFlags.Static);
+                        break;
+                    }
+                }
+                if (uncannySummary == null) return "";
+                object text = uncannySummary.Invoke(null, null);
+                return text == null ? "" : text.ToString();
+            }
+            catch (Exception)
+            {
+                return "";
+            }
         }
 
         static int CountPlayers(StartOfRound round)
@@ -320,29 +344,31 @@ namespace CEGACompany
 
         string PerformanceText()
         {
-            int samples = frameTimes.Count;
-            float sum = 0;
-            float[] copy = new float[samples];
-            for (int i = 0; i < samples; i++) { copy[i] = frameTimes[i]; sum += copy[i]; }
-            Array.Sort(copy);
-            float average = samples == 0 ? 0 : sum / samples;
-            float p95 = samples == 0 ? 0 : copy[(samples * 95) / 100];
-            float p99 = samples == 0 ? 0 : copy[(samples * 99) / 100];
-            int worst = samples == 0 ? 0 : Math.Max(1, samples / 100);
-            float worstSum = 0;
-            for (int i = samples - worst; i < samples; i++) worstSum += copy[i];
-            float low = worst == 0 ? 0 : worstSum / worst;
-            int fps = average <= 0.0001f ? 0 : (int)(1f / average);
-            int lowFps = low <= 0.0001f ? 0 : (int)(1f / low);
-            long ram = 0;
-            try { ram = System.Diagnostics.Process.GetCurrentProcess().WorkingSet64; }
+            return PerformanceFormat.Text(frames.Take(), ReadMemory());
+        }
+
+        static MemoryReading ReadMemory()
+        {
+            MemoryReading reading = new MemoryReading();
+            try
+            {
+                reading.ManagedBytes = GC.GetTotalMemory(false);
+                reading.ManagedKnown = true;
+            }
             catch (Exception) { }
-            frameTimes.Clear();
-            frameSeconds = 0;
-            return "fps=" + fps.ToString() + " low=" + lowFps.ToString()
-                + " p95ms=" + ((int)(p95 * 1000f)).ToString()
-                + " p99ms=" + ((int)(p99 * 1000f)).ToString()
-                + " ram=" + (ram / (1024 * 1024)).ToString();
+            try
+            {
+                if (currentProcess == null) currentProcess = System.Diagnostics.Process.GetCurrentProcess();
+                currentProcess.Refresh();
+                long workingSet = currentProcess.WorkingSet64;
+                if (workingSet > 0)
+                {
+                    reading.WorkingSetBytes = workingSet;
+                    reading.WorkingSetKnown = true;
+                }
+            }
+            catch (Exception) { }
+            return reading;
         }
 
         static string Role()

@@ -34,6 +34,12 @@ namespace CEGACompany
         internal List<SessionDay> Days = new List<SessionDay>();
     }
 
+    internal sealed class PendingReport
+    {
+        internal string Report;
+        internal string SessionId;
+    }
+
     internal sealed class SessionStatsArchive
     {
         internal const int SchemaVersion = 1;
@@ -41,12 +47,11 @@ namespace CEGACompany
         readonly string directory;
         readonly string runId;
         readonly string createdAtUtc;
-        readonly string boundSession;
         readonly string productVersion;
         internal static string DiagnosticsRootOverride;
         internal static bool? UploadOverride;
         readonly object gate = new object();
-        readonly Queue<string> pending = new Queue<string>();
+        readonly Queue<PendingReport> pending = new Queue<PendingReport>();
         readonly List<SessionDay> days = new List<SessionDay>();
         bool writing;
         string closedAtUtc;
@@ -56,7 +61,6 @@ namespace CEGACompany
             runId = utcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N");
             directory = Path.Combine(root, runId);
             createdAtUtc = utcNow.ToString("o", CultureInfo.InvariantCulture);
-            boundSession = CaptureSession(runId);
             this.productVersion = productVersion;
         }
 
@@ -66,11 +70,18 @@ namespace CEGACompany
 
         internal void Enqueue(string report)
         {
+            Enqueue(report, null);
+        }
+
+        internal void Enqueue(string report, string sessionId)
+        {
             if (report == null) throw new ArgumentNullException("report");
-            string copy = new string(report.ToCharArray());
+            PendingReport job = new PendingReport();
+            job.Report = new string(report.ToCharArray());
+            job.SessionId = sessionId;
             lock (gate)
             {
-                pending.Enqueue(copy);
+                pending.Enqueue(job);
                 if (writing) return;
                 writing = true;
             }
@@ -87,6 +98,11 @@ namespace CEGACompany
 
         internal SessionSaveResult Save(string report)
         {
+            return Save(report, null);
+        }
+
+        internal SessionSaveResult Save(string report, string sessionId)
+        {
             if (report == null) throw new ArgumentNullException("report");
             string copy = new string(report.ToCharArray());
             string dayId = DayIdFor(copy);
@@ -100,21 +116,25 @@ namespace CEGACompany
                 {
                     return new SessionSaveResult { Path = path, DayId = dayId, CreatedNewDay = false, Duplicate = true };
                 }
-                if (File.Exists(path))
+                if (existing == null && File.Exists(path))
                 {
                     SessionDay stored = TryReadDay(path);
-                    if (stored != null && stored.DayId == dayId && string.Equals(stored.ContentHash, hash, StringComparison.Ordinal))
+                    if (stored != null && stored.DayId == dayId)
                     {
-                        Remember(stored);
-                        return new SessionSaveResult { Path = path, DayId = dayId, CreatedNewDay = false, Duplicate = true };
+                        if (string.Equals(stored.ContentHash, hash, StringComparison.Ordinal))
+                        {
+                            Remember(stored);
+                            return new SessionSaveResult { Path = path, DayId = dayId, CreatedNewDay = false, Duplicate = true };
+                        }
+                        existing = stored;
                     }
                 }
                 bool created = existing == null && !File.Exists(path);
                 int revision = existing == null ? 1 : existing.Revision + 1;
                 string savedAt = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
                 System.IO.Directory.CreateDirectory(directory);
-                WriteAtomic(path, DayJson(dayId, hash, savedAt, copy));
-                WriteDiagnosticsCopy(dayId, hash, copy, revision);
+                WriteAtomic(path, DayJson(dayId, hash, savedAt, copy, revision));
+                WriteDiagnosticsCopy(dayId, hash, copy, revision, sessionId);
                 SessionDay day = new SessionDay { DayId = dayId, ContentHash = hash, Report = copy, FileName = fileName, Revision = revision };
                 Remember(day);
                 WriteAtomic(Path.Combine(directory, "run.json"), RunJson());
@@ -168,7 +188,7 @@ namespace CEGACompany
             {
                 while (true)
                 {
-                    string report;
+                    PendingReport job;
                     lock (gate)
                     {
                         if (pending.Count == 0)
@@ -177,9 +197,9 @@ namespace CEGACompany
                             Monitor.PulseAll(gate);
                             return;
                         }
-                        report = pending.Dequeue();
+                        job = pending.Dequeue();
                     }
-                    try { Save(report); }
+                    try { Save(job.Report, job.SessionId); }
                     catch (Exception error)
                     {
                         Action<Exception> reportError = OnError;
@@ -215,11 +235,12 @@ namespace CEGACompany
             days.Add(day);
         }
 
-        string DayJson(string dayId, string hash, string savedAt, string report)
+        string DayJson(string dayId, string hash, string savedAt, string report, int revision)
         {
             return "{\"schemaVersion\":" + SchemaVersion.ToString(CultureInfo.InvariantCulture)
                 + ",\"runId\":" + Quote(runId)
                 + ",\"dayId\":" + Quote(dayId)
+                + ",\"revision\":" + revision.ToString(CultureInfo.InvariantCulture)
                 + ",\"contentHash\":" + Quote(hash)
                 + ",\"savedAtUtc\":" + Quote(savedAt)
                 + ",\"report\":" + Quote(report) + "}";
@@ -246,15 +267,17 @@ namespace CEGACompany
                 + ",\"days\":" + daysJson + "}";
         }
 
-        void WriteDiagnosticsCopy(string dayId, string hash, string report, int revision)
+        void WriteDiagnosticsCopy(string dayId, string hash, string report, int revision, string sessionId)
         {
             try
             {
                 if (!ServerReportsAllowed()) return;
+                string session = ValidSession(sessionId);
+                if (session == null) session = ReadCurrentSessionFile();
+                if (session == null) return;
                 string folder = DiagnosticsFolder();
                 System.IO.Directory.CreateDirectory(folder);
                 string reportId = ReportIdFor(runId, dayId);
-                string session = boundSession;
                 string run = runId.Length <= 80 ? runId : runId.Substring(0, 80);
                 string body = "{\"reportId\":" + Quote(reportId)
                     + ",\"sessionId\":" + Quote(session)
@@ -264,9 +287,27 @@ namespace CEGACompany
                     + ",\"revision\":" + revision.ToString(CultureInfo.InvariantCulture)
                     + ",\"contentHash\":" + Quote(hash)
                     + ",\"report\":" + StripPersonal(report) + "}";
-                WriteAtomic(Path.Combine(folder, "report-" + reportId + ".json"), body);
+                WriteAtomic(Path.Combine(folder, "report-" + reportId + ".r" + revision.ToString(CultureInfo.InvariantCulture) + ".json"), body);
             }
             catch (Exception) { }
+        }
+
+        static string ValidSession(string session)
+        {
+            if (string.IsNullOrEmpty(session) || session.Length < 8 || session.Length > 80) return null;
+            if (!Regex.IsMatch(session, "^[A-Za-z0-9-]+$")) return null;
+            return session;
+        }
+
+        static string ReadCurrentSessionFile()
+        {
+            try
+            {
+                string path = Path.Combine(DiagnosticsFolder(), "session-id");
+                if (!File.Exists(path)) return null;
+                return ValidSession(File.ReadAllText(path).Trim());
+            }
+            catch (Exception) { return null; }
         }
 
         static string ReportIdFor(string run, string day)
@@ -435,11 +476,16 @@ namespace CEGACompany
             {
                 string json = File.ReadAllText(path, new UTF8Encoding(false));
                 if (ReadInt(json, "schemaVersion") != SchemaVersion) return null;
+                int revision = 1;
+                try { revision = ReadInt(json, "revision"); }
+                catch (InvalidDataException) { revision = 1; }
+                if (revision < 1) revision = 1;
                 return new SessionDay
                 {
                     DayId = ReadString(json, "dayId"),
                     ContentHash = ReadString(json, "contentHash"),
-                    Report = ReadString(json, "report")
+                    Report = ReadString(json, "report"),
+                    Revision = revision
                 };
             }
             catch (InvalidDataException) { return null; }

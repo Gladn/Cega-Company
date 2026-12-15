@@ -80,18 +80,22 @@ export function openStore(path) {
   ensureColumn(db, 'sessions', 'last_activity_at')
   ensureColumn(db, 'installs', 'peer_id')
   ensureColumn(db, 'installs', 'last_seen_at')
+  ensureColumn(db, 'sessions', 'host_peer_id')
+  ensureColumn(db, 'reports', 'revision')
+  ensureColumn(db, 'reports', 'content_hash')
   db.exec('CREATE INDEX IF NOT EXISTS events_fingerprint ON events (fingerprint)')
   const insertBatch = db.prepare(`INSERT INTO batches (batch_id, session_id, peer_id, received_at, event_count, dropped, client_ip)
     VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(batch_id) DO NOTHING`)
   const insertEvent = db.prepare(`INSERT OR IGNORE INTO events (
       event_id, session_id, peer_id, batch_id, sequence, level, source, message, utc, role, phase, moon, seed, received_at, fingerprint, repeats
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-  const upsertSession = db.prepare(`INSERT INTO sessions (session_id, peer_id, role, product_version, lock_hash, created_at, client_ip, last_activity_at)
-    VALUES (?, ?, ?, ?, ?, ?, NULL, ?)
+  const upsertSession = db.prepare(`INSERT INTO sessions (session_id, peer_id, role, product_version, lock_hash, created_at, client_ip, last_activity_at, host_peer_id)
+    VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)
     ON CONFLICT(session_id) DO UPDATE SET
       role = CASE WHEN sessions.role = 'host' THEN sessions.role ELSE COALESCE(excluded.role, sessions.role) END,
-      product_version = COALESCE(excluded.product_version, sessions.product_version),
-      lock_hash = COALESCE(excluded.lock_hash, sessions.lock_hash),
+      product_version = CASE WHEN excluded.role = 'host' THEN COALESCE(excluded.product_version, sessions.product_version) ELSE sessions.product_version END,
+      lock_hash = CASE WHEN excluded.role = 'host' THEN COALESCE(excluded.lock_hash, sessions.lock_hash) ELSE sessions.lock_hash END,
+      host_peer_id = CASE WHEN excluded.role = 'host' AND (sessions.host_peer_id IS NULL OR sessions.host_peer_id = '') THEN excluded.host_peer_id ELSE sessions.host_peer_id END,
       last_activity_at = excluded.last_activity_at`)
   const upsertParticipant = db.prepare(`INSERT INTO participants (session_id, peer_id, role, product_version, lock_hash, client_ip, connected_at)
     VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -100,8 +104,14 @@ export function openStore(path) {
       product_version = COALESCE(excluded.product_version, participants.product_version),
       lock_hash = COALESCE(excluded.lock_hash, participants.lock_hash),
       client_ip = COALESCE(excluded.client_ip, participants.client_ip)`)
-  const insertReport = db.prepare(`INSERT INTO reports (report_id, session_id, run_id, day_id, received_at, body)
-    VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(report_id) DO NOTHING`)
+  const insertReport = db.prepare(`INSERT INTO reports (report_id, session_id, run_id, day_id, received_at, body, revision, content_hash)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+  const readReportRow = db.prepare('SELECT revision, content_hash FROM reports WHERE report_id = ?')
+  const updateReport = db.prepare(`UPDATE reports SET session_id = ?, run_id = ?, day_id = ?, received_at = ?, body = ?, revision = ?, content_hash = ?
+    WHERE report_id = ? AND COALESCE(CAST(revision AS INTEGER), 1) < ?`)
+  const raiseRepeats = db.prepare(`UPDATE events SET repeats = ?
+    WHERE session_id = ? AND peer_id = ? AND event_id = ? AND COALESCE(CAST(repeats AS INTEGER), 1) < ?`)
+  const hostPeer = db.prepare('SELECT host_peer_id, peer_id, role FROM sessions WHERE session_id = ?')
   const exportParticipants = db.prepare(`SELECT peer_id, role, product_version, lock_hash, connected_at
     FROM participants WHERE session_id = ? ORDER BY connected_at, peer_id`)
   const exportEvents = db.prepare(`SELECT event_id, peer_id, batch_id, sequence, level, source, message, utc,
@@ -125,28 +135,28 @@ export function openStore(path) {
       db.prepare('UPDATE installs SET last_seen_at = ? WHERE install_id = ?').run(seenAt, installId)
     },
     saveSession(row) {
-      upsertSession.run(row.sessionId, row.peerId, row.role, row.productVersion, row.lockHash, row.receivedAt, row.receivedAt)
+      const host = row.role === 'host' ? row.peerId : null
+      upsertSession.run(row.sessionId, row.peerId, row.role, row.productVersion, row.lockHash, row.receivedAt, row.receivedAt, host)
       if (row.peerId) upsertParticipant.run(row.sessionId, row.peerId, row.role, row.productVersion, row.lockHash, null, row.receivedAt)
     },
     saveBatch(row, events) {
       let stored = 0
       db.exec('BEGIN')
       try {
-        upsertSession.run(row.sessionId, row.peerId, row.role || null, row.productVersion || null, null, row.receivedAt, row.receivedAt)
+        upsertSession.run(row.sessionId, row.peerId, row.role || null, row.productVersion || null, null, row.receivedAt, row.receivedAt, row.role === 'host' ? row.peerId : null)
         upsertParticipant.run(row.sessionId, row.peerId, row.role || null, row.productVersion || null, null, null, row.receivedAt)
         const batch = insertBatch.run(row.batchId, row.sessionId, row.peerId, row.receivedAt, events.length, row.dropped, null)
         if (batch.changes === 0) {
           db.exec('COMMIT')
           return { duplicate: true, stored: 0 }
         }
-        const raiseRepeats = db.prepare('UPDATE events SET repeats = ? WHERE event_id = ? AND COALESCE(repeats, 1) < ?')
         for (const event of events) {
           const repeats = event.repeats || 1
           const result = insertEvent.run(
-            event.eventId, row.sessionId, row.peerId, row.batchId, event.sequence, event.level, event.source,
-            event.message, event.utc, event.role, event.phase, event.moon, event.seed, row.receivedAt, event.fingerprint || null, repeats
+            event.eventId, row.sessionId, row.peerId, row.batchId, event.sequence ?? null, event.level ?? null, event.source ?? null,
+            event.message ?? null, event.utc ?? null, event.role ?? null, event.phase ?? null, event.moon ?? null, event.seed ?? null, row.receivedAt, event.fingerprint || null, repeats
           )
-          if (result.changes === 0) stored += raiseRepeats.run(repeats, event.eventId, repeats).changes
+          if (result.changes === 0) stored += raiseRepeats.run(repeats, row.sessionId, row.peerId, event.eventId, repeats).changes
           else stored += result.changes
         }
         db.exec('COMMIT')
@@ -156,9 +166,47 @@ export function openStore(path) {
       }
       return { duplicate: false, stored }
     },
+    reportWriteAllowed(sessionId, peerId) {
+      const session = hostPeer.get(sessionId)
+      if (!session || !peerId) return false
+      if (session.host_peer_id) return session.host_peer_id === peerId
+      return session.peer_id === peerId
+    },
     saveReport(row) {
-      const result = insertReport.run(row.reportId, row.sessionId, row.runId, row.dayId, row.receivedAt, row.body)
-      return { duplicate: result.changes === 0 }
+      const revision = Math.max(1, Number(row.revision) || 1)
+      const hash = row.contentHash || null
+      const existing = readReportRow.get(row.reportId)
+      if (!existing) {
+        insertReport.run(row.reportId, row.sessionId, row.runId, row.dayId, row.receivedAt, row.body, String(revision), hash)
+        return { duplicate: false, revision }
+      }
+      const prior = Number(existing.revision) || 1
+      if (revision < prior) return { duplicate: true, stale: true, revision: prior }
+      if (revision === prior) {
+        if (hash && existing.content_hash && hash !== existing.content_hash) return { conflict: true, revision: prior }
+        return { duplicate: true, revision: prior }
+      }
+      const updated = updateReport.run(row.sessionId, row.runId, row.dayId, row.receivedAt, row.body, String(revision), hash, row.reportId, revision)
+      if (updated.changes === 0) return { duplicate: true, stale: true, revision: prior }
+      return { duplicate: false, updated: true, revision }
+    },
+    readExportSnapshot(limit) {
+      db.exec('BEGIN')
+      try {
+        const sessions = db.prepare(`SELECT session_id, peer_id, role, product_version, lock_hash, created_at, last_activity_at, host_peer_id
+          FROM sessions WHERE session_id NOT LIKE 'menu-%' ORDER BY created_at DESC, session_id DESC LIMIT ?`).all(limit)
+        const copied = sessions.map((session) => ({
+          session,
+          participants: exportParticipants.all(session.session_id),
+          events: exportEvents.all(session.session_id),
+          reports: exportReports.all(session.session_id).map(({ body, ...metadata }) => ({ ...metadata, report: JSON.parse(body) }))
+        }))
+        db.exec('COMMIT')
+        return { generatedAt: new Date().toISOString(), sessions: copied }
+      } catch (error) {
+        try { db.exec('ROLLBACK') } catch { /* already closed */ }
+        throw error
+      }
     },
     status() {
       const sessions = db.prepare('SELECT COUNT(*) AS n FROM sessions').get().n
@@ -192,7 +240,7 @@ export function openStore(path) {
     getSession(sessionId) {
       const session = db.prepare('SELECT * FROM sessions WHERE session_id = ?').get(sessionId)
       if (!session) return null
-      const events = db.prepare(`SELECT event_id, peer_id, level, source, message, utc, role, phase, moon, seed, received_at
+      const events = db.prepare(`SELECT event_id, peer_id, level, source, message, utc, role, phase, moon, seed, repeats, received_at
         FROM events WHERE session_id = ? ORDER BY received_at DESC LIMIT 200`).all(sessionId)
       const reports = db.prepare(`SELECT report_id, run_id, day_id, received_at FROM reports
         WHERE session_id = ? ORDER BY received_at DESC LIMIT 50`).all(sessionId)

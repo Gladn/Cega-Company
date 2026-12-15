@@ -6,6 +6,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 
 namespace CEGACompany
 {
@@ -74,7 +75,9 @@ namespace CEGACompany
     {
         readonly string directory;
         readonly List<DiagnosticEvent> pending = new List<DiagnosticEvent>();
+        readonly Dictionary<string, DiagnosticEvent> byContext = new Dictionary<string, DiagnosticEvent>(StringComparer.Ordinal);
         readonly object gate = new object();
+        readonly SessionFilePublisher sessions;
         int sequence;
         int dropped;
         string lastState;
@@ -92,7 +95,13 @@ namespace CEGACompany
             this.directory = directory;
             SessionId = sessionId;
             PeerId = peerId;
+            sessions = new SessionFilePublisher(directory);
+            DiagnosticSession.Current = sessionId;
         }
+
+        internal int SessionWrites { get { return sessions.Writes; } }
+
+        internal void WaitForSessionFile(int timeoutMs) { sessions.WaitIdle(timeoutMs); }
 
         internal void UseRound(int seed)
         {
@@ -117,26 +126,36 @@ namespace CEGACompany
         void PublishSession(string sessionId)
         {
             SessionId = sessionId;
-            try
-            {
-                Directory.CreateDirectory(directory);
-                string path = Path.Combine(directory, "session-id");
-                string current = File.Exists(path) ? File.ReadAllText(path).Trim() : "";
-                if (!string.Equals(current, sessionId, StringComparison.Ordinal))
-                    File.WriteAllText(path, sessionId, new UTF8Encoding(false));
-            }
-            catch (Exception) { }
+            DiagnosticSession.Current = sessionId;
+            sessions.Offer(sessionId);
         }
 
         internal bool AddState(DiagnosticEvent item)
         {
+            if (item == null) return false;
+            string key = StateKey(item);
             lock (gate)
             {
-                if (item == null || item.Message == lastState) return false;
-                lastState = item.Message;
+                if (key == lastState) return false;
+                lastState = key;
             }
             Add(item);
             return true;
+        }
+
+        string StateKey(DiagnosticEvent item)
+        {
+            string session = string.IsNullOrEmpty(item.SessionId) ? SessionId : item.SessionId;
+            string role = string.IsNullOrEmpty(item.Role) ? Role : item.Role;
+            string phase = string.IsNullOrEmpty(item.Phase) ? Phase : item.Phase;
+            string moon = string.IsNullOrEmpty(item.Moon) ? Moon : item.Moon;
+            string seed = item.Seed.HasValue ? item.Seed.Value.ToString(CultureInfo.InvariantCulture) : (Seed.HasValue ? Seed.Value.ToString(CultureInfo.InvariantCulture) : "");
+            return session + "\n" + role + "\n" + phase + "\n" + moon + "\n" + seed + "\n" + (item.Message ?? "");
+        }
+
+        static string ContextKey(DiagnosticEvent item)
+        {
+            return (item.SessionId ?? "") + "\n" + (item.Level ?? "") + "\n" + (item.Source ?? "") + "\n" + (item.Message ?? "") + "\n" + (item.Role ?? "") + "\n" + (item.Phase ?? "") + "\n" + (item.Moon ?? "") + "\n" + (item.Seed.HasValue ? item.Seed.Value.ToString(CultureInfo.InvariantCulture) : "");
         }
 
         static bool SameContext(DiagnosticEvent prior, DiagnosticEvent item)
@@ -146,24 +165,22 @@ namespace CEGACompany
 
         internal void Add(DiagnosticEvent item)
         {
+            item.Message = DiagnosticsText.Clean(item.Message);
+            item.Source = DiagnosticsText.Clean(item.Source);
             lock (gate)
             {
-                item.Message = DiagnosticsText.Clean(item.Message);
-                item.Source = DiagnosticsText.Clean(item.Source);
                 if (string.IsNullOrEmpty(item.SessionId)) item.SessionId = SessionId;
                 if (string.IsNullOrEmpty(item.Role)) item.Role = Role;
                 if (string.IsNullOrEmpty(item.Phase)) item.Phase = Phase;
                 if (string.IsNullOrEmpty(item.Moon)) item.Moon = Moon;
                 if (!item.Seed.HasValue) item.Seed = Seed;
                 if (item.Repeats < 1) item.Repeats = 1;
-                for (int i = 0; i < pending.Count; i++)
+                string key = ContextKey(item);
+                DiagnosticEvent prior;
+                if (byContext.TryGetValue(key, out prior))
                 {
-                    DiagnosticEvent prior = pending[i];
-                    if (SameContext(prior, item))
-                    {
-                        prior.Repeats += item.Repeats;
-                        return;
-                    }
+                    prior.Repeats += item.Repeats;
+                    return;
                 }
                 if (pending.Count >= 2000)
                 {
@@ -177,6 +194,7 @@ namespace CEGACompany
                         dropped++;
                         return;
                     }
+                    byContext.Remove(ContextKey(pending[dropAt]));
                     pending.RemoveAt(dropAt);
                     dropped++;
                 }
@@ -184,6 +202,7 @@ namespace CEGACompany
                 item.Sequence = sequence;
                 if (string.IsNullOrEmpty(item.EventId)) item.EventId = "event-" + Guid.NewGuid().ToString("N");
                 pending.Add(item);
+                byContext[key] = item;
             }
         }
 
@@ -225,7 +244,11 @@ namespace CEGACompany
                     for (int i = 0; i < batch.Length; i++)
                     {
                         if (!pending.Contains(live[i])) continue;
-                        if (live[i].Repeats <= batch[i].Repeats) pending.Remove(live[i]);
+                        if (live[i].Repeats <= batch[i].Repeats)
+                        {
+                            byContext.Remove(ContextKey(live[i]));
+                            pending.Remove(live[i]);
+                        }
                         else KeepRemainder(live[i], batch[i].Repeats);
                     }
                     dropped -= lost;
@@ -440,6 +463,111 @@ namespace CEGACompany
             }
             builder.Append('"');
             return builder.ToString();
+        }
+    }
+
+    internal sealed class SessionFilePublisher
+    {
+        readonly string directory;
+        readonly object gate = new object();
+        Thread worker;
+        string pending;
+        string inflight;
+        int pendingRevision;
+        string published;
+        int writes;
+        int failures;
+        bool busy;
+
+        internal static volatile bool BlockWrites;
+
+        internal SessionFilePublisher(string directory)
+        {
+            this.directory = directory;
+        }
+
+        internal int Writes { get { lock (gate) return writes; } }
+
+        internal void Offer(string sessionId)
+        {
+            if (string.IsNullOrEmpty(sessionId)) return;
+            lock (gate)
+            {
+                if (sessionId == pending || sessionId == inflight || sessionId == published) return;
+                pending = sessionId;
+                pendingRevision++;
+                if (worker == null)
+                {
+                    worker = new Thread(Loop);
+                    worker.IsBackground = true;
+                    worker.Name = "CEGA session-id";
+                    worker.Start();
+                }
+                Monitor.PulseAll(gate);
+            }
+        }
+
+        internal void WaitIdle(int timeoutMs)
+        {
+            lock (gate)
+            {
+                int start = Environment.TickCount;
+                while ((pending != null || busy) && unchecked(Environment.TickCount - start) < timeoutMs)
+                    Monitor.Wait(gate, 50);
+            }
+        }
+
+        void Loop()
+        {
+            while (true)
+            {
+                string sessionId;
+                int revision;
+                lock (gate)
+                {
+                    while (pending == null || BlockWrites) Monitor.Wait(gate, 50);
+                    if (pending == null) continue;
+                    sessionId = pending;
+                    revision = pendingRevision;
+                    pending = null;
+                    inflight = sessionId;
+                    busy = true;
+                }
+                bool ok = false;
+                try { ok = Write(sessionId); }
+                catch (Exception) { ok = false; }
+                lock (gate)
+                {
+                    writes++;
+                    busy = false;
+                    inflight = null;
+                    if (ok && pendingRevision == revision) published = sessionId;
+                    else if (!ok)
+                    {
+                        failures++;
+                        if (pending == null && failures < 5)
+                        {
+                            pending = sessionId;
+                            pendingRevision = revision;
+                        }
+                    }
+                    else failures = 0;
+                    Monitor.PulseAll(gate);
+                }
+                if (!ok) Thread.Sleep(200);
+            }
+        }
+
+        bool Write(string sessionId)
+        {
+            Directory.CreateDirectory(directory);
+            string path = Path.Combine(directory, "session-id");
+            string temporary = path + ".tmp";
+            File.WriteAllText(temporary, sessionId, new UTF8Encoding(false));
+            if (File.Exists(path)) File.Replace(temporary, path, null);
+            else File.Move(temporary, path);
+            if (File.Exists(temporary)) File.Delete(temporary);
+            return true;
         }
     }
 }

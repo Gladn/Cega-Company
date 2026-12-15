@@ -1,0 +1,164 @@
+using System;
+using CEGACompany;
+
+static class UncannyHarness
+{
+    static void Assert(bool condition, string why)
+    {
+        if (!condition) throw new Exception(why);
+    }
+
+    static BaitQuery Ready(EnemyKind kind)
+    {
+        BaitQuery query = new BaitQuery();
+        query.Enabled = true;
+        query.Offer = BaitRules.OfferFor(kind, true, true, false);
+        query.Distance = 12f;
+        query.Now = 200f;
+        query.LastOwn = 0f;
+        query.LastLobby = 0f;
+        query.MeowReady = true;
+        query.StepsReady = true;
+        query.ItemsReady = true;
+        query.Roll = 5;
+        return query;
+    }
+
+    static void Main()
+    {
+        Assert(Math.Abs(HorrorScale.Blend(1f, 0f) - 0.75f) < 0.001f, "Blend weights");
+        Assert(HorrorScale.Blend(-1f, 0.4f) == 0.4f, "Fear alone");
+        Assert(HorrorScale.Blend(0.4f, -1f) == 0.4f, "Insanity alone");
+        Assert(HorrorScale.Blend(-1f, -1f) < 0f, "Both meters missing");
+        Assert(HorrorScale.Normalize(50f, 0f, 100f, true) == 0.5f, "Insanity percent");
+        Assert(HorrorScale.Normalize(0.85f, 0f, 1f, true) == 0.85f, "Fear meter");
+        Assert(HorrorScale.Level(0.19f) == 0 && HorrorScale.Level(0.20f) == 1, "Calm and unease");
+        Assert(HorrorScale.Level(0.40f) == 2 && HorrorScale.Level(0.60f) == 3 && HorrorScale.Level(0.80f) == 4, "Upper bands");
+
+        HorrorMoment moment = new HorrorMoment();
+        moment.Landed = true;
+        moment.RoundActive = true;
+        moment.SinceLanding = 61f;
+        moment.SinceDamage = -1f;
+        Assert(HorrorGates.Allow(moment), "Open corridor");
+        moment.OnShip = true;
+        Assert(!HorrorGates.Allow(moment), "Ship is quiet");
+        moment.OnShip = false;
+        moment.SinceLanding = 30f;
+        Assert(!HorrorGates.Allow(moment), "First minute");
+        moment.SinceLanding = 90f;
+        moment.SinceDamage = 4f;
+        Assert(!HorrorGates.Allow(moment), "After a hit");
+        moment.SinceDamage = -1f;
+        moment.UnderAttack = true;
+        Assert(!HorrorGates.Allow(moment), "During an attack");
+        moment.UnderAttack = false;
+        moment.Dead = true;
+        Assert(!HorrorGates.Allow(moment), "After death");
+
+        int[] eligible = new int[HorrorEvents.Count];
+        Assert(HorrorEvents.Pick(0.10f, 1, true, true, eligible) < 0, "Calm picks nothing");
+        int quiet = HorrorEvents.Pick(0.25f, 3, true, true, eligible);
+        Assert(quiet >= 0 && !HorrorEvents.Visual(quiet), "Unease is only a sound");
+        Assert(!HorrorEvents.Allows(0.50f, HorrorEvents.Monster, true, true), "Monster waits for 60%");
+        Assert(HorrorEvents.Allows(0.70f, HorrorEvents.Employee, true, true), "Employee at 70%");
+        Assert(!HorrorEvents.Allows(0.70f, HorrorEvents.Vanish, true, true), "Vanish waits for 80%");
+        float life = HorrorEvents.Life(HorrorEvents.Shadow, 0);
+        Assert(life >= 0.3f && life <= 0.8f, "Shadow lifetime");
+
+        Assert(!PhantomRules.CanAttack, "A phantom cannot attack");
+        Assert(PhantomRules.Legal(false, false, false, false, false, false, false), "Empty phantom");
+        Assert(!PhantomRules.Legal(true, false, false, false, false, false, false), "No network object");
+        Assert(!PhantomRules.Legal(false, true, false, false, false, false, false), "No collider");
+        Assert(!PhantomRules.Spot(true, 4f, 0f, true, true), "Too close");
+        Assert(!PhantomRules.Spot(true, 8f, 0.9f, true, true), "In front of the camera");
+        Assert(PhantomRules.Spot(true, 8f, 0f, true, true), "Peripheral spot");
+        Assert(PhantomRules.ItemGone(1.6f, 0.2f, 4f), "Item vanishes on approach");
+
+        BaitQuery masked = Ready(EnemyKind.Masked);
+        Assert(BaitRules.Choose(masked) == BaitSound.MeowAlarm || BaitRules.MeowCount(BaitRules.Choose(masked)) > 0, "Masked can meow");
+        masked.Roll = 40;
+        Assert(BaitRules.Choose(masked) == BaitSound.Footsteps, "Masked footsteps when meow loses the roll");
+        masked.VoiceBusy = true;
+        masked.Roll = 5;
+        BaitSound voiced = BaitRules.Choose(masked);
+        Assert(voiced != BaitSound.Meow && voiced != BaitSound.MeowAlarm && voiced != BaitSound.MeowDouble, "No meow over a voice");
+        BaitQuery bracken = Ready(EnemyKind.Bracken);
+        bracken.Roll = 40;
+        Assert(BaitRules.Choose(bracken) == BaitSound.None, "Bracken does not use footsteps");
+        bracken.Roll = 4;
+        Assert(BaitRules.MeowCount(BaitRules.Choose(bracken)) > 0, "Bracken can meow");
+        BaitQuery coil = Ready(EnemyKind.CoilHead);
+        Assert(BaitRules.Choose(coil) == BaitSound.None, "Coil-head stays silent");
+        masked = Ready(EnemyKind.Masked);
+        masked.Distance = 4f;
+        Assert(BaitRules.Choose(masked) == BaitSound.None, "Too close for bait");
+        masked.Distance = 12f;
+        masked.LastOwn = 190f;
+        Assert(BaitRules.Choose(masked) == BaitSound.None, "Own cooldown");
+        masked.LastOwn = 0f;
+        masked.Active = 1;
+        Assert(BaitRules.Choose(masked) == BaitSound.None, "One bait at a time");
+        masked.Active = 0;
+        masked.UsedThisLanding = 3;
+        Assert(BaitRules.Choose(masked) == BaitSound.None, "Three baits in a landing");
+        masked.UsedThisLanding = 0;
+        masked.Attacking = true;
+        Assert(BaitRules.Choose(masked) == BaitSound.None, "No bait while attacking");
+        masked.Attacking = false;
+        masked.CatNearby = true;
+        masked.Roll = 15;
+        Assert(BaitRules.MeowCount(BaitRules.Choose(masked)) == 0, "A real cat lowers the meow chance");
+        masked.Roll = 5;
+        Assert(BaitRules.MeowCount(BaitRules.Choose(masked)) > 0, "A real cat does not remove meows");
+        Assert(BaitRules.OfferFor(EnemyKind.Faceless, true, true, false).Live == false, "Other enemies stay off");
+
+        byte[] buffer = new byte[BaitWire.Size];
+        BaitWire.Write(buffer, 42, 7, 99UL, (byte)BaitSound.MeowDouble, BaitWire.GapTenths(7));
+        int round;
+        int eventId;
+        ulong objectId;
+        byte sound;
+        byte gap;
+        Assert(BaitWire.Read(buffer, out round, out eventId, out objectId, out sound, out gap), "Bait packet");
+        Assert(round == 42 && eventId == 7 && objectId == 99UL && sound == (byte)BaitSound.MeowDouble, "Bait fields");
+        float seconds = BaitWire.GapSeconds(gap);
+        Assert(seconds >= 0.8f && seconds <= 2f, "Double-meow gap");
+        buffer[18] = 0;
+        Assert(!BaitWire.Read(buffer, out round, out eventId, out objectId, out sound, out gap), "Rejected packet");
+
+        MemoryBook book = new MemoryBook();
+        MemoryProfile profile = book.Open(15UL);
+        Assert(book.Open(15UL) == profile, "One profile per session id");
+        Assert(MimicMemory.NoteMotion(profile, 1f, 0, 0.5f), "First sample");
+        Assert(!MimicMemory.NoteMotion(profile, 1.2f, 0, 0.5f), "Two samples a second");
+        Assert(MimicMemory.Choose(profile, 15UL, 15UL, MemoryPhase.Search, true, false, 50f, 1) == MemoryAct.None, "Warmup");
+        for (int i = 0; i < 10; i++) MimicMemory.NoteMotion(profile, 10f + i, 3, 0.5f);
+        profile.First = 10f;
+        profile.Observations = 8;
+        profile.Stops = 12;
+        profile.Walks = 2;
+        Assert(MimicMemory.Choose(profile, 15UL, 16UL, MemoryPhase.Search, true, false, 50f, 1) == MemoryAct.None, "Donor must match the copied player");
+        Assert(MimicMemory.Choose(profile, 15UL, 15UL, MemoryPhase.Attack, true, false, 50f, 1) == MemoryAct.None, "Attack wins");
+        Assert(MimicMemory.Choose(profile, 15UL, 15UL, MemoryPhase.Chase, true, false, 50f, 1) == MemoryAct.None, "Chase wins");
+        Assert(MimicMemory.Choose(profile, 15UL, 15UL, MemoryPhase.PlayerAct, true, false, 50f, 1) == MemoryAct.None, "Existing act wins");
+        Assert(MimicMemory.Choose(profile, 15UL, 15UL, MemoryPhase.Search, false, false, 50f, 1) == MemoryAct.None, "Memory switch");
+        Assert(MimicMemory.Choose(profile, 15UL, 15UL, MemoryPhase.Search, true, false, 50f, 1) == MemoryAct.Pause, "A player who stops is copied");
+        Assert(MimicMemory.NotePoint(profile, 20f, 0f, 0f, 0f), "First point");
+        Assert(!MimicMemory.NotePoint(profile, 21f, 1f, 0f, 0f), "Point needs 2.5 metres");
+        Assert(MimicMemory.NotePoint(profile, 23f, 4f, 0f, 0f), "Later point");
+        MimicMemory.ClearRoutes(profile);
+        Assert(profile.Points == 0 && profile.Stops == 12, "A new moon keeps habits and drops the route");
+        profile.When[0] = 1f;
+        profile.X[0] = 9f;
+        profile.Points = 1;
+        profile.Write = 1;
+        MimicMemory.DropOldPoints(profile, 200f);
+        Assert(profile.Points == 0, "Old points expire");
+        UncannyStats.Clear();
+        UncannyStats.Bait = 2;
+        string summary = UncannyStats.Summary();
+        Assert(summary.IndexOf("bait=2") >= 0 && summary.IndexOf("steam") < 0, "Diagnostics stay aggregate");
+        Console.WriteLine("PASS");
+    }
+}

@@ -61,6 +61,7 @@ namespace CEGACompany
                 buffered = 0;
                 VoiceLibrary.BeginLobby();
                 VoiceLibrary.EndConnection();
+                knownEnemies.Clear();
                 manager.OnClientDisconnectCallback += OnClientLeft;
                 boundManager = manager;
                 announced = false;
@@ -254,17 +255,24 @@ namespace CEGACompany
             VoiceLibrary.AcceptRemote(clip.Pcm, clip.Frequency, clip.PeerId, clip.CreatedUtc);
         }
 
+        static readonly Dictionary<ulong, MaskedPlayerEnemy> knownEnemies = new Dictionary<ulong, MaskedPlayerEnemy>();
+
         private static void Play(VoiceLibrary.WireClip clip)
         {
+            MaskedPlayerEnemy known;
+            if (knownEnemies.TryGetValue(clip.ObjectId, out known) && known != null)
+            {
+                VoiceProfile.PlayShared(known, clip.Pcm, clip.Frequency);
+                return;
+            }
             MaskedPlayerEnemy[] enemies = UnityEngine.Object.FindObjectsOfType<MaskedPlayerEnemy>();
             if (enemies == null) return;
             for (int i = 0; i < enemies.Length; i++)
             {
-                if (enemies[i] != null && enemies[i].NetworkObjectId == clip.ObjectId)
-                {
+                if (enemies[i] == null) continue;
+                knownEnemies[enemies[i].NetworkObjectId] = enemies[i];
+                if (enemies[i].NetworkObjectId == clip.ObjectId)
                     VoiceProfile.PlayShared(enemies[i], clip.Pcm, clip.Frequency);
-                    return;
-                }
             }
         }
     }

@@ -2,7 +2,7 @@ using BepInEx;
 
 namespace CEGACompany
 {
-    [BepInPlugin(PluginId, "CEGA Runtime Fixes", "1.3.9")]
+    [BepInPlugin(PluginId, "CEGA Runtime Fixes", "1.3.10")]
     [BepInDependency("LCBetterSaves", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("rectorado.JKConfig", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("imabatby.lethallevelloader", BepInDependency.DependencyFlags.SoftDependency)]

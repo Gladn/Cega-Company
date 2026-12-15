@@ -299,6 +299,11 @@ namespace CEGACompany
             return player != null && player.isPlayerControlled && !player.isPlayerDead;
         }
 
+        internal static bool InScene(MaskedPlayerEnemy enemy)
+        {
+            return Acting(enemy);
+        }
+
         private static float Horizontal(Vector3 a, Vector3 b)
         {
             return Mathf.Sqrt(HorizontalSquare(a, b));
@@ -309,6 +314,14 @@ namespace CEGACompany
             float x = a.x - b.x;
             float z = a.z - b.z;
             return x * x + z * z;
+        }
+    }
+
+    public static class PlayerActGate
+    {
+        public static bool SceneRunning(MaskedPlayerEnemy enemy)
+        {
+            return PlayerActPatch.InScene(enemy);
         }
     }
 }

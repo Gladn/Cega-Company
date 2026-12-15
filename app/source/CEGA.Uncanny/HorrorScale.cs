@@ -1,0 +1,186 @@
+using System;
+
+namespace CEGACompany
+{
+    public static class HorrorScale
+    {
+        public static float Normalize(float value, float min, float max, bool higherIsWorse)
+        {
+            if (float.IsNaN(value) || float.IsInfinity(value)) return -1f;
+            float span = max - min;
+            if (span == 0f || float.IsNaN(span)) return -1f;
+            float t = (value - min) / span;
+            if (t < 0f) t = 0f;
+            if (t > 1f) t = 1f;
+            if (!higherIsWorse) t = 1f - t;
+            return t;
+        }
+
+        public static float Blend(float insanity, float fear)
+        {
+            bool hasInsanity = insanity >= 0f;
+            bool hasFear = fear >= 0f;
+            if (!hasInsanity && !hasFear) return -1f;
+            if (!hasInsanity) return Clamp01(fear);
+            if (!hasFear) return Clamp01(insanity);
+            return Clamp01(0.75f * insanity + 0.25f * fear);
+        }
+
+        public static int Level(float intensity)
+        {
+            if (intensity < 0f) return -1;
+            if (intensity < 0.20f) return 0;
+            if (intensity < 0.40f) return 1;
+            if (intensity < 0.60f) return 2;
+            if (intensity < 0.80f) return 3;
+            return 4;
+        }
+
+        static float Clamp01(float value)
+        {
+            if (value < 0f) return 0f;
+            if (value > 1f) return 1f;
+            return value;
+        }
+    }
+
+    public struct HorrorMoment
+    {
+        public bool Loading;
+        public bool Spectating;
+        public bool Menu;
+        public bool Cutscene;
+        public bool Landed;
+        public bool OnShip;
+        public bool ShipAllowed;
+        public bool UnderAttack;
+        public bool Dead;
+        public bool RoundActive;
+        public float SinceLanding;
+        public float SinceDamage;
+    }
+
+    public static class HorrorGates
+    {
+        public static bool Allow(HorrorMoment moment)
+        {
+            if (moment.Loading || moment.Spectating || moment.Menu || moment.Cutscene) return false;
+            if (moment.Dead || !moment.RoundActive) return false;
+            if (!moment.Landed || moment.SinceLanding < 60f) return false;
+            if (moment.OnShip && !moment.ShipAllowed) return false;
+            if (moment.UnderAttack) return false;
+            if (moment.SinceDamage >= 0f && moment.SinceDamage < 10f) return false;
+            return true;
+        }
+    }
+
+    public static class HorrorEvents
+    {
+        public const int Footsteps = 0;
+        public const int Run = 1;
+        public const int Door = 2;
+        public const int Meow = 3;
+        public const int Drop = 4;
+        public const int Flash = 5;
+        public const int Radio = 6;
+        public const int Ladder = 7;
+        public const int Crowbar = 8;
+        public const int Breath = 9;
+        public const int Shadow = 10;
+        public const int Silhouette = 11;
+        public const int Monster = 12;
+        public const int Item = 13;
+        public const int Employee = 14;
+        public const int Vanish = 15;
+        public const int Count = 16;
+
+        static readonly float[] minimum = new float[]
+        {
+            0.20f, 0.20f, 0.20f, 0.20f, 0.20f, 0.20f, 0.20f, 0.20f, 0.20f, 0.20f,
+            0.40f, 0.40f, 0.60f, 0.60f, 0.70f, 0.80f
+        };
+        static readonly bool[] visual = new bool[]
+        {
+            false, false, false, false, false, false, false, false, false, false,
+            true, true, true, true, true, true
+        };
+        static readonly float[] lifeMin = new float[]
+        {
+            0.4f, 0.6f, 0.5f, 0.4f, 0.3f, 0.2f, 0.4f, 0.5f, 0.4f, 0.8f,
+            0.3f, 0.5f, 0.8f, 2f, 2f, 0.2f
+        };
+        static readonly float[] lifeMax = new float[]
+        {
+            0.8f, 1.2f, 0.9f, 0.8f, 0.6f, 0.4f, 0.8f, 0.9f, 0.7f, 1.4f,
+            0.8f, 1.5f, 2.5f, 5f, 5f, 1f
+        };
+
+        public static bool Visual(int id)
+        {
+            return id >= 0 && id < Count && visual[id];
+        }
+
+        public static bool Allows(float intensity, int id, bool audio, bool visuals)
+        {
+            if (id < 0 || id >= Count || intensity < minimum[id]) return false;
+            if (visual[id]) return visuals;
+            return audio;
+        }
+
+        public static int Pick(float intensity, int roll, bool audio, bool visuals, int[] eligible)
+        {
+            if (eligible == null || eligible.Length < Count) return -1;
+            int count = 0;
+            for (int i = 0; i < Count; i++)
+            {
+                if (!Allows(intensity, i, audio, visuals)) continue;
+                eligible[count] = i;
+                count++;
+            }
+            if (count == 0) return -1;
+            int index = roll % count;
+            if (index < 0) index += count;
+            return eligible[index];
+        }
+
+        public static float Life(int id, int roll)
+        {
+            if (id < 0 || id >= Count) return 0f;
+            float span = lifeMax[id] - lifeMin[id];
+            int unit = roll % 1024;
+            if (unit < 0) unit += 1024;
+            return lifeMin[id] + span * (unit / 1023f);
+        }
+
+        public static float Gap(int level)
+        {
+            if (level <= 1) return 45f;
+            if (level == 2) return 25f;
+            if (level == 3) return 15f;
+            return 8f;
+        }
+    }
+
+    public static class PhantomRules
+    {
+        public const bool CanAttack = false;
+
+        public static bool Legal(bool networkObject, bool collider, bool enemyAi, bool grabbable, bool agent, bool damage, bool scan)
+        {
+            return !networkObject && !collider && !enemyAi && !grabbable && !agent && !damage && !scan;
+        }
+
+        public static bool Spot(bool visualEvent, float distance, float cameraDot, bool surface, bool clear)
+        {
+            if (!visualEvent) return true;
+            if (distance < 5f || cameraDot > 0.25f) return false;
+            return surface && clear;
+        }
+
+        public static bool ItemGone(float distance, float age, float life)
+        {
+            if (age >= life) return true;
+            return distance <= 2f;
+        }
+    }
+}

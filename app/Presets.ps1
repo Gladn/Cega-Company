@@ -63,6 +63,7 @@
         'config\ShaosilGaming.GeneralImprovements.cfg',
         'config\cega.company.mimicbalance.cfg',
         'plugins\CEGAMimicBalance\CEGAMimicBalance.dll',
+        'plugins\CEGAUncanny\CEGAUncanny.dll',
         'config\HDLCPatch.cfg',
         'config\Miles.ResolutionAdjust.cfg',
         'plugins\CEGABackgroundMusic\CEGABackgroundMusic.dll',
