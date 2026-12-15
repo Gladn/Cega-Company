@@ -42,7 +42,7 @@ static class VoiceHarness {
  }
  public static void Run(){
   VoiceProfile.Configure(new ConfigFile(),new BepInEx.Logging.ManualLogSource());
-  Assert(Math.Abs(VoiceProfile.Delay(true)-18.18f)<0.001f&&Math.Abs(VoiceProfile.Delay(false)-27.27f)<0.001f,"Voice intervals were not shortened by 10%");
+  Assert(Math.Abs(VoiceProfile.Delay(true)-15f)<0.001f&&Math.Abs(VoiceProfile.Delay(false)-27.27f)<0.001f,"Mimic voice interval does not start at 15 seconds");
   var mask=new GameObject("mask");var renderer=mask.AddComponent<MeshRenderer>();var body=new Renderer();var enemy=new MaskedPlayerEnemy {maskTypes=new[]{mask},maskEyesGlow=new[]{new MeshRenderer()},maskEyesGlowLight=new Light()};
   Call("HideMaskVisuals",enemy);Assert(!renderer.enabled&&!enemy.maskEyesGlow[0].enabled&&!enemy.maskEyesGlowLight.enabled&&body.enabled,"Mask hiding changed body or failed to hide eyes");renderer.enabled=true;Call("HideMaskVisuals",enemy);Assert(!renderer.enabled,"AI visibility updates could reveal mask again");
   Set("voiceField",typeof(VoiceFixture).GetField("audioSource"));Set("enemyField",typeof(VoiceFixture).GetField("ai"));
