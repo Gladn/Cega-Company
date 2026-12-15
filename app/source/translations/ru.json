@@ -1,5 +1,5 @@
 {
-  "version": "1.0.11",
+  "version": "1.0.12",
   "description": "Original CEGA COMPANY offline Russian text dictionary; no paid RTLC assets.",
   "translations": {
     "Ship inventory": "Корабельный склад",
@@ -220,6 +220,7 @@
     "Unlock door": "Отпереть дверь",
     "Pick up": "Поднять",
     "Climb ladder": "Подняться по лестнице",
+    "use Ladder": "Залезть",
     "Open door": "Открыть дверь",
     "Close door": "Закрыть дверь",
     "Pull lever": "Потянуть рычаг",

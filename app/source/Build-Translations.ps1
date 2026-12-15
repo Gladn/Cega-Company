@@ -18,6 +18,7 @@ foreach ($label in $labels) {
     }
 }
 # Main-menu Credits means authors; the colon form is the currency header.
+$map['extension ladder']='Выдвижная лестница'
 $map['Credits:']='Кредиты:'
 $map['CREDITS:']='КРЕДИТЫ:'
 # Landing text keeps the weather name's own capitals, so it is not the uppercase of "Weather:".
@@ -78,6 +79,9 @@ $rules=@(
     @('(?i)^Open door\s*:\s*(\[[^\]]+\])$','Открыть дверь : $1'),
     @('(?i)^Close door\s*:\s*(\[[^\]]+\])$','Закрыть дверь : $1'),
     @('(?i)^Use door\s*:\s*(\[[^\]]+\])$','Открыть/закрыть дверь : $1'),
+    @('(?i)^Climb\s*:\s*(\[[^\]]+\])$','Залезть : $1'),
+    @('(?i)^Use\s+ladder\s*:\s*(\[[^\]]+\])$','Залезть : $1'),
+    @('(?i)^Pop up ladder\s*:\s*(\[[^\]]+\])$','Выдвинуть лестницу : $1'),
     @('(?i)^Access terminal\s*:\s*(\[[^\]]+\])$','Войти в терминал : $1'),
     @('(?i)^Inspect\s*:\s*(\[[^\]]+\])$','Осмотреть : $1'),
     @('(?i)^Turn page\s*:\s*(\[[^\]]+\])$','Листать : $1'),
