@@ -85,10 +85,23 @@ static class VoiceHarness {
   VoiceLibrary.Open(true, true, false, 30, fifoDir, own);
   long created = DateTime.UtcNow.Ticks;
   Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.03), 8000, own, created) == 1, "Oldest phrase was not stored");
-  for (int i = 0; i < 60; i++) Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.04 + i * 0.004), 8000, own, created + 1 + i) == 1, "Distinct phrase " + i + " was rejected");
+  for (int i = 0; i < 23; i++) Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.04 + i * 0.004), 8000, own, created + 1 + i) == 1, "Distinct phrase " + i + " was rejected");
+  Assert(VoiceLibrary.Count == 24, "A speaker filled more than 24 slots before the cap");
+  Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.2), 8000, own, created + 30) == 1, "The phrase past the speaker cap was rejected");
   bool oldestKept = false;
   for (int i = 0; i < VoiceLibrary.Phrases.Count; i++) if (VoiceLibrary.Phrases[i].CreatedUtc == created) oldestKept = true;
-  Assert(VoiceLibrary.Count == 60 && !oldestKept, "The oldest phrase was not evicted at 60");
+  Assert(VoiceLibrary.Count == 24 && !oldestKept, "The oldest phrase of a full speaker was not evicted");
+  string cara = "peer-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+  string dan = "peer-cccccccccccccccccccccccccccccccc";
+  for (int i = 0; i < 24; i++) Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.31 + i * 0.004), 8000, cara, created + 100 + i) == 1, "Second speaker phrase " + i + " was rejected");
+  for (int i = 0; i < 12; i++) Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.51 + i * 0.004), 8000, dan, created + 200 + i) == 1, "Third speaker phrase " + i + " was rejected");
+  Assert(VoiceLibrary.Count == 60, "Three speakers did not fill the shelf of 60");
+  long shelfOldest = long.MaxValue;
+  for (int i = 0; i < VoiceLibrary.Phrases.Count; i++) if (VoiceLibrary.Phrases[i].CreatedUtc < shelfOldest) shelfOldest = VoiceLibrary.Phrases[i].CreatedUtc;
+  Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.77), 8000, dan, created + 400) == 1, "A phrase on a full shelf was rejected");
+  bool shelfOldestKept = false;
+  for (int i = 0; i < VoiceLibrary.Phrases.Count; i++) if (VoiceLibrary.Phrases[i].CreatedUtc == shelfOldest) shelfOldestKept = true;
+  Assert(VoiceLibrary.Count == 60 && !shelfOldestKept, "The oldest phrase on a full shelf was not evicted");
   VoiceLibrary.Close();
   VoiceLibrary.Open(true, true, false, 30, fifoDir, own);
   Assert(VoiceLibrary.Count == 60 && Directory.GetFiles(Path.Combine(fifoDir, "clips"), "*.wav").Length == 60,
@@ -144,8 +157,8 @@ static class VoiceHarness {
   Assert(VoiceLibrary.Count == 1 && VoiceLibrary.Phrases[0].PeerId == own, "A recording was not archived under the speaker peer id");
   string consent = dir + "-consent";
   VoiceLibrary.Open(true, false, false, 30, consent, own);
-  Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.33), 8000, bobPeer, 70) == 0, "Another person's phrase was archived");
-  Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.34), 8000, own, 71) == 1 && !File.Exists(Path.Combine(consent, "index.tsv")), "A session phrase was written to disk");
+  Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.33), 8000, bobPeer, 70) == 1, "Another person's phrase was dropped from the session");
+  Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.34), 8000, own, 71) == 1 && VoiceLibrary.Count == 2 && !File.Exists(Path.Combine(consent, "index.tsv")), "A session phrase was written to disk");
   string disk = dir + "-disk";
   CheckOutgoingArchive(dir + "-outgoing", own);
   VoiceLibrary.Open(true, true, false, 30, disk, own);
@@ -167,7 +180,28 @@ static class VoiceHarness {
   Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.52), 8000, bobPeer, DateTime.UtcNow.Ticks) == 1, "Foreign legacy phrase was not stored");
   File.WriteAllText(Path.Combine(legacy, "notes.txt"), "keep");
   VoiceLibrary.Open(true, true, false, 30, legacy, own);
-  Assert(VoiceLibrary.Count == 1 && VoiceLibrary.Phrases[0].PeerId == own && File.Exists(Path.Combine(legacy, "notes.txt")), "Legacy library kept a foreign phrase or a user file");
+  bool keptOwn = false, keptForeign = false;
+  for (int i = 0; i < VoiceLibrary.Phrases.Count; i++)
+  {
+   if (VoiceLibrary.Phrases[i].PeerId == own) keptOwn = true;
+   if (VoiceLibrary.Phrases[i].PeerId == bobPeer) keptForeign = true;
+  }
+  Assert(VoiceLibrary.Count == 2 && keptOwn && keptForeign && File.Exists(Path.Combine(legacy, "notes.txt")), "Opening the library dropped a crew phrase or a user file");
+  VoiceLibrary.BeginSession();
+  Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.61), 8000, bobPeer, DateTime.UtcNow.AddDays(-2).Ticks) == 1, "An older crew phrase was not stored");
+  Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.62), 8000, bobPeer, DateTime.UtcNow.Ticks) == 1, "A fresh crew phrase was not stored");
+  VoiceLibrary.Unit = delegate { return 0.99; };
+  VoiceLibrary.Phrase fresh = VoiceLibrary.ChooseForDonor(bobPeer);
+  Assert(fresh != null && fresh.CreatedUtc >= DateTime.UtcNow.AddMinutes(-1).Ticks, "A mimic did not prefer the fresh phrase");
+  Assert(VoiceLibrary.ChooseForDonor("peer-missingpeer") == null, "A copied player without phrases borrowed another voice");
+  VoiceLibrary.Phrase anyone = VoiceLibrary.ChooseForDonor(null);
+  Assert(anyone != null, "A faceless mimic found an empty shelf");
+  byte[][] chunks = VoiceLibrary.PackPhrase(fresh, 3, 0x8000000000000001UL);
+  VoiceLibrary.WireClip roundTrip = VoiceLibrary.Unpack(chunks);
+  Assert(roundTrip != null && roundTrip.ObjectId == 0x8000000000000001UL && roundTrip.PeerId == bobPeer && roundTrip.Pcm.Length == fresh.Pcm.Length, "The shared phrase did not survive the lobby packet");
+  float drift = Math.Abs(roundTrip.Pcm[roundTrip.Pcm.Length / 2] - fresh.Pcm[fresh.Pcm.Length / 2]);
+  Assert(drift < 0.001f, "The shared phrase changed the recorded voice");
+  VoiceLibrary.Unit = null;
   VoiceLibrary.Open(false, false, true, 30, disk, own);
   Assert(VoiceLibrary.Capture(Tone(8000, 2, 0.37), 8000, own, 80) == 0 && !File.Exists(Path.Combine(disk, "index.tsv")) && !Directory.Exists(Path.Combine(disk, "clips")), "Disabling the library left files or kept recording");
   try { Directory.Delete(dir, true); Directory.Delete(splitDir, true); Directory.Delete(dupDir, true); Directory.Delete(fifoDir, true); Directory.Delete(pickDir, true); Directory.Delete(playDir, true); Directory.Delete(consent, true); Directory.Delete(disk, true); Directory.Delete(legacy, true); } catch (Exception) {}

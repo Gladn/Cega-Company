@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.mimicbalance", "CEGA Mimic Balance", "1.7.8")]
+    [BepInPlugin("cega.company.mimicbalance", "CEGA Mimic Balance", "1.7.9")]
     [BepInDependency("me.swipez.melonloader.morecompany", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("ALAN_TEAM.SkinwalkersCompat", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("Slayer6409.NightOfTheLivingMimic", BepInDependency.DependencyFlags.HardDependency)]
@@ -22,6 +22,8 @@ namespace CEGACompany
         private static FieldInfo nextVoiceField;
         private Harmony harmony;
         private Harmony localCapture;
+        private static MethodInfo voiceTick;
+        private static MethodInfo voiceStop;
         private sealed class RevivalAttempt { public bool Tried; }
         private static readonly ConditionalWeakTable<object, RevivalAttempt> revivalAttempts = new ConditionalWeakTable<object, RevivalAttempt>();
 
@@ -72,6 +74,14 @@ namespace CEGACompany
             {
                 harmony.UnpatchSelf();
                 throw;
+            }
+            Type sync = typeof(MimicBalance).Assembly.GetType("CEGACompany.VoiceSync");
+            if (sync != null)
+            {
+                MethodInfo install = sync.GetMethod("Install", BindingFlags.Static | BindingFlags.NonPublic);
+                voiceTick = sync.GetMethod("Tick", BindingFlags.Static | BindingFlags.NonPublic);
+                voiceStop = sync.GetMethod("Shutdown", BindingFlags.Static | BindingFlags.NonPublic);
+                if (install != null) install.Invoke(null, null);
             }
             localCapture = new Harmony("cega.company.localvoicecapture");
             try { LocalVoiceCapture.Install(localCapture); }
@@ -131,6 +141,7 @@ namespace CEGACompany
             bool accept = VoiceProfile.LibraryEnabled && round != null && round.localPlayerController != null &&
                 comms != null && comms.IsNetworkInitialized && !comms.IsMuted;
             LocalVoiceCapture.Drain(accept, false, System.Diagnostics.Stopwatch.GetTimestamp());
+            if (voiceTick != null) voiceTick.Invoke(null, null);
             VoiceLibrary.Maintain();
         }
 
@@ -142,6 +153,7 @@ namespace CEGACompany
         private void OnDestroy()
         {
             LocalVoiceCapture.Drain(false, true, System.Diagnostics.Stopwatch.GetTimestamp());
+            if (voiceStop != null) voiceStop.Invoke(null, null);
             VoiceLibrary.Close();
             if (localCapture != null) localCapture.UnpatchSelf();
             if (harmony != null) harmony.UnpatchSelf();

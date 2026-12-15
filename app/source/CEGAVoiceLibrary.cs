@@ -10,9 +10,12 @@ namespace CEGACompany
     internal static class VoiceLibrary
     {
         internal const int Capacity = 60;
+        internal const int PerSpeaker = 24;
         private const float MinSeconds = 1.5f;
         private const float MaxSeconds = 6f;
         private const int MaxCaptureSeconds = 60;
+        private const int WireRate = 16000;
+        private const int WireChunkSamples = 1500;
 
         internal sealed class Phrase
         {
@@ -39,7 +42,11 @@ namespace CEGACompany
         private static bool recoveredIndex;
         private static AudioClip playing;
         private static int maxAge = 30;
+        private static long sessionStart;
         private static DateTime nextPrune;
+        private static readonly Dictionary<ulong, string> clients = new Dictionary<ulong, string>();
+        internal static Action<Phrase> PhraseStored;
+        internal static Action<byte[][]> BroadcastReady;
         private static readonly Dictionary<int, AudioClip> liveClips = new Dictionary<int, AudioClip>();
         private static readonly Dictionary<int, bool> mimicLocal = new Dictionary<int, bool>();
         internal static Func<double> Unit = null;
@@ -89,11 +96,12 @@ namespace CEGACompany
             ReleaseClip();
             enabled = allow;
             sessionOnly = allow && !persist;
-            localOnly = true;
+            localOnly = false;
             localPeer = peer == null ? "" : peer;
             phrases.Clear();
             activePeer = null;
             lastPlayedId = null;
+            clients.Clear();
             folder = null;
             clipsFolder = null;
             if (!allow)
@@ -101,6 +109,7 @@ namespace CEGACompany
                 if (deleteOnDisable) DeleteStore(directory);
                 return;
             }
+            BeginSession();
             if (!persist) return;
             if (!ValidPeer(peer))
             {
@@ -108,10 +117,24 @@ namespace CEGACompany
                 return;
             }
             UseFolder(directory, peer);
-            localOnly = true;
+            localOnly = false;
             maxAge = maxAgeDays;
-            DropUnowned();
             PruneAge(maxAgeDays);
+        }
+
+        internal static void BeginSession() { sessionStart = DateTime.UtcNow.Ticks; }
+
+        internal static void RegisterClient(ulong clientId, string peer)
+        {
+            if (!ValidPeer(peer)) return;
+            clients[clientId] = peer;
+        }
+
+        internal static string PeerForClient(ulong clientId)
+        {
+            string peer;
+            if (clients.TryGetValue(clientId, out peer)) return peer;
+            return null;
         }
 
         internal static void NoteMimic(int id, bool local) { mimicLocal[id] = local; }
@@ -135,12 +158,13 @@ namespace CEGACompany
         {
             ReleaseClip();
             mimicLocal.Clear();
+            clients.Clear();
             enabled = false;
         }
 
         internal static void ReportCapture(int saved)
         {
-            if (Notice != null) Notice("Voice library: saved " + saved + " local phrase(s); " +
+            if (Notice != null) Notice("Voice library: saved " + saved + " phrase(s); " +
                 Count + "/" + Capacity + (sessionOnly ? " in memory." : " on disk."));
         }
 
@@ -277,7 +301,44 @@ namespace CEGACompany
                 activePeer = PickPeer();
                 owned = PhrasesOf(activePeer);
             }
-            if (owned.Count == 0) return null;
+            return Take(owned);
+        }
+
+        internal static Phrase ChooseForDonor(string peer)
+        {
+            List<Phrase> owned;
+            if (peer != null && peer.Length > 0)
+            {
+                owned = PhrasesOf(peer);
+                if (owned.Count == 0) return null;
+                activePeer = peer;
+            }
+            else
+            {
+                owned = PhrasesOf(activePeer);
+                if (owned.Count == 0)
+                {
+                    activePeer = PickPeer();
+                    owned = PhrasesOf(activePeer);
+                }
+            }
+            return Take(PreferFresh(owned));
+        }
+
+        internal static int AcceptRemote(float[] pcm, int frequency, string peerId, long createdUtc)
+        {
+            if (!enabled || pcm == null || !ValidPeer(peerId) || frequency < 8000 || frequency > WireRate) return 0;
+            if (localOnly && peerId != localPeer) return 0;
+            if (folder == null && !sessionOnly) return 0;
+            int min = (int)(frequency * MinSeconds);
+            int max = frequency * (int)MaxSeconds;
+            if (pcm.Length < min || pcm.Length > max) return Capture(pcm, frequency, peerId, createdUtc);
+            return Store(pcm, frequency, peerId, createdUtc) ? 1 : 0;
+        }
+
+        private static Phrase Take(List<Phrase> owned)
+        {
+            if (owned == null || owned.Count == 0) return null;
             List<Phrase> pool = new List<Phrase>();
             for (int i = 0; i < owned.Count; i++)
             {
@@ -293,20 +354,191 @@ namespace CEGACompany
             return pick;
         }
 
+        private static List<Phrase> PreferFresh(List<Phrase> owned)
+        {
+            if (owned == null || sessionStart <= 0) return owned;
+            List<Phrase> fresh = new List<Phrase>();
+            for (int i = 0; i < owned.Count; i++)
+                if (owned[i].CreatedUtc >= sessionStart) fresh.Add(owned[i]);
+            return fresh.Count > 0 ? fresh : owned;
+        }
+
         internal static AudioClip ChooseClip() { return ChooseClip(0); }
 
         internal static AudioClip ChooseClip(int owner)
         {
-            Phrase phrase = ChoosePhrase();
+            return ClipFromSamples(ChoosePhrase(), owner);
+        }
+
+        internal static AudioClip ClipFromSamples(Phrase phrase, int owner)
+        {
             if (phrase == null || phrase.Pcm == null || phrase.Pcm.Length == 0) return null;
+            return ClipFromSamples(phrase.Pcm, phrase.Frequency, owner);
+        }
+
+        internal static AudioClip ClipFromSamples(float[] pcm, int frequency, int owner)
+        {
+            if (pcm == null || pcm.Length == 0 || frequency < 8000) return null;
             AudioClip previous;
             if (liveClips.TryGetValue(owner, out previous) && previous != null) UnityEngine.Object.Destroy(previous);
-            AudioClip clip = AudioClip.Create("cega-voice", phrase.Pcm.Length, 1, phrase.Frequency, false);
+            AudioClip clip = AudioClip.Create("cega-voice", pcm.Length, 1, frequency, false);
             if (clip == null) return null;
-            clip.SetData(phrase.Pcm, 0);
+            clip.SetData(pcm, 0);
             liveClips[owner] = clip;
             playing = clip;
             return clip;
+        }
+
+        internal sealed class WireClip
+        {
+            public int Kind;
+            public ulong ObjectId;
+            public string PeerId;
+            public long CreatedUtc;
+            public int Frequency;
+            public float[] Pcm;
+        }
+
+        internal struct WireChunk
+        {
+            public bool Ok;
+            public int Kind;
+            public int Index;
+            public int Count;
+            public string Key;
+        }
+
+        internal static byte[] PackHello(string peer)
+        {
+            if (!ValidPeer(peer)) return null;
+            byte[] name = Encoding.UTF8.GetBytes(peer);
+            if (name.Length == 0 || name.Length > 80) return null;
+            byte[] packet = new byte[3 + name.Length];
+            packet[0] = 1;
+            packet[1] = 1;
+            packet[2] = (byte)name.Length;
+            Array.Copy(name, 0, packet, 3, name.Length);
+            return packet;
+        }
+
+        internal static string ReadHello(byte[] packet)
+        {
+            if (packet == null || packet.Length < 4 || packet[0] != 1 || packet[1] != 1) return null;
+            int length = packet[2];
+            if (length <= 0 || packet.Length != 3 + length) return null;
+            string peer = Encoding.UTF8.GetString(packet, 3, length);
+            return ValidPeer(peer) ? peer : null;
+        }
+
+        internal static byte[][] PackPhrase(Phrase phrase, int kind, ulong objectId)
+        {
+            if (phrase == null || phrase.Pcm == null || (kind != 2 && kind != 3) || !ValidPeer(phrase.PeerId)) return null;
+            Guid parsed;
+            if (!Guid.TryParseExact(phrase.Id, "N", out parsed)) return null;
+            int frequency = phrase.Frequency;
+            float[] pcm = phrase.Pcm;
+            if (frequency > WireRate)
+            {
+                pcm = Downsample(pcm, frequency, WireRate);
+                frequency = WireRate;
+            }
+            int max = frequency * (int)MaxSeconds;
+            if (pcm.Length > max)
+            {
+                float[] cut = new float[max];
+                Array.Copy(pcm, 0, cut, 0, max);
+                pcm = cut;
+            }
+            if (pcm.Length == 0) return null;
+            byte[] name = Encoding.UTF8.GetBytes(phrase.PeerId);
+            if (name.Length == 0 || name.Length > 80) return null;
+            int count = (pcm.Length + WireChunkSamples - 1) / WireChunkSamples;
+            if (count > 200) return null;
+            byte[] key = parsed.ToByteArray();
+            byte[][] packets = new byte[count][];
+            int offset = 0;
+            for (int index = 0; index < count; index++)
+            {
+                int take = Math.Min(WireChunkSamples, pcm.Length - offset);
+                int header = index == 0 ? 20 + (kind == 3 ? 8 : 0) + 1 + name.Length + 8 + 4 + 4 : 20;
+                byte[] packet = new byte[header + take * 2];
+                packet[0] = 1;
+                packet[1] = (byte)kind;
+                packet[2] = (byte)index;
+                packet[3] = (byte)count;
+                Array.Copy(key, 0, packet, 4, 16);
+                int cursor = 20;
+                if (index == 0)
+                {
+                    if (kind == 3)
+                    {
+                        WriteULong(packet, cursor, objectId);
+                        cursor += 8;
+                    }
+                    packet[cursor] = (byte)name.Length;
+                    cursor++;
+                    Array.Copy(name, 0, packet, cursor, name.Length);
+                    cursor += name.Length;
+                    WriteULong(packet, cursor, unchecked((ulong)phrase.CreatedUtc));
+                    cursor += 8;
+                    WriteInt(packet, cursor, frequency);
+                    cursor += 4;
+                    WriteInt(packet, cursor, pcm.Length);
+                    cursor += 4;
+                }
+                for (int sample = 0; sample < take; sample++)
+                {
+                    float value = pcm[offset + sample];
+                    if (value > 1f) value = 1f;
+                    if (value < -1f) value = -1f;
+                    WriteShort(packet, cursor, (short)Math.Round(value * 32767d));
+                    cursor += 2;
+                }
+                packets[index] = packet;
+                offset += take;
+            }
+            return packets;
+        }
+
+        internal static WireChunk Peek(byte[] packet)
+        {
+            WireChunk chunk = new WireChunk();
+            if (packet == null || packet.Length < 3 || packet[0] != 1) return chunk;
+            chunk.Kind = packet[1];
+            if (chunk.Kind == 1)
+            {
+                chunk.Ok = ReadHello(packet) != null;
+                chunk.Count = 1;
+                return chunk;
+            }
+            if ((chunk.Kind != 2 && chunk.Kind != 3) || packet.Length < 20) return chunk;
+            chunk.Index = packet[2];
+            chunk.Count = packet[3];
+            if (chunk.Count <= 0 || chunk.Count > 200 || chunk.Index >= chunk.Count) return chunk;
+            byte[] key = new byte[16];
+            Array.Copy(packet, 4, key, 0, 16);
+            chunk.Key = new Guid(key).ToString("N");
+            chunk.Ok = true;
+            return chunk;
+        }
+
+        internal static WireClip Unpack(byte[][] chunks)
+        {
+            if (chunks == null || chunks.Length == 0 || chunks[0] == null) return null;
+            int count = chunks[0][3];
+            if (count != chunks.Length) return null;
+            WireClip clip = ReadFirst(chunks[0]);
+            if (clip == null || clip.Pcm == null) return null;
+            int filled = SamplesIn(chunks[0], true, clip.Kind);
+            for (int index = 1; index < count; index++)
+            {
+                if (chunks[index] == null || chunks[index].Length < 22 || chunks[index][2] != index) return null;
+                int samples = (chunks[index].Length - 20) / 2;
+                if (filled + samples > clip.Pcm.Length) return null;
+                ReadSamples(chunks[index], 20, clip.Pcm, filled, samples);
+                filled += samples;
+            }
+            return filled == clip.Pcm.Length ? clip : null;
         }
 
         internal static void ReleaseClip()
@@ -380,7 +612,9 @@ namespace CEGACompany
             phrase.CreatedUtc = createdUtc;
             phrase.Frequency = frequency;
             phrase.Pcm = pcm;
-            int oldest = phrases.Count >= Capacity ? OldestIndex() : -1;
+            int speakerCount = 0;
+            for (int i = 0; i < phrases.Count; i++) if (phrases[i].PeerId == peerId) speakerCount++;
+            int oldest = speakerCount >= PerSpeaker ? OldestWhere(peerId) : (phrases.Count >= Capacity ? OldestIndex() : -1);
             Phrase evicted = oldest < 0 ? null : phrases[oldest];
             string path = folder == null ? null : Path.Combine(clipsFolder, phrase.Id + ".wav");
             try
@@ -409,20 +643,24 @@ namespace CEGACompany
                     try { File.Delete(Path.Combine(clipsFolder, evicted.Id + ".wav")); } catch (Exception) { }
                 if (evicted.Id == lastPlayedId) lastPlayedId = null;
             }
+            if (peerId == localPeer && PhraseStored != null) PhraseStored(phrase);
             return true;
         }
 
-        private static int OldestIndex()
+        private static int OldestWhere(string peer)
         {
-            int oldest = 0;
-            for (int i = 1; i < phrases.Count; i++)
+            int oldest = -1;
+            for (int i = 0; i < phrases.Count; i++)
             {
-                if (phrases[i].CreatedUtc < phrases[oldest].CreatedUtc ||
+                if (peer != null && phrases[i].PeerId != peer) continue;
+                if (oldest < 0 || phrases[i].CreatedUtc < phrases[oldest].CreatedUtc ||
                     (phrases[i].CreatedUtc == phrases[oldest].CreatedUtc && string.CompareOrdinal(phrases[i].Id, phrases[oldest].Id) < 0))
                     oldest = i;
             }
             return oldest;
         }
+
+        private static int OldestIndex() { return OldestWhere(null); }
 
         private static List<float[]> Slice(float[] mono, int frequency)
         {
@@ -492,6 +730,113 @@ namespace CEGACompany
             float[] mono = new float[frames];
             for (int i = 0; i < frames; i++) mono[i] = 0.5f * (interleaved[i * 2] + interleaved[i * 2 + 1]);
             return mono;
+        }
+
+        private static WireClip ReadFirst(byte[] packet)
+        {
+            if (packet == null || packet.Length < 21 || packet[0] != 1 || packet[2] != 0) return null;
+            int kind = packet[1];
+            if (kind != 2 && kind != 3) return null;
+            int cursor = 20;
+            WireClip clip = new WireClip();
+            clip.Kind = kind;
+            if (kind == 3)
+            {
+                if (packet.Length < cursor + 8) return null;
+                clip.ObjectId = unchecked((ulong)ReadLong(packet, cursor));
+                cursor += 8;
+            }
+            int nameLength = packet[cursor];
+            cursor++;
+            if (nameLength <= 0 || packet.Length < cursor + nameLength + 16) return null;
+            clip.PeerId = Encoding.UTF8.GetString(packet, cursor, nameLength);
+            if (!ValidPeer(clip.PeerId)) return null;
+            cursor += nameLength;
+            clip.CreatedUtc = ReadLong(packet, cursor);
+            cursor += 8;
+            clip.Frequency = ReadInt(packet, cursor);
+            cursor += 4;
+            int total = ReadInt(packet, cursor);
+            cursor += 4;
+            int max = clip.Frequency * (int)MaxSeconds;
+            if (clip.Frequency < 8000 || clip.Frequency > WireRate || total <= 0 || total > max) return null;
+            int samples = (packet.Length - cursor) / 2;
+            if (samples <= 0 || samples > total) return null;
+            clip.Pcm = new float[total];
+            ReadSamples(packet, cursor, clip.Pcm, 0, samples);
+            return clip;
+        }
+
+        private static int SamplesIn(byte[] packet, bool first, int kind)
+        {
+            int header = 20;
+            if (first)
+            {
+                int cursor = 20 + (kind == 3 ? 8 : 0);
+                if (packet.Length <= cursor) return 0;
+                cursor += 1 + packet[cursor];
+                cursor += 16;
+                header = cursor;
+            }
+            return Math.Max(0, (packet.Length - header) / 2);
+        }
+
+        private static void ReadSamples(byte[] packet, int cursor, float[] target, int offset, int samples)
+        {
+            for (int i = 0; i < samples; i++)
+            {
+                short value = (short)(packet[cursor] | (packet[cursor + 1] << 8));
+                target[offset + i] = value / 32767f;
+                cursor += 2;
+            }
+        }
+
+        private static void WriteShort(byte[] packet, int cursor, short value)
+        {
+            packet[cursor] = (byte)(value & 255);
+            packet[cursor + 1] = (byte)((value >> 8) & 255);
+        }
+
+        private static void WriteInt(byte[] packet, int cursor, int value)
+        {
+            WriteShort(packet, cursor, (short)(value & 65535));
+            WriteShort(packet, cursor + 2, (short)((value >> 16) & 65535));
+        }
+
+        private static void WriteULong(byte[] packet, int cursor, ulong value)
+        {
+            WriteInt(packet, cursor, unchecked((int)(value & 4294967295UL)));
+            WriteInt(packet, cursor + 4, unchecked((int)(value >> 32)));
+        }
+
+        private static int ReadInt(byte[] packet, int cursor)
+        {
+            return (packet[cursor] & 255) | ((packet[cursor + 1] & 255) << 8) | ((packet[cursor + 2] & 255) << 16) | ((packet[cursor + 3] & 255) << 24);
+        }
+
+        private static long ReadLong(byte[] packet, int cursor)
+        {
+            uint low = unchecked((uint)ReadInt(packet, cursor));
+            uint high = unchecked((uint)ReadInt(packet, cursor + 4));
+            return ((long)high << 32) | low;
+        }
+
+        private static float[] Downsample(float[] pcm, int from, int to)
+        {
+            int count = (int)((long)pcm.Length * to / from);
+            if (count < 1) count = 1;
+            float[] result = new float[count];
+            for (int i = 0; i < count; i++)
+            {
+                int start = (int)((long)i * from / to);
+                int end = (int)((long)(i + 1) * from / to);
+                if (end <= start) end = start + 1;
+                if (end > pcm.Length) end = pcm.Length;
+                double sum = 0;
+                for (int sample = start; sample < end; sample++) sum += pcm[sample];
+                result[i] = (float)(sum / (end - start));
+            }
+            return result;
         }
 
         private static string Fingerprint(float[] pcm, int frequency)
