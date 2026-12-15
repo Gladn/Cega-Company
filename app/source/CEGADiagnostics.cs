@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Text;
-using System.Text.RegularExpressions;
 using System.Threading;
 using BepInEx;
 using BepInEx.Configuration;
@@ -13,7 +12,7 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.diagnostics", "CEGA Diagnostics", "1.4.5")]
+    [BepInPlugin("cega.company.diagnostics", "CEGA Diagnostics", "1.4.6")]
     [BepInDependency("cega.company.runtimefixes", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("LethalCompanyModding.ShipInventoryUpdated", BepInDependency.DependencyFlags.SoftDependency)]
     public sealed class DiagnosticsPlugin : BaseUnityPlugin
@@ -52,7 +51,7 @@ namespace CEGACompany
             endpoint = endpointEntry.Value;
             outbox = new DiagnosticsOutbox(folder, "menu-startup", LoadPeer(Path.GetDirectoryName(folder)));
             outbox.Role = "unknown";
-            outbox.ProductVersion = ReadInstalledVersion();
+            outbox.ProductVersion = DiagnosticPreference.ReadInstalledVersion(Application.dataPath);
             listener = new DiagnosticsListener(outbox, mode.Value);
             BepInEx.Logging.Logger.Listeners.Add(listener);
             wake = new AutoResetEvent(false);
@@ -240,7 +239,7 @@ namespace CEGACompany
                     File.Delete(Path.Combine(outbox.Folder, "install-token"));
                     return false;
                 }
-                if (status == 400 || status == 413)
+                if (status == 400 || status == 413 || status == 426)
                 {
                     string rejected = files[i] + ".rejected";
                     if (File.Exists(rejected)) File.Delete(rejected);
@@ -344,22 +343,6 @@ namespace CEGACompany
                 + " p95ms=" + ((int)(p95 * 1000f)).ToString()
                 + " p99ms=" + ((int)(p99 * 1000f)).ToString()
                 + " ram=" + (ram / (1024 * 1024)).ToString();
-        }
-
-        static string ReadInstalledVersion()
-        {
-            try
-            {
-                string data = Application.dataPath;
-                if (string.IsNullOrEmpty(data)) return "unknown";
-                DirectoryInfo parent = Directory.GetParent(data);
-                if (parent == null) return "unknown";
-                string receipt = Path.Combine(parent.FullName, "CegaCompany-install.json");
-                if (!File.Exists(receipt)) return "unknown";
-                Match match = Regex.Match(File.ReadAllText(receipt), "\"version\"\\s*:\\s*\"(\\d+\\.\\d+)\"");
-                return match.Success ? match.Groups[1].Value : "unknown";
-            }
-            catch (Exception) { return "unknown"; }
         }
 
         static string Role()

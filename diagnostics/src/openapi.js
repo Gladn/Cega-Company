@@ -1,3 +1,9 @@
+const versionResponses = {
+  '409': { description: 'Версия новее текущего опубликованного выпуска. Повторите отправку после сверки с GitHub.' },
+  '426': { description: 'Для записи требуется текущий выпуск. Ответ содержит requiredVersion.' },
+  '503': { description: 'Текущая версия временно не подтверждена.' }
+}
+
 export const openApi = {
   openapi: '3.0.3',
   info: {
@@ -16,7 +22,8 @@ export const openApi = {
     },
     schemas: {
       Error: { type: 'object', properties: { error: { type: 'string' } } },
-      Id: { type: 'string', minLength: 8, maxLength: 80, pattern: '^[A-Za-z0-9-]+$' }
+      Id: { type: 'string', minLength: 8, maxLength: 80, pattern: '^[A-Za-z0-9-]+$' },
+      ProductVersion: { type: 'string', pattern: '^(0|[1-9]\\d{0,5})\\.\\d{1,6}$', description: 'Версия сборки из квитанции установки.' }
     }
   },
   paths: {
@@ -109,20 +116,33 @@ export const openApi = {
         }
       }
     },
+    '/api/v1/diagnostics/version': {
+      get: {
+        summary: 'Версия сборки, от которой API принимает логи',
+        security: [],
+        responses: {
+          '200': { description: 'Текущий стабильный выпуск GitHub', content: { 'application/json': { schema: {
+            type: 'object', properties: { requiredVersion: { $ref: '#/components/schemas/ProductVersion' } }
+          } } } },
+          '503': versionResponses['503']
+        }
+      }
+    },
     '/api/v1/diagnostics/sessions': {
       post: {
         summary: 'Создать или обновить сессию',
         security: [{ writeToken: [] }],
-        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['sessionId'], properties: {
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['sessionId', 'productVersion'], properties: {
           sessionId: { $ref: '#/components/schemas/Id' },
           peerId: { $ref: '#/components/schemas/Id' },
           role: { type: 'string' },
-          productVersion: { type: 'string' },
+          productVersion: { $ref: '#/components/schemas/ProductVersion' },
           lockHash: { type: 'string' }
         } } } } },
         responses: {
           '201': { description: 'Сессия сохранена' },
-          '401': { description: 'Нет токена записи' }
+          '401': { description: 'Нет токена записи' },
+          ...versionResponses
         }
       }
     },
@@ -132,10 +152,11 @@ export const openApi = {
         description: 'Повтор того же batchId не создаёт второй пакет. Тело можно сжать gzip, заголовок Content-Encoding: gzip. Лимит тела 256 КБ, после распаковки 1 МБ, не больше 200 событий.',
         security: [{ writeToken: [] }],
         parameters: [{ name: 'Content-Encoding', in: 'header', schema: { type: 'string', enum: ['gzip'] } }],
-        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['batchId', 'sessionId', 'peerId', 'events'], properties: {
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['batchId', 'sessionId', 'peerId', 'events', 'productVersion'], properties: {
           batchId: { $ref: '#/components/schemas/Id' },
           sessionId: { $ref: '#/components/schemas/Id' },
           peerId: { $ref: '#/components/schemas/Id' },
+          productVersion: { $ref: '#/components/schemas/ProductVersion' },
           dropped: { type: 'integer' },
           events: { type: 'array', maxItems: 200, items: { type: 'object', required: ['eventId'], properties: {
             eventId: { $ref: '#/components/schemas/Id' },
@@ -154,7 +175,8 @@ export const openApi = {
           '200': { description: 'Пакет сохранён или уже был принят', content: { 'application/json': { schema: { type: 'object', properties: { duplicate: { type: 'boolean' }, stored: { type: 'integer' } } } } } },
           '401': { description: 'Нет токена записи' },
           '413': { description: 'Слишком большое тело' },
-          '429': { description: 'Больше 60 запросов в минуту с одного адреса' }
+          '429': { description: 'Больше 60 запросов в минуту с одного адреса' },
+          ...versionResponses
         }
       }
     },
@@ -162,16 +184,18 @@ export const openApi = {
       post: {
         summary: 'Принять дневной отчёт',
         security: [{ writeToken: [] }],
-        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['reportId', 'runId', 'dayId'], properties: {
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['reportId', 'runId', 'dayId', 'productVersion'], properties: {
           reportId: { $ref: '#/components/schemas/Id' },
           sessionId: { $ref: '#/components/schemas/Id' },
           runId: { $ref: '#/components/schemas/Id' },
           dayId: { $ref: '#/components/schemas/Id' },
+          productVersion: { $ref: '#/components/schemas/ProductVersion' },
           report: { type: 'object' }
         } } } } },
         responses: {
           '200': { description: 'Отчёт сохранён или уже был принят', content: { 'application/json': { schema: { type: 'object', properties: { duplicate: { type: 'boolean' } } } } } },
-          '401': { description: 'Нет токена записи' }
+          '401': { description: 'Нет токена записи' },
+          ...versionResponses
         }
       }
     },

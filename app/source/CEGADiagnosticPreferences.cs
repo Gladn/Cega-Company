@@ -46,6 +46,20 @@ namespace CEGACompany
             catch (Exception) { return null; }
         }
 
+        internal static string ReadInstalledVersion(string dataPath)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(dataPath)) return "unknown";
+                DirectoryInfo parent = Directory.GetParent(dataPath);
+                if (parent == null) return "unknown";
+                string receipt = Path.Combine(parent.FullName, "CegaCompany-install.json");
+                Match match = Regex.Match(File.ReadAllText(receipt), "\"version\"\\s*:\\s*\"(\\d+\\.\\d+)\"");
+                return match.Success ? match.Groups[1].Value : "unknown";
+            }
+            catch (Exception) { return "unknown"; }
+        }
+
         internal static bool? ReadUpload(string json)
         {
             if (string.IsNullOrEmpty(json)) return null;

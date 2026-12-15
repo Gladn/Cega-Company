@@ -8,12 +8,14 @@ import { openStore } from './store.js'
 import { docsPage, openApi } from './openapi.js'
 import { parseEnv } from 'node:util'
 import { createPackageCache } from './package-cache.js'
+import { compareVersions, createLatestVersionLookup, versionPattern } from './release-version.js'
 
 const MAX_BODY = 262144
 const MAX_INFLATED = 1048576
 const MAX_EVENTS = 200
 const MAX_MESSAGE = 2000
 const ID = /^[A-Za-z0-9-]{8,80}$/
+const versionedWrites = new Set(['/api/v1/diagnostics/sessions', '/api/v1/diagnostics/batches', '/api/v1/diagnostics/reports'])
 
 export function createServer(options) {
   const writeToken = requiredSecret(options.writeToken, 'write')
@@ -21,6 +23,7 @@ export function createServer(options) {
   const store = options.store
   const hits = new Map()
   const packageCache = createPackageCache(options.packageCache)
+  const latestVersion = options.latestVersion ?? createLatestVersionLookup()
   return http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://diagnostics.local')
@@ -37,6 +40,12 @@ export function createServer(options) {
       if (req.method === 'GET' && (url.pathname === '/api/docs' || url.pathname === '/api/docs/')) return sendText(res, 200, docsPage, 'text/html; charset=utf-8')
       const address = clientAddress(req, options.trustForwarded === true)
       if (!allow(hits, address)) return send(res, 429, { error: 'rate_limited' })
+      if (req.method === 'GET' && url.pathname === '/api/v1/diagnostics/version') {
+        res.setHeader('Cache-Control', 'no-store')
+        const requiredVersion = await latestVersion()
+        if (!requiredVersion) return send(res, 503, { error: 'release_version_unavailable' })
+        return send(res, 200, { requiredVersion })
+      }
       const activation = url.pathname === '/api/v1/diagnostics/activate'
       if (req.method === 'POST' && (activation || url.pathname === '/api/v1/diagnostics/installs')) {
         if (!allow(hits, 'reg:' + address, 10)) return send(res, 429, { error: 'rate_limited' })
@@ -70,7 +79,16 @@ export function createServer(options) {
         return send(res, 200, found)
       }
       if (!canWrite(req, store, writeToken)) return send(res, 401, { error: 'unauthorized' })
+      if (req.method !== 'POST' || !versionedWrites.has(url.pathname)) return send(res, 404, { error: 'not_found' })
       const body = await readJson(req)
+      const requiredVersion = await latestVersion()
+      if (!requiredVersion) return send(res, 503, { error: 'release_version_unavailable' })
+      const submittedVersion = body?.productVersion
+      if (submittedVersion !== requiredVersion) {
+        const ahead = typeof submittedVersion === 'string' && versionPattern.test(submittedVersion)
+          && compareVersions(submittedVersion, requiredVersion) > 0
+        return send(res, ahead ? 409 : 426, { error: ahead ? 'release_not_current' : 'update_required', requiredVersion })
+      }
       const receivedAt = new Date().toISOString()
       const install = store.findInstall(tokenHash(presentedToken(req)))
       if (req.method === 'POST' && url.pathname === '/api/v1/diagnostics/sessions') {

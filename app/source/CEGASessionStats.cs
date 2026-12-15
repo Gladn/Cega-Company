@@ -5,10 +5,11 @@ using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
 using HarmonyLib;
+using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.sessionstats", "CEGA Session Stats", "1.3.3")]
+    [BepInPlugin("cega.company.sessionstats", "CEGA Session Stats", "1.3.4")]
     [BepInDependency("OreoM.StatsTracker", BepInDependency.DependencyFlags.HardDependency)]
     public sealed class SessionStats : BaseUnityPlugin
     {
@@ -67,7 +68,8 @@ namespace CEGACompany
                     if (archive != null) archive.Complete();
                     string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
                     if (string.IsNullOrEmpty(local)) throw new IOException("Local application data directory is unavailable.");
-                    archive = new SessionStatsArchive(Path.Combine(local, "CEGA Company", "Stats"), DateTime.UtcNow);
+                    archive = new SessionStatsArchive(Path.Combine(local, "CEGA Company", "Stats"), DateTime.UtcNow,
+                        DiagnosticPreference.ReadInstalledVersion(Application.dataPath));
                     archive.OnError = ReportWriteError;
                     currentLobby = lobby;
                 }
