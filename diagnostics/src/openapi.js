@@ -37,15 +37,38 @@ export const openApi = {
     '/api/v1/health/ready': {
       get: { summary: 'База готова принимать отчёты', security: [], responses: { '200': { description: 'SQLite отвечает' }, '503': { description: 'База недоступна' } } }
     },
+    '/api/v1/package-cache/latest/status': {
+      get: {
+        summary: 'Сверить кеш с последним стабильным релизом GitHub',
+        description: 'Проверяет набор пакетов в ZIP по списку скачиваемых пакетов из MODS-LOCK.txt опубликованной версии.',
+        security: [],
+        responses: {
+          '200': { description: 'Версия, ключ, число пакетов и результат сверки', content: { 'application/json': { schema: {
+            type: 'object', properties: {
+              version: { $ref: '#/components/schemas/ProductVersion' },
+              lockHash: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+              packageCount: { type: 'integer' },
+              state: { type: 'string', enum: ['current', 'missing', 'mismatch'] },
+              available: { type: 'boolean' }
+            }
+          } } } },
+          '503': { description: 'Последний релиз, его список пакетов или хранилище кеша недоступны' }
+        }
+      }
+    },
     '/api/v1/package-cache/{lockHash}/status': {
       get: {
         summary: 'Проверить наличие кеша для набора пакетов',
-        description: 'Возвращает только наличие готового ZIP и его контрольной суммы.',
+        description: 'Проверяет, что имена и версии пакетов внутри опубликованного ZIP дают запрошенный ключ.',
         security: [],
         parameters: [{ name: 'lockHash', in: 'path', required: true, schema: { type: 'string', pattern: '^[a-f0-9]{64}$' } }],
         responses: {
-          '200': { description: 'Наличие кеша', content: { 'application/json': { schema: {
-            type: 'object', required: ['available'], properties: { available: { type: 'boolean' } }
+          '200': { description: 'Результат сверки кеша', content: { 'application/json': { schema: {
+            type: 'object', properties: {
+              lockHash: { type: 'string' },
+              state: { type: 'string', enum: ['current', 'missing', 'mismatch'] },
+              available: { type: 'boolean' }
+            }
           } } } },
           '429': { description: 'Слишком много проверок' },
           '503': { description: 'Хранилище кеша недоступно' }
@@ -83,7 +106,7 @@ export const openApi = {
       },
       put: {
         summary: 'Загрузить очередную часть ZIP',
-        description: 'Отправляйте части последовательно, каждая до 16 МиБ. Общий предел — 4 ГиБ. После последней части сервер сверяет SHA-256 и публикует архив. Ключ уже опубликованного кеша защищён от перезаписи.',
+        description: 'Отправляйте части последовательно, каждая до 16 МиБ. Общий предел — 4 ГиБ. После последней части сервер сверяет SHA-256 и ключ пакетов внутри ZIP. Ключ уже опубликованного кеша защищён от перезаписи.',
         security: [{ cacheUpload: [] }],
         parameters: [
           { name: 'Upload-Offset', in: 'header', required: true, schema: { type: 'integer', minimum: 0 } },

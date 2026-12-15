@@ -60,7 +60,7 @@ function Show-CegaInformation {
     if ($game) { Write-Host "Папка игры: $game" }
     else { Write-Host 'Папка игры: не найдена; её можно указать при установке.' }
     Write-Host "Состав: $($packages.Count) пакетов Thunderstore, $(@($catalog.localPlugins).Count) локальных плагина CEGA."
-    Show-CegaPackageCacheStatus $root
+    Show-CegaPackageCacheStatus
     Write-Host ('Список модов: '+(Join-Path $documentRoot 'Lethal_Company_Mods.md'))
     Write-Host ('Инструкция: '+(Join-Path $documentRoot 'README.md'))
     Write-Host ('Что нового: '+(Join-Path $root 'CHANGELOG.md'))
@@ -157,8 +157,7 @@ try {
             }
             if ($operation -eq 'Update') {
                 $next=Install-CegaUpdate $AppHome $root
-                $cacheStatusRoot=if ($next) { $next } else { $root }
-                Show-CegaPackageCacheStatus $cacheStatusRoot
+                Show-CegaPackageCacheStatus
                 if ($next -and $next -ine $root -and $Action -eq 'Menu') { exit (Start-CegaConsole $next $AppHome $Action $game) }
                 if ($Action -ne 'Menu') { exit 0 }
                 continue

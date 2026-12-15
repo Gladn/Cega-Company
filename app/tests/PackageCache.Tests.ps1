@@ -43,7 +43,7 @@ Copy-Item -LiteralPath (Join-Path $ReleaseRoot 'version.json') -Destination $rel
 Set-Content -LiteralPath (Join-Path $release 'MODS-LOCK.txt') -Value @((' '+$ids[0]+' '),$ids[1],'','Y4NGZ313-Y4NGZContent-1.1.1')
 $key=Get-CegaPackageCacheKey $ids
 $script:uri=$null
-$script:answer=@{available=$true}
+$script:answer=@{state='current';lockHash=$key}
 function Invoke-RestMethod {
     param([string]$Uri)
     $script:uri=$Uri
@@ -52,11 +52,16 @@ function Invoke-RestMethod {
 }
 $ready=Show-CegaPackageCacheStatus $release 6>&1 | Out-String
 if ($script:uri -cne "https://cega-company.glladn.xyz/api/v1/package-cache/$key/status") { throw 'Console did not use the installation package key.' }
-$script:answer=@{available=$false}
+$script:answer=@{state='missing';lockHash=$key}
 $missing=Show-CegaPackageCacheStatus $release 6>&1 | Out-String
 $script:answer=$null
 $unavailable=Show-CegaPackageCacheStatus $release 6>&1 | Out-String
 if (!$ready.Trim() -or !$unavailable.Trim() -or $ready -eq $unavailable -or !$missing.Contains($key) -or $ready.Contains($key) -or $unavailable.Contains($key)) {
     throw 'Console did not distinguish present, missing and unreachable status.'
+}
+$script:answer=@{state='current';lockHash=$key;version='9.99'}
+$latest=Show-CegaPackageCacheStatus 6>&1 | Out-String
+if ($script:uri -cne 'https://cega-company.glladn.xyz/api/v1/package-cache/latest/status' -or !$latest.Contains('9.99')) {
+    throw 'Console status did not show the latest release independent of the local installer version.'
 }
 Write-Host 'PASS: cache status uses the same package set and distinguishes all three results.'
