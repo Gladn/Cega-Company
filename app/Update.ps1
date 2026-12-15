@@ -230,19 +230,12 @@ function Receive-CegaRelease([string]$ApplicationHome, $Latest, [string]$Reposit
     }
 }
 
-function Install-CegaUpdate([string]$ApplicationHome, [string]$CurrentRoot, [string]$Game) {
+function Install-CegaUpdate([string]$ApplicationHome, [string]$CurrentRoot) {
     $config = Get-CegaVersion $CurrentRoot
     $latest = Get-CegaLatestRelease $config
     if ([version]$latest.Version -le [version]$config.version) {
         Sync-CegaPublicDocuments $ApplicationHome $CurrentRoot
         Write-Host "Установщик уже актуален: $($config.version)."
-        $lock = Get-CegaReleaseLockHash $CurrentRoot
-        if (-not (Test-CegaInstallApplied $Game $config.version $lock)) {
-            $cache = Get-CegaChildPath $ApplicationHome 'package-cache'
-            New-Item -ItemType Directory -Path $cache -Force | Out-Null
-            Invoke-CegaReleaseInstall $CurrentRoot $Game $cache
-            return $CurrentRoot
-        }
         return $null
     }
     $stored = Find-CegaVerifiedRelease $ApplicationHome $latest.Version $config.repository
@@ -257,34 +250,10 @@ function Install-CegaUpdate([string]$ApplicationHome, [string]$CurrentRoot, [str
         $relative = $received.Relative
     }
     $lock = Get-CegaReleaseLockHash $next
-    $stamp = Get-CegaContentStamp $next
-    $receiptPath = Join-Path $Game 'CegaCompany-install.json'
-    $sameContent = $false
-    if (Test-Path -LiteralPath $receiptPath -PathType Leaf) {
-        try {
-            $receipt = Get-Content -LiteralPath $receiptPath -Raw -Encoding UTF8 | ConvertFrom-Json
-            $sameContent = $receipt.contentStamp -and [string]$receipt.contentStamp -eq $stamp
-        } catch { $sameContent = $false }
-    }
-    if ($sameContent) {
-        Write-Host 'Состав модов не изменился. BepInEx не пересобирается.'
-        $payload = Get-CegaPayloadRoot $next
-        $release = Get-CegaVersion $payload
-        Write-CegaJson $receiptPath ([ordered]@{
-            schemaVersion=1; product='Cega Company'; version=$release.version; repository=$release.repository
-            installId=(Get-CegaInstallId $release.version $lock); installedAtUtc=[DateTime]::UtcNow.ToString('o')
-            modLockSha256=$lock; contentStamp=$stamp
-        })
-    } elseif (-not (Test-CegaInstallApplied $Game $latest.Version $lock)) {
-        $cache = Get-CegaChildPath $ApplicationHome 'package-cache'
-        New-Item -ItemType Directory -Path $cache -Force | Out-Null
-        Invoke-CegaReleaseInstall $next $Game $cache
-    }
-    # Do not switch the startup pointer if downloading, verification or installation failed.
-    Write-CegaActivation $ApplicationHome $latest.Version $relative $lock
     Sync-CegaPublicDocuments $ApplicationHome $next
+    Write-CegaActivation $ApplicationHome $latest.Version $relative $lock
     Set-CegaReleaseVisibility $ApplicationHome
-    Write-Host "ГОТОВО: установлена Cega Company $($latest.Version)." -ForegroundColor Green
+    Write-Host "ГОТОВО: файлы сборки обновлены до $($latest.Version). Для установки модов выбери пункт 2." -ForegroundColor Green
     return $next
 }
 

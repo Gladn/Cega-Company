@@ -45,8 +45,16 @@ function Import-CegaPackageCache([string]$Cache, [string[]]$PackageIds) {
     }
     $key = Get-CegaPackageCacheKey $PackageIds
     $url = "https://cega-company.glladn.xyz/api/v1/package-cache/$key/package-cache.zip"
+    $password = $env:CEGA_CACHE_DOWNLOAD_PASSWORD
+    if (!$password) {
+        $secret = Read-Host 'Пароль для скачивания с API CEGA' -AsSecureString
+        $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secret)
+        try { $password = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer) }
+        finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer); $secret.Dispose() }
+    }
+    if ($password -cnotmatch '^[a-f0-9]{64}$') { throw 'Нужен пароль из 64 символов (0–9, a–f).' }
     try {
-        $checksum = (Invoke-WebRequest -UseBasicParsing -Uri ($url+'.sha256') -TimeoutSec 20 -MaximumRedirection 0).Content
+        $checksum = (Invoke-WebRequest -UseBasicParsing -Uri ($url+'.sha256') -Headers @{Authorization="Bearer $password"} -TimeoutSec 20 -MaximumRedirection 0).Content
     } catch {
         throw ('API CEGA не выдал контрольную сумму для этой сборки: ' + $_.Exception.Message)
     }
@@ -61,12 +69,12 @@ function Import-CegaPackageCache([string]$Cache, [string[]]$PackageIds) {
         $curl = Get-Command curl.exe -CommandType Application -ErrorAction SilentlyContinue
         if (!$curl) { throw 'Для скачивания большого архива нужен curl.exe из Windows.' }
         Write-Host "Скачивание архива пакетов с API CEGA ($($PackageIds.Count) пакетов, $($missing.Count) отсутствуют)…"
-        & $curl.Source --fail --show-error --progress-bar --proto '=https' --header 'Accept-Encoding: identity' --header 'Cache-Control: no-cache' --connect-timeout 15 --speed-limit 1024 --speed-time 60 --continue-at - --output $partial $url
-        if ($LASTEXITCODE -eq 22 -or $LASTEXITCODE -eq 33 -or $LASTEXITCODE -eq 36) {
+        ('header = "Authorization: Bearer ' + $password + '"') | & $curl.Source --config - --fail --show-error --progress-bar --proto '=https' --header 'Accept-Encoding: identity' --header 'Cache-Control: no-cache' --connect-timeout 15 --speed-limit 1024 --speed-time 60 --continue-at - --output $partial $url
+        if ($LASTEXITCODE -eq 33 -or $LASTEXITCODE -eq 36) {
             [IO.File]::Delete($partial)
-            throw 'API CEGA не смог продолжить скачивание. Запусти пункт 9 ещё раз.'
+            throw 'API CEGA не смог продолжить скачивание. Выбери CEGA API ещё раз.'
         }
-        if ($LASTEXITCODE -ne 0) { throw "Скачивание с API CEGA прервано (curl $LASTEXITCODE). Пункт 9 продолжит с сохранённого места." }
+        if ($LASTEXITCODE -ne 0) { throw "Скачивание с API CEGA прервано (curl $LASTEXITCODE). Повторная установка через CEGA API продолжит загрузку." }
         if ((Get-FileHash -LiteralPath $partial).Hash -ine $sha) {
             [IO.File]::Delete($partial)
             throw 'SHA-256 скачанного архива API CEGA не совпал.'

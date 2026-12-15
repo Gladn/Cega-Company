@@ -85,7 +85,7 @@ try {
         catch { $updateStatus='недоступна (нет сети, лимит GitHub или релиз ещё не опубликован)' }
     }
     $game=$null
-    try { $game=Find-LethalCompany $GamePath } catch { if ($Action -notin @('Menu','Check','Integrity','Diagnose','ClearCache')) { throw }; Write-Warning $_.Exception.Message }
+    try { $game=Find-LethalCompany $GamePath } catch { if ($Action -notin @('Menu','Update','Check','Integrity','Diagnose','ClearCache')) { throw }; Write-Warning $_.Exception.Message }
     if ($Action -eq 'Check') {
         Write-Host "Cega Company: $($config.version)"
         Write-Host ('Установлена: '+(Get-CegaInstalledVersion $game))
@@ -110,18 +110,36 @@ try {
             Write-Host '6. Откатить обновление'
             Write-Host '7. Очистить кеш'
             Write-Host '8. Удалить моды'
-            Write-Host '9. Установить моды через API CEGA'
             Write-Host '0. Выход'
             $choice=Read-Host 'Выберите пункт'
             if ($choice -eq '0') { break }
             $operation=switch($choice) {
                 '1' {'Info'} '2' {'Install'} '3' {'Update'} '4' {'Integrity'}
-                '5' {'Diagnose'} '6' {'Rollback'} '7' {'ClearCache'} '8' {'Remove'} '9' {'InstallViaApi'}
+                '5' {'Diagnose'} '6' {'Rollback'} '7' {'ClearCache'} '8' {'Remove'}
                 default {''}
             }
             if (!$operation) { Write-Host 'Введите номер пункта или 0.'; continue }
         } else { $operation=$Action }
         try {
+            if ($operation -eq 'Install' -and $Action -eq 'Menu') {
+                Write-Host ''
+                Write-Host 'Установка модов'
+                Write-Host '1. Thunderstore.io'
+                Write-Host '2. CEGA API'
+                Write-Host '3. Назад'
+                switch (Read-Host 'Выберите пункт') {
+                    '1' { $operation='Install' }
+                    '2' { $operation='InstallViaApi' }
+                    default { $operation='' }
+                }
+                if (!$operation) { continue }
+            }
+            if ($operation -eq 'Update') {
+                $next=Install-CegaUpdate $AppHome $root
+                if ($next -and $next -ine $root -and $Action -eq 'Menu') { exit (Start-CegaConsole $next $AppHome $Action $game) }
+                if ($Action -ne 'Menu') { exit 0 }
+                continue
+            }
             if ($operation -eq 'Info') { Show-CegaInformation; if ($Action -ne 'Menu') { exit 0 }; continue }
             if ($operation -eq 'Integrity') {
                 $ok=Show-CegaIntegrity $AppHome $root $game
@@ -155,10 +173,6 @@ try {
                     Invoke-CegaReleaseInstall $root $game $cache -UseCegaPackageCache:($operation -eq 'InstallViaApi')
                 }
                 'Remove' { Remove-CegaMods $game | Out-Null }
-                'Update' {
-                    $next=Install-CegaUpdate $AppHome $root $game
-                    if ($next -and $next -ine $root) { exit (Start-CegaConsole $next $AppHome $Action $game) }
-                }
                 'Rollback' {
                     $preview=Get-CegaRollbackRelease $AppHome $root
                     if (!$preview) { Write-Host 'Предыдущей сборки рядом с установщиком нет. Откатывать нечего.'; continue }
