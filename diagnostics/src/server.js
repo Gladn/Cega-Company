@@ -9,6 +9,7 @@ import { docsPage, openApi } from './openapi.js'
 import { parseEnv } from 'node:util'
 import { createPackageCache } from './package-cache.js'
 import { compareVersions, createLatestVersionLookup, versionPattern } from './release-version.js'
+import { sendSessionArchive } from './session-archive.js'
 
 const MAX_BODY = 262144
 const MAX_INFLATED = 1048576
@@ -24,6 +25,7 @@ export function createServer(options) {
   const hits = new Map()
   const packageCache = createPackageCache(options.packageCache)
   const latestVersion = options.latestVersion ?? createLatestVersionLookup()
+  let archiveActive = false
   return http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://diagnostics.local')
@@ -59,6 +61,21 @@ export function createServer(options) {
         if (saved === 'exists') return send(res, 409, { error: 'install_exists' })
         if (saved === 'revoked') return send(res, 403, { error: 'revoked' })
         return send(res, 201, { uploadToken })
+      }
+      if (req.method === 'GET' && url.pathname === '/api/v1/admin/sessions/archive.zip') {
+        res.setHeader('Cache-Control', 'private, no-store')
+        if (!authorized(req, adminToken)) return send(res, 401, { error: 'unauthorized' })
+        const values = url.searchParams.getAll('count')
+        const count = values.length ? Number(values[0]) : 5
+        if (values.length > 1 || (values.length && !/^[1-9]\d?$/.test(values[0])) || count > 40) {
+          return send(res, 400, { error: 'invalid_count', min: 1, max: 40 })
+        }
+        if (archiveActive) return send(res, 409, { error: 'export_in_progress' })
+        archiveActive = true
+        try { await sendSessionArchive(res, store, count) }
+        catch (error) { if (error.code !== 'ERR_STREAM_PREMATURE_CLOSE') throw error }
+        finally { archiveActive = false }
+        return
       }
       if (req.method === 'GET' && url.pathname === '/api/v1/admin/sessions') {
         if (!authorized(req, adminToken)) return send(res, 401, { error: 'unauthorized' })
