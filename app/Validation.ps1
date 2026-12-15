@@ -273,7 +273,7 @@ function Assert-CegaBuild([string]$BepRoot, [string[]]$PackageIds) {
         @('butterystancakes.lethalcompany.maskfixes.cfg','Patch Hiding Behavior = false'),
         @('mattymatty.AdditionalNetworking.cfg','Boombox = false'),
         @('Zaggy1024.SmartEnemyPathfinding.cfg','GlobalRoaming = false'),
-        @('com.fumiko.CullFactory.cfg','Culling type = PortalOcclusionCulling')
+        @('com.fumiko.CullFactory.cfg','Culling type = DepthCulling')
     )) {
         $content = Get-Content -LiteralPath (Join-Path $BepRoot ('config\'+$pair[0])) -Raw
         if (!$content.Contains($pair[1])) { throw "Cega compatibility preset missing: $($pair[0]) / $($pair[1])" }
