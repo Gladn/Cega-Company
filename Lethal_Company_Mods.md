@@ -1,4 +1,4 @@
-# CEGA COMPANY / Lethal Company — список модов
+﻿# CEGA COMPANY / Lethal Company — список модов
 
 Версия сборки: **1.85**. Обновлено: **2026-12-15**.
 
