@@ -11,7 +11,7 @@ using UnityEngine.AI;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.uncanny", "CEGA Uncanny", "1.0.0")]
+    [BepInPlugin("cega.company.uncanny", "CEGA Uncanny", "1.0.1")]
     [BepInDependency("thej01.lc.FearOverhauled", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("com.insanitymod.lethalcompany", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("Jordo.NeedyCats", BepInDependency.DependencyFlags.SoftDependency)]
@@ -47,6 +47,10 @@ namespace CEGACompany
         int roll = 1;
         bool wasLanded;
         bool catsLooked;
+        float nextCatLook;
+        int baitCursor;
+        int lastBaitEvent;
+        float nextBaitEval;
         bool doorLooked;
         bool dropLooked;
         bool stepLooked;
@@ -72,6 +76,7 @@ namespace CEGACompany
         Type fearMod;
         float nextMoodLook;
         AudioSource pendingSource;
+        EnemyAI pendingEnemy;
         AudioClip pendingClip;
         float pendingAt;
         NavMeshAgent pausedAgent;
@@ -125,7 +130,7 @@ namespace CEGACompany
         void OnDestroy()
         {
             if (current == this) current = null;
-            StopLocal();
+            StopLocal(true);
             if (pausedAgent != null) pausedAgent.isStopped = false;
             pausedAgent = null;
             pausedMimic = null;
@@ -148,9 +153,11 @@ namespace CEGACompany
             float now = Time.time;
             if (pendingSource != null && now >= pendingAt)
             {
+                if (pendingEnemy != null) pendingSource.transform.position = pendingEnemy.transform.position;
                 Play(pendingSource, pendingClip, catLoudness, true);
                 pendingSource = null;
                 pendingClip = null;
+                pendingEnemy = null;
             }
             ExpirePhantom(now);
             if (now < nextTick) return;
@@ -178,19 +185,25 @@ namespace CEGACompany
             {
                 landedAt = now;
                 for (int i = 0; i < baitSlots.Length; i++) baitSlots[i].Live = false;
+                catCount = 0;
             }
-            if (!landed && wasLanded) book.ClearRoutes();
+            if (!landed && wasLanded)
+            {
+                book.ClearRoutes();
+                StopLocal(true);
+            }
             wasLanded = landed;
             PlayerControllerB local = round == null ? null : round.localPlayerController;
             if (local == null || local.isPlayerDead || !local.isPlayerControlled)
             {
-                StopLocal();
+                StopLocal(false);
                 if (local == null) book.Clear();
             }
-            if (horror) ConsiderHorror(now, round, local);
+            EnsureHandler();
+            CacheCats();
+            if (horror && local != null && !local.isPlayerDead) ConsiderHorror(now, round, local);
             if (!bait && !memory) return;
             if (round == null || !RoundManager.Instance || !RoundManager.Instance.IsServer) return;
-            EnsureHandler();
             if (memory) SamplePlayers(now, round);
             if (bait) ConsiderBait(now, round);
             if (memory) ConsiderMemory(now);
@@ -274,10 +287,15 @@ namespace CEGACompany
         void ConsiderBait(float now, StartOfRound round)
         {
             RoundManager manager = RoundManager.Instance;
-            if (manager.SpawnedEnemies == null) return;
-            CacheCats();
-            for (int i = 0; i < manager.SpawnedEnemies.Count; i++)
+            if (manager.SpawnedEnemies == null || now < nextBaitEval) return;
+            if (landedAt >= 0f && now - landedAt < 30f) return;
+            nextBaitEval = now + 2f;
+            int count = manager.SpawnedEnemies.Count;
+            int start = baitCursor;
+            if (count > 0) baitCursor = (baitCursor + 1) % count;
+            for (int n = 0; n < count; n++)
             {
+                int i = (start + n) % count;
                 EnemyAI enemy = manager.SpawnedEnemies[i];
                 if (enemy == null) continue;
                 BaitQuery query = new BaitQuery();
@@ -286,6 +304,17 @@ namespace CEGACompany
                 PlayerControllerB nearest;
                 query.Distance = Nearest(enemy, out nearest);
                 query.Now = now;
+                if (enemy.isEnemyDead)
+                {
+                    ulong deadId = enemy.thisNetworkObject == null ? 0UL : enemy.thisNetworkObject.NetworkObjectId;
+                    if (deadId != 0UL)
+                    {
+                        BaitSlot deadSlot = Slot(deadId);
+                        deadSlot.Live = false;
+                        Store(deadSlot);
+                    }
+                    continue;
+                }
                 BaitSlot slot = Slot(enemy.thisNetworkObject == null ? 0UL : enemy.thisNetworkObject.NetworkObjectId);
                 query.LastOwn = slot.Last;
                 query.LastLobby = lastLobbyBait;
@@ -295,7 +324,7 @@ namespace CEGACompany
                 query.Stunned = enemy.stunNormalizedTimer > 0f || enemy.stunnedIndefinitely > 0;
                 query.Dead = enemy.isEnemyDead;
                 query.Special = enemy.inSpecialAnimation;
-                query.VanillaBusy = Playing(enemy.creatureVoice) || Playing(enemy.creatureSFX);
+                query.VanillaBusy = Playing(enemy.creatureVoice);
                 query.VoiceBusy = VoicePlaying(enemy);
                 query.CatNearby = CatNear(enemy.transform.position);
                 query.ConsecutiveMeows = slot.Meows;
@@ -327,8 +356,8 @@ namespace CEGACompany
             if (clip == null) return false;
             AudioSource source = FreeVoice();
             if (source == null) return false;
-            source.transform.SetParent(enemy.transform, false);
-            source.transform.localPosition = Vector3.zero;
+            source.transform.SetParent(rig.transform, true);
+            source.transform.position = enemy.transform.position;
             source.maxDistance = 22f;
             float volume = sound == BaitSound.Footsteps || sound == BaitSound.Item ? 0.35f : catLoudness;
             Play(source, clip, volume, true);
@@ -337,6 +366,7 @@ namespace CEGACompany
                 pendingSource = source;
                 pendingClip = clip;
                 pendingAt = now + BaitWire.GapSeconds(BaitWire.GapTenths(baitEvents + 1));
+                pendingEnemy = enemy;
             }
             return true;
         }
@@ -493,13 +523,15 @@ namespace CEGACompany
 
         void CacheCats()
         {
-            if (catsLooked) return;
-            catsLooked = true;
+            if (meowClip != null && Time.time < nextCatLook) return;
+            if (meowClip == null && Time.time < nextCatLook) return;
+            nextCatLook = Time.time + 8f;
             Type type = null;
             Assembly[] loaded = AppDomain.CurrentDomain.GetAssemblies();
             for (int i = 0; i < loaded.Length && type == null; i++) type = loaded[i].GetType("NeedyCats.NeedyCatProp");
             if (type == null) return;
-            UnityEngine.Object[] found = UnityEngine.Object.FindObjectsOfType(type);
+            UnityEngine.Object[] found = Resources.FindObjectsOfTypeAll(type);
+            catsLooked = true;
             FieldInfo noise = type.GetField("noiseSFX", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             FieldInfo flee = type.GetField("fleeSFX", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             FieldInfo loud = type.GetField("maxLoudness", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
@@ -507,24 +539,33 @@ namespace CEGACompany
             for (int i = 0; i < found.Length && catCount < cats.Length; i++)
             {
                 MonoBehaviour cat = found[i] as MonoBehaviour;
-                if (cat == null) continue;
+                if (cat == null || !cat.gameObject.scene.IsValid()) 
+                {
+                    if (cat != null) ReadCatClips(cat, noise, flee, loud);
+                    continue;
+                }
                 cats[catCount] = cat.transform;
                 catCount++;
-                if (meowClip == null && noise != null)
-                {
-                    AudioClip[] clips = noise.GetValue(cat) as AudioClip[];
-                    if (clips != null && clips.Length > 0) meowClip = clips[0];
-                }
-                if (alarmClip == null && flee != null)
-                {
-                    AudioClip[] clips = flee.GetValue(cat) as AudioClip[];
-                    if (clips != null && clips.Length > 0) alarmClip = clips[0];
-                }
-                if (loud != null)
-                {
-                    object value = loud.GetValue(cat);
-                    if (value is float && (float)value > 0f) catLoudness = (float)value;
-                }
+                ReadCatClips(cat, noise, flee, loud);
+            }
+        }
+
+        void ReadCatClips(MonoBehaviour cat, FieldInfo noise, FieldInfo flee, FieldInfo loud)
+        {
+            if (meowClip == null && noise != null)
+            {
+                AudioClip[] clips = noise.GetValue(cat) as AudioClip[];
+                if (clips != null && clips.Length > 0) meowClip = clips[0];
+            }
+            if (alarmClip == null && flee != null)
+            {
+                AudioClip[] clips = flee.GetValue(cat) as AudioClip[];
+                if (clips != null && clips.Length > 0) alarmClip = clips[0];
+            }
+            if (loud != null)
+            {
+                object value = loud.GetValue(cat);
+                if (value is float && (float)value > 0f) catLoudness = (float)value;
             }
         }
 
@@ -619,13 +660,15 @@ namespace CEGACompany
             }
         }
 
-        void StopLocal()
+        void StopLocal(bool includeBait)
         {
             if (phantom != null) phantom.SetActive(false);
             phantomKind = -1;
             UncannyStats.Phantoms = 0;
+            if (!includeBait) return;
             pendingSource = null;
             pendingClip = null;
+            pendingEnemy = null;
             if (voices == null) return;
             for (int i = 0; i < voices.Length; i++) if (voices[i] != null) voices[i].Stop();
         }
@@ -701,11 +744,14 @@ namespace CEGACompany
             byte sound;
             byte gap;
             if (!BaitWire.Read(buffer, out roundId, out eventId, out objectId, out sound, out gap)) return;
+            if (eventId == current.lastBaitEvent) return;
+            current.lastBaitEvent = eventId;
             StartOfRound round = StartOfRound.Instance;
             if (round == null || round.randomMapSeed != roundId) return;
             EnemyAI enemy = FindEnemy(objectId);
             if (enemy == null) return;
             current.PlayBait(enemy, (BaitSound)sound, Time.time);
+            if ((BaitSound)sound == BaitSound.MeowDouble) current.pendingAt = Time.time + BaitWire.GapSeconds(gap);
         }
 
         static EnemyAI FindEnemy(ulong objectId)
@@ -808,7 +854,7 @@ namespace CEGACompany
         {
             for (int i = 0; i < voices.Length; i++)
             {
-                if (voices[i] != null && !voices[i].isPlaying) return voices[i];
+                if (voices[i] != null && voices[i] != pendingSource && !voices[i].isPlaying) return voices[i];
             }
             return null;
         }

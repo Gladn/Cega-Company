@@ -11,7 +11,10 @@ namespace CEGACompany
 {
     internal static class CarriedLootPatch
     {
-        private const float GiveUpAfterSeconds = 8f;
+        private const float GiveUpAfterSeconds = 15f;
+        private const string CarryChannel = "CEGA.Carry.v1";
+        private static CustomMessagingManager carryHandler;
+        private static readonly List<ulong> seenCarry = new List<ulong>();
         private static readonly ConditionalWeakTable<MaskedPlayerEnemy, Carry> carried = new ConditionalWeakTable<MaskedPlayerEnemy, Carry>();
 
         private sealed class Carry
@@ -22,7 +25,9 @@ namespace CEGACompany
             public float NextPose;
             public float NextSearch;
             public float GiveUpAt;
-            public GrabbableObject Loot;
+            public GameObject Visual;
+            public Item Item;
+            public bool Dropped;
             public int ShownValue;
             public int DroppedValue;
             public int SyncGeneration;
@@ -42,7 +47,13 @@ namespace CEGACompany
             if (__instance == null) return;
             Carry carry = carried.GetValue(__instance, delegate(MaskedPlayerEnemy key) { return new Carry(); });
             Pose(__instance, carry);
-            if (!__instance.IsServer || carry.Skip || carry.Loot != null || __instance.isEnemyDead) return;
+            EnsureCarryHandler();
+            if (!__instance.IsServer)
+            {
+                ApplyShared(__instance, carry);
+                return;
+            }
+            if (carry.Skip || carry.Visual != null || __instance.isEnemyDead) return;
             StartOfRound round = StartOfRound.Instance;
             if (round == null) return;
             if (carry.GiveUpAt <= 0f) carry.GiveUpAt = Time.time + GiveUpAfterSeconds;
@@ -65,73 +76,71 @@ namespace CEGACompany
             Transform holder = FindHolder(__instance.transform);
             Item item = holder == null ? null : Pick(round, __instance);
             if (holder == null || item == null || item.spawnPrefab == null) return;
-            int shown = CarriedLoot.DisplayValue(item.minValue, item.maxValue, round.randomMapSeed, (int)__instance.NetworkObjectId);
-            int dropped = CarriedLoot.DropValue(item.minValue);
-            GameObject created = UnityEngine.Object.Instantiate(item.spawnPrefab, holder.position, holder.rotation, holder);
-            GrabbableObject loot = created.GetComponent<GrabbableObject>();
-            NetworkObject net = created.GetComponent<NetworkObject>();
-            if (loot == null || net == null)
-            {
-                UnityEngine.Object.Destroy(created);
-                carry.Skip = true;
-                return;
-            }
-            created.transform.localPosition = Vector3.zero;
-            created.transform.localRotation = Quaternion.identity;
-            Hold(loot, false);
-            loot.SetScrapValue(shown);
-            bool attached = false;
-            try
-            {
-                net.Spawn(true);
-                attached = net.TrySetParent(holder, false);
-            }
-            catch (Exception)
-            {
-                attached = false;
-            }
-            if (!attached)
-            {
-                try { if (net.IsSpawned) net.Despawn(true); }
-                catch (Exception) { }
-                UnityEngine.Object.Destroy(created);
-                carry.Skip = true;
-                return;
-            }
-            carry.Loot = loot;
-            carry.ShownValue = shown;
-            carry.DroppedValue = dropped;
+            GameObject visual = BuildVisual(item.spawnPrefab, holder);
+            if (visual == null) return;
+            carry.Visual = visual;
+            carry.Item = item;
+            carry.ShownValue = CarriedLoot.DisplayValue(item.minValue, item.maxValue, round.randomMapSeed, (int)__instance.NetworkObjectId);
+            carry.DroppedValue = CarriedLoot.DropValue(item.minValue);
             if (__instance.creatureAnimator != null) __instance.creatureAnimator.SetTrigger("HoldOneItem");
             carry.Posed = true;
-            carry.SyncGeneration++;
-            __instance.StartCoroutine(SyncValue(net, carry, carry.SyncGeneration));
+            SendCarry(__instance.NetworkObjectId, IndexOf(round, item), false);
+        }
+
+        static void ApplyShared(MaskedPlayerEnemy enemy, Carry carry)
+        {
+            if (carry.Visual != null || enemy.NetworkObjectId == 0UL) return;
+            if (!seenCarry.Contains(enemy.NetworkObjectId)) return;
+            StartOfRound round = StartOfRound.Instance;
+            int index = IndexFor(enemy.NetworkObjectId);
+            if (round == null || round.allItemsList == null || index < 0 || index >= round.allItemsList.itemsList.Count) return;
+            Item item = round.allItemsList.itemsList[index];
+            Transform holder = FindHolder(enemy.transform);
+            if (item == null || item.spawnPrefab == null || holder == null) return;
+            carry.Visual = BuildVisual(item.spawnPrefab, holder);
+            if (carry.Visual != null && enemy.creatureAnimator != null)
+            {
+                enemy.creatureAnimator.SetTrigger("HoldOneItem");
+                carry.Posed = true;
+            }
         }
 
         private static void DropLoot(MaskedPlayerEnemy __instance)
         {
             Carry carry;
-            if (__instance == null || !__instance.IsServer || !carried.TryGetValue(__instance, out carry) || carry.Loot == null) return;
-            GrabbableObject loot = carry.Loot;
-            carry.Loot = null;
-            if (loot == null) return;
-            NetworkObject net = loot.NetworkObject;
-            if (net != null) net.TrySetParent((Transform)null, true);
-            loot.transform.SetParent(null, true);
-            Hold(loot, true);
-            carry.SyncGeneration++;
+            if (__instance == null || !carried.TryGetValue(__instance, out carry)) return;
+            Vector3 spot = carry.Visual != null ? carry.Visual.transform.position : __instance.transform.position;
+            if (carry.Visual != null) UnityEngine.Object.Destroy(carry.Visual);
+            carry.Visual = null;
+            if (!__instance.IsServer || carry.Dropped || carry.Item == null || carry.Item.spawnPrefab == null) return;
+            carry.Dropped = true;
+            GameObject created = UnityEngine.Object.Instantiate(carry.Item.spawnPrefab, spot, Quaternion.identity);
+            GrabbableObject loot = created.GetComponent<GrabbableObject>();
+            NetworkObject net = created.GetComponent<NetworkObject>();
+            if (loot == null || net == null)
+            {
+                UnityEngine.Object.Destroy(created);
+                return;
+            }
+            try { net.Spawn(true); }
+            catch (Exception)
+            {
+                UnityEngine.Object.Destroy(created);
+                return;
+            }
             loot.SetScrapValue(carry.DroppedValue);
-            loot.startFallingPosition = loot.transform.position;
-            loot.FallToGround(false, false, loot.transform.position);
-            if (net != null && RoundManager.Instance != null)
+            loot.startFallingPosition = spot;
+            loot.FallToGround(false, false, spot);
+            if (RoundManager.Instance != null)
                 RoundManager.Instance.SyncScrapValuesClientRpc(new[] { new NetworkObjectReference(net) }, new[] { carry.DroppedValue });
+            SendCarry(__instance.NetworkObjectId, 0, true);
         }
 
         private static void Pose(MaskedPlayerEnemy enemy, Carry carry)
         {
             if (carry.Posed || enemy.creatureAnimator == null || Time.time < carry.NextPose) return;
             carry.NextPose = Time.time + 0.5f;
-            GrabbableObject[] found = enemy.GetComponentsInChildren<GrabbableObject>();
-            if (found == null || found.Length == 0) return;
+            if (carry.Visual == null) return;
             enemy.creatureAnimator.SetTrigger("HoldOneItem");
             carry.Posed = true;
         }
@@ -162,6 +171,110 @@ namespace CEGACompany
             int index = CarriedLoot.Choose(round.randomMapSeed, (int)enemy.NetworkObjectId, eligible.Count);
             if (index < 0) return null;
             return eligible[index];
+        }
+
+        static GameObject BuildVisual(GameObject prefab, Transform holder)
+        {
+            GameObject created = UnityEngine.Object.Instantiate(prefab);
+            created.SetActive(false);
+            created.transform.SetParent(holder, false);
+            created.transform.localPosition = Vector3.zero;
+            created.transform.localRotation = Quaternion.identity;
+            Component[] parts = created.GetComponentsInChildren<Component>(true);
+            for (int i = 0; i < parts.Length; i++)
+            {
+                Component part = parts[i];
+                if (part == null || part is Transform || part is MeshFilter || part is MeshRenderer || part is SkinnedMeshRenderer) continue;
+                UnityEngine.Object.DestroyImmediate(part);
+            }
+            if (created.GetComponentInChildren<Renderer>() == null)
+            {
+                UnityEngine.Object.Destroy(created);
+                return null;
+            }
+            created.SetActive(true);
+            return created;
+        }
+
+        static int IndexOf(StartOfRound round, Item item)
+        {
+            for (int i = 0; i < round.allItemsList.itemsList.Count; i++) if (round.allItemsList.itemsList[i] == item) return i;
+            return -1;
+        }
+
+        static readonly Dictionary<ulong, int> sharedIndex = new Dictionary<ulong, int>();
+
+        static int IndexFor(ulong id)
+        {
+            int index;
+            return sharedIndex.TryGetValue(id, out index) ? index : -1;
+        }
+
+        static void EnsureCarryHandler()
+        {
+            NetworkManager manager = NetworkManager.Singleton;
+            if (manager == null || manager.CustomMessagingManager == null) return;
+            if (carryHandler == manager.CustomMessagingManager) return;
+            if (carryHandler != null)
+            {
+                try { carryHandler.UnregisterNamedMessageHandler(CarryChannel); }
+                catch (Exception) { }
+            }
+            manager.CustomMessagingManager.RegisterNamedMessageHandler(CarryChannel, OnCarry);
+            carryHandler = manager.CustomMessagingManager;
+        }
+
+        static void SendCarry(ulong enemyId, int itemIndex, bool drop)
+        {
+            NetworkManager manager = NetworkManager.Singleton;
+            if (manager == null || !manager.IsServer || manager.CustomMessagingManager == null || itemIndex < 0) return;
+            byte[] packet = new byte[16];
+            packet[0] = (byte)(enemyId & 255);
+            packet[1] = (byte)((enemyId >> 8) & 255);
+            packet[2] = (byte)((enemyId >> 16) & 255);
+            packet[3] = (byte)((enemyId >> 24) & 255);
+            packet[4] = (byte)((enemyId >> 32) & 255);
+            packet[5] = (byte)((enemyId >> 40) & 255);
+            packet[6] = (byte)((enemyId >> 48) & 255);
+            packet[7] = (byte)((enemyId >> 56) & 255);
+            packet[8] = (byte)(itemIndex & 255);
+            packet[9] = (byte)((itemIndex >> 8) & 255);
+            packet[10] = (byte)((itemIndex >> 16) & 255);
+            packet[11] = (byte)((itemIndex >> 24) & 255);
+            packet[12] = drop ? (byte)1 : (byte)0;
+            packet[13] = (byte)'C';
+            packet[14] = (byte)'L';
+            packet[15] = 1;
+            foreach (ulong clientId in manager.ConnectedClientsIds)
+            {
+                if (clientId == manager.LocalClientId) continue;
+                FastBufferWriter writer = new FastBufferWriter(packet.Length, Unity.Collections.Allocator.Temp, packet.Length);
+                try
+                {
+                    writer.WriteBytesSafe(packet, packet.Length, 0);
+                    manager.CustomMessagingManager.SendNamedMessage(CarryChannel, clientId, writer, NetworkDelivery.Reliable);
+                }
+                finally { writer.Dispose(); }
+            }
+        }
+
+        static void OnCarry(ulong sender, FastBufferReader reader)
+        {
+            if (NetworkManager.Singleton == null || sender != NetworkManager.ServerClientId) return;
+            if (reader.Length - reader.Position != 16) return;
+            byte[] packet = new byte[16];
+            reader.ReadBytesSafe(ref packet, 16, 0);
+            if (packet[13] != (byte)'C' || packet[14] != (byte)'L' || packet[15] != 1) return;
+            ulong id = (ulong)packet[0] | ((ulong)packet[1] << 8) | ((ulong)packet[2] << 16) | ((ulong)packet[3] << 24) | ((ulong)packet[4] << 32) | ((ulong)packet[5] << 40) | ((ulong)packet[6] << 48) | ((ulong)packet[7] << 56);
+            int index = packet[8] | (packet[9] << 8) | (packet[10] << 16) | (packet[11] << 24);
+            if (packet[12] == 1)
+            {
+                sharedIndex.Remove(id);
+                seenCarry.Remove(id);
+                return;
+            }
+            sharedIndex[id] = index;
+            if (!seenCarry.Contains(id)) seenCarry.Add(id);
         }
 
         private static void Hold(GrabbableObject loot, bool dropped)

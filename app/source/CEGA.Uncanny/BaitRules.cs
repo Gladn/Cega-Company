@@ -100,17 +100,21 @@ namespace CEGACompany
         {
             if (!query.Enabled || !query.Offer.Live) return BaitSound.None;
             if (query.Attacking || query.Stunned || query.Dead || query.Special || query.VanillaBusy) return BaitSound.None;
-            if (query.Distance < 8f || query.Distance > 22f) return BaitSound.None;
-            if (query.Now - query.LastOwn < 75f || query.Now - query.LastLobby < 30f) return BaitSound.None;
-            if (query.Active >= 1 || query.UsedThisLanding >= 3) return BaitSound.None;
-            bool meow = query.Offer.Meow && query.MeowReady && query.ConsecutiveMeows < 2 && !query.VoiceBusy;
-            int chance = query.CatNearby ? 10 : 20;
+            if (query.Distance < 5f || query.Distance > 25f) return BaitSound.None;
+            if (query.Now - query.LastOwn < 40f || query.Now - query.LastLobby < 15f) return BaitSound.None;
+            if (query.Active >= 1 || query.UsedThisLanding >= 5) return BaitSound.None;
             int roll = query.Roll % 100;
             if (roll < 0) roll += 100;
-            if (meow && roll < chance)
+            if (roll >= 8) return BaitSound.None;
+            int meows = query.ConsecutiveMeows;
+            if (meows >= 2 && query.Now - query.LastOwn >= 120f) meows = 0;
+            bool meow = query.Offer.Meow && query.MeowReady && meows < 2 && !query.VoiceBusy;
+            int weight = query.Offer.Meow && !query.Offer.Steps ? 60 : 35;
+            if (query.CatNearby) weight = weight / 2;
+            if (meow && roll < weight)
             {
-                if (query.ConsecutiveMeows == 0 && query.AlarmReady && roll % 5 == 0) return BaitSound.MeowAlarm;
-                if (query.ConsecutiveMeows == 0 && (roll & 1) == 0) return BaitSound.MeowDouble;
+                if (meows == 0 && query.AlarmReady && roll % 5 == 0) return BaitSound.MeowAlarm;
+                if (meows == 0 && (roll & 1) == 0) return BaitSound.MeowDouble;
                 return BaitSound.Meow;
             }
             bool steps = query.Offer.Steps && query.StepsReady;
