@@ -144,6 +144,21 @@ static class BodyCamHarness
         RecoveryDispatch expired = new RecoveryDispatch();
         expired.ArmRenderWait(0f);
         Assert(expired.FinishRender("failed", 1f) == "failed" && expired.Series.Attempts == 1 && !expired.AwaitingRender, "A render timeout kept the wait open");
+        LightingTransaction lights = new LightingTransaction();
+        LightSnapshot first = new LightSnapshot();
+        first.HasSun = true;
+        first.SunEnabled = true;
+        first.HasVolume = true;
+        first.VolumeWeight = 0.25f;
+        Assert(lights.Begin(first), "The first lighting transaction did not open");
+        LightSnapshot overwritten = first;
+        overwritten.SunEnabled = false;
+        overwritten.VolumeWeight = 1f;
+        Assert(!lights.Begin(overwritten) && lights.Baseline.SunEnabled && lights.Baseline.VolumeWeight == 0.25f, "A second apply replaced the original lighting");
+        LightSnapshot restored;
+        Assert(lights.TryEnd(out restored) && restored.SunEnabled && restored.VolumeWeight == 0.25f && !lights.Open, "The lighting transaction did not restore the first snapshot");
+        Assert(!lights.TryEnd(out restored), "A second restore reopened the lighting transaction");
+        Assert(BodyCamFeed.RenderExpected("Rendering") && !BodyCamFeed.RenderExpected("Culled") && !BodyCamFeed.RenderExpected("Disabled") && !BodyCamFeed.RenderExpected("TargetDisabledOnShip") && !BodyCamFeed.RenderExpected(""), "A stopped body cam looked like a missing frame");
         Console.WriteLine("PASS: body cam stays on another player and keeps a mimic's suit in frame.");
     }
 

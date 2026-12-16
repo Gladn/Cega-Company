@@ -194,6 +194,11 @@ namespace CEGACompany
             return bodyIndex + 1;
         }
 
+        public static bool RenderExpected(string cameraStatus)
+        {
+            return cameraStatus == "Rendering";
+        }
+
         public static string DecideRecovery(string technicalReason, bool passReady, float waitedSeconds, float limitSeconds)
         {
             if (technicalReason == "disabled_by_design") return "idle";
@@ -504,6 +509,44 @@ namespace CEGACompany
                 RejectReason = "target_replaced";
                 return false;
             }
+            return true;
+        }
+    }
+
+    public struct LightSnapshot
+    {
+        public bool HasSun;
+        public bool SunEnabled;
+        public bool HasIndirect;
+        public bool IndirectEnabled;
+        public bool HasVolume;
+        public float VolumeWeight;
+        public bool HasScale;
+        public float ScaleX;
+        public float ScaleY;
+        public float ScaleZ;
+        public bool HasDimmer;
+        public float Dimmer;
+    }
+
+    public sealed class LightingTransaction
+    {
+        public bool Open;
+        public LightSnapshot Baseline;
+
+        public bool Begin(LightSnapshot current)
+        {
+            if (Open) return false;
+            Baseline = current;
+            Open = true;
+            return true;
+        }
+
+        public bool TryEnd(out LightSnapshot baseline)
+        {
+            baseline = Baseline;
+            if (!Open) return false;
+            Open = false;
             return true;
         }
     }

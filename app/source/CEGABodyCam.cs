@@ -39,6 +39,7 @@ namespace CEGACompany
         private static PropertyInfo forceEnable;
         private static PropertyInfo blanked;
         private static MethodInfo screenPowered;
+        private static PropertyInfo cameraStatus;
         private static bool quitting;
         private static bool wasLanded;
         private static bool localWasDead;
@@ -108,9 +109,13 @@ namespace CEGACompany
             harmony = new Harmony("cega.company.bodycam");
             try
             {
+            cameraStatus = AccessTools.Property(component, "CameraStatus");
             if (culling != null)
             {
-                harmony.Patch(culling, transpiler: new HarmonyMethod(typeof(BodyCam), "GuardCullingName"), finalizer: new HarmonyMethod(typeof(BodyCam), "NoteCullingException"));
+                harmony.Patch(culling, prefix: new HarmonyMethod(typeof(BodyCam), "RememberCull"), transpiler: new HarmonyMethod(typeof(BodyCam), "GuardCullingName"), finalizer: new HarmonyMethod(typeof(BodyCam), "NoteCullingException"));
+                MethodInfo revertCull = AccessTools.Method(component, "RevertCullingOverrides");
+                if (revertCull != null) harmony.Patch(revertCull, postfix: new HarmonyMethod(typeof(BodyCam), "RestoreCull"));
+                else if (telemetry != null) telemetry.LogInfo("CEGA outcome: BodyCam.CullingStatus op=cam-cull stage=unsupported reason=revert_missing");
                 if (telemetry != null) telemetry.LogInfo("CEGA outcome: BodyCam.CullingStatus op=cam-cull stage=" + BodyCamFeed.NameGuardStatus(nameGuards) + " reason=name_guards replacements=" + nameGuards.ToString());
             }
             else if (telemetry != null) telemetry.LogInfo("CEGA outcome: BodyCam.RenderStatus op=cam-cull stage=unsupported reason=compatibility_unsupported");
@@ -120,6 +125,12 @@ namespace CEGACompany
             if (cullHook != null) harmony.Patch(cullHook, postfix: new HarmonyMethod(typeof(BodyCam), "ObserveCull"));
             if (beginHook != null) harmony.Patch(beginHook, postfix: new HarmonyMethod(typeof(BodyCam), "ObserveBegin"));
             if (endHook != null) harmony.Patch(endHook, postfix: new HarmonyMethod(typeof(BodyCam), "ObserveEnd"));
+            MethodInfo applyRender = AccessTools.Method(component, "ApplyRenderingOverrides");
+            MethodInfo revertRender = AccessTools.Method(component, "RevertRenderingOverrides");
+            if (applyRender != null) harmony.Patch(applyRender, prefix: new HarmonyMethod(typeof(BodyCam), "RememberRender"), finalizer: new HarmonyMethod(typeof(BodyCam), "CloseRenderOnFailure"));
+            if (revertRender != null) harmony.Patch(revertRender, postfix: new HarmonyMethod(typeof(BodyCam), "RestoreRender"));
+            if ((applyRender == null || revertRender == null) && telemetry != null)
+                telemetry.LogInfo("CEGA outcome: BodyCam.CullingStatus op=cam-cull stage=unsupported reason=render_revert_missing");
             if ((cullHook == null || beginHook == null || endHook == null) && telemetry != null)
                 telemetry.LogInfo("CEGA outcome: BodyCam.RenderStatus op=cam-render stage=unsupported reason=callback_missing");
             harmony.Patch(place, postfix: new HarmonyMethod(typeof(BodyCam), "UseLargeRightMonitor"));
@@ -207,12 +218,12 @@ namespace CEGACompany
             StartOfRound round = StartOfRound.Instance;
             if (round == null) return;
             bool landed = round.shipHasLanded;
-            if (landed && !wasLanded) { camGeneration++; Note(4); }
+            if (landed && !wasLanded) { camGeneration++; passes.Reset(); repair.ClearRenderWait(); Note(4); }
             wasLanded = landed;
             PlayerControllerB local = round.localPlayerController;
             bool dead = local != null && local.isPlayerDead;
-            if (dead && !localWasDead) Note(8);
-            if (localWasDead && local != null && !dead) { camGeneration++; Note(16); }
+            if (dead && !localWasDead) { passes.Reset(); repair.ClearRenderWait(); Note(8); }
+            if (localWasDead && local != null && !dead) { camGeneration++; passes.Reset(); repair.ClearRenderWait(); Note(16); }
             localWasDead = dead;
         }
 
@@ -400,11 +411,163 @@ namespace CEGACompany
         static Exception NoteCullingException(Exception __exception)
         {
             if (__exception == null) return null;
+            RestoreCull();
             passes.FailCulling();
             bool missing = false;
             if (telemetry != null) telemetry.LogWarning("CEGA outcome: BodyCam.CullingStatus op=cam-cull stage=failed reason=" + BodyCamFeed.CullingFaultReason(__exception is NullReferenceException, missing));
             if (BodyCamFeed.SuppressCullingException(__exception is NullReferenceException, missing, nameGuards == BodyCamFeed.ExpectedNameGuards)) return null;
             return __exception;
+        }
+
+        static readonly LightingTransaction cullLights = new LightingTransaction();
+        static readonly LightingTransaction renderLights = new LightingTransaction();
+        static HeldLight cullHeld;
+        static HeldLight renderHeld;
+        static bool lightFieldsReady;
+        static PropertyInfo dayInstance;
+        static FieldInfo sunDirectField;
+        static FieldInfo sunIndirectField;
+        static FieldInfo sunRootField;
+        static FieldInfo indirectDataField;
+        static FieldInfo blackSkyField;
+        static PropertyInfo volumeWeight;
+        static PropertyInfo lightDimmer;
+
+        static void EnsureLightFields()
+        {
+            if (lightFieldsReady) return;
+            lightFieldsReady = true;
+            Type day = AccessTools.TypeByName("TimeOfDay");
+            if (day != null)
+            {
+                dayInstance = AccessTools.Property(day, "Instance");
+                sunDirectField = AccessTools.Field(day, "sunDirect");
+                sunIndirectField = AccessTools.Field(day, "sunIndirect");
+                sunRootField = AccessTools.Field(day, "sunRootTransform");
+                indirectDataField = AccessTools.Field(day, "indirectLightData");
+            }
+            blackSkyField = AccessTools.Field(typeof(StartOfRound), "blackSkyVolume");
+        }
+
+        static object Day()
+        {
+            EnsureLightFields();
+            return dayInstance == null ? null : dayInstance.GetValue(null, null);
+        }
+
+        static void RememberCull()
+        {
+            HeldLight read = ReadCull();
+            if (!cullLights.Begin(read.Values)) return;
+            cullHeld = read;
+        }
+
+        static void RestoreCull()
+        {
+            LightSnapshot values;
+            if (!cullLights.TryEnd(out values) || cullHeld == null) return;
+            WriteCull(cullHeld, values);
+            cullHeld = null;
+        }
+
+        static void RememberRender()
+        {
+            HeldLight read = ReadRender();
+            if (!renderLights.Begin(read.Values)) return;
+            renderHeld = read;
+        }
+
+        static void RestoreRender()
+        {
+            LightSnapshot values;
+            if (!renderLights.TryEnd(out values) || renderHeld == null) return;
+            WriteRender(renderHeld, values);
+            renderHeld = null;
+        }
+
+        static Exception CloseRenderOnFailure(Exception __exception)
+        {
+            if (__exception != null) RestoreRender();
+            return __exception;
+        }
+
+        static HeldLight ReadCull()
+        {
+            HeldLight read = new HeldLight();
+            object day = Day();
+            if (day != null)
+            {
+                read.Sun = sunDirectField == null ? null : sunDirectField.GetValue(day) as Light;
+                read.Values.HasSun = read.Sun != null;
+                if (read.Sun != null) read.Values.SunEnabled = read.Sun.enabled;
+                read.Indirect = sunIndirectField == null ? null : sunIndirectField.GetValue(day) as Light;
+                read.Values.HasIndirect = read.Indirect != null;
+                if (read.Indirect != null) read.Values.IndirectEnabled = read.Indirect.enabled;
+                read.Root = sunRootField == null ? null : sunRootField.GetValue(day) as Transform;
+                read.Values.HasScale = read.Root != null;
+                if (read.Root != null)
+                {
+                    read.Values.ScaleX = read.Root.localScale.x;
+                    read.Values.ScaleY = read.Root.localScale.y;
+                    read.Values.ScaleZ = read.Root.localScale.z;
+                }
+            }
+            StartOfRound round = StartOfRound.Instance;
+            object volume = round == null || blackSkyField == null ? null : blackSkyField.GetValue(round);
+            read.Volume = volume as UnityEngine.Object;
+            read.Values.HasVolume = read.Volume != null;
+            if (read.Volume != null)
+            {
+                if (volumeWeight == null) volumeWeight = AccessTools.Property(read.Volume.GetType(), "weight");
+                if (volumeWeight != null) read.Values.VolumeWeight = (float)volumeWeight.GetValue(read.Volume, null);
+            }
+            return read;
+        }
+
+        static HeldLight ReadRender()
+        {
+            HeldLight read = new HeldLight();
+            object day = Day();
+            object data = day == null || indirectDataField == null ? null : indirectDataField.GetValue(day);
+            read.Dimmer = data as UnityEngine.Object;
+            read.Values.HasDimmer = read.Dimmer != null;
+            if (read.Dimmer != null)
+            {
+                if (lightDimmer == null) lightDimmer = AccessTools.Property(read.Dimmer.GetType(), "lightDimmer");
+                if (lightDimmer != null) read.Values.Dimmer = (float)lightDimmer.GetValue(read.Dimmer, null);
+                else read.Values.HasDimmer = false;
+            }
+            return read;
+        }
+
+        static void WriteCull(HeldLight held, LightSnapshot values)
+        {
+            if (held.Sun != null && values.HasSun) held.Sun.enabled = values.SunEnabled;
+            if (held.Indirect != null && values.HasIndirect) held.Indirect.enabled = values.IndirectEnabled;
+            if (held.Root != null && values.HasScale) held.Root.localScale = new Vector3(values.ScaleX, values.ScaleY, values.ScaleZ);
+            if (held.Volume != null && values.HasVolume && volumeWeight != null) volumeWeight.SetValue(held.Volume, values.VolumeWeight, null);
+        }
+
+        static void WriteRender(HeldLight held, LightSnapshot values)
+        {
+            if (held.Dimmer != null && values.HasDimmer && lightDimmer != null) lightDimmer.SetValue(held.Dimmer, values.Dimmer, null);
+        }
+
+        static string CameraStatusOf(Behaviour cam)
+        {
+            if (cam == null || cameraStatus == null) return "";
+            object value = cameraStatus.GetValue(cam, null);
+            return value == null ? "" : value.ToString();
+        }
+
+        sealed class HeldLight
+        {
+            public Light Sun;
+            public Light Indirect;
+            public Transform Root;
+            public UnityEngine.Object Volume;
+            public UnityEngine.Object Dimmer;
+            public LightSnapshot Values;
         }
 
         static void ObserveCull(Camera camera) { Observe(camera, 1); }
@@ -679,7 +842,7 @@ namespace CEGACompany
                 string fault = BodyCamFeed.Inspect(cam.enabled, cam.gameObject.activeInHierarchy, watch != null && watch.enabled, watch != null && watch.targetTexture != null, watch != null && watch.targetTexture != null && watch.targetTexture.IsCreated(), wallWatch != null, materialMatches, targetAccepted, watched.IntentionallyOff);
                 bool screenOff = fault == "disabled_by_design";
                 bool broken = fault != null && !screenOff;
-                bool renderMissing = fault == null && !CurrentPassReady(cam, Time.unscaledTime);
+                bool renderMissing = fault == null && BodyCamFeed.RenderExpected(CameraStatusOf(cam)) && !CurrentPassReady(cam, Time.unscaledTime);
                 string fingerprint = ObserveFingerprint(cam);
                 float now = Time.unscaledTime;
                 if (screenOff)
