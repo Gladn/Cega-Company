@@ -249,7 +249,6 @@ namespace CEGACompany
             VisibilityPlan plan = new VisibilityPlan();
             plan.Layer = -1;
             int exclusive = -1;
-            int shared = -1;
             int free = -1;
             for (int layer = 16; layer < 32; layer++)
             {
@@ -261,13 +260,17 @@ namespace CEGACompany
                     for (int i = 0; i < others.Length; i++) if ((others[i] & bit) != 0) other = true;
                 }
                 if (local && !other && exclusive < 0) exclusive = layer;
-                else if (local && other && shared < 0) shared = layer;
                 else if (!local && !other && free < 0) free = layer;
             }
             if (exclusive >= 0) plan.Layer = exclusive;
-            else if (shared >= 0) { plan.Layer = shared; plan.Borrow = true; }
             else if (free >= 0) { plan.Layer = free; plan.Borrow = true; }
             return plan;
+        }
+
+        public static int RestoreBit(int currentMask, int addedBit)
+        {
+            if (addedBit == 0) return currentMask;
+            return currentMask & ~addedBit;
         }
     }
 
@@ -279,6 +282,7 @@ namespace CEGACompany
         public int[] Actual;
         public bool[] Shared;
         public string[] State;
+        public float[] Deadline;
 
         public AudioLeaseBook(int count)
         {
@@ -288,6 +292,14 @@ namespace CEGACompany
             Actual = new int[count];
             Shared = new bool[count];
             State = new string[count];
+            Deadline = new float[count];
+        }
+
+        public int FreeCount()
+        {
+            int count = 0;
+            for (int i = 0; i < Owner.Length; i++) if (!Held(i)) count++;
+            return count;
         }
 
         public bool Held(int slot)
@@ -308,16 +320,43 @@ namespace CEGACompany
             return true;
         }
 
-        public bool Pulse(int slot, int generation)
+        public bool NotePlay(int slot, int generation)
         {
             if (!Held(slot) || Generation[slot] != generation) return false;
+            if (Actual[slot] >= Planned[slot]) return false;
             Actual[slot]++;
-            if (Actual[slot] >= Planned[slot])
-            {
-                State[slot] = "done";
-                Owner[slot] = 0;
-            }
             return true;
+        }
+
+        public bool Pulse(int slot, int generation)
+        {
+            return NotePlay(slot, generation);
+        }
+
+        public bool ReleaseIfDone(int slot, bool soundPlaying)
+        {
+            if (!Held(slot) || soundPlaying || Actual[slot] < Planned[slot]) return false;
+            State[slot] = "done";
+            Owner[slot] = 0;
+            return true;
+        }
+
+        public void Arm(int slot, float deadline)
+        {
+            if (Held(slot)) Deadline[slot] = deadline;
+        }
+
+        public int Expire(float now)
+        {
+            int count = 0;
+            for (int i = 0; i < Owner.Length; i++)
+            {
+                if (!Held(i) || Deadline[i] <= 0f || now <= Deadline[i]) continue;
+                State[i] = "expired";
+                Owner[i] = 0;
+                count++;
+            }
+            return count;
         }
 
         public int Cancel(bool includeShared)

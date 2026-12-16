@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -45,10 +45,9 @@ test('a typed outcome survives the local API, SQLite and ZIP', async () => {
       body: JSON.stringify({ installId: 'install-000000000113', peerId: 'peer-00001' })
     })
     const token = (await install.json()).uploadToken
-    const posted = await fetch(base + '/api/v1/diagnostics/batches', {
-      method: 'POST',
-      headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
-      body: JSON.stringify({
+    const postedBody = process.env.CEGA_CSHARP_BATCH
+      ? readFileSync(process.env.CEGA_CSHARP_BATCH, 'utf8')
+      : JSON.stringify({
         batchId: 'batch-000113',
         sessionId: 'session-000113',
         peerId: 'peer-00001',
@@ -66,22 +65,34 @@ test('a typed outcome survives the local API, SQLite and ZIP', async () => {
           detail: { operationId: 'mem-1', action: 'pause', note: '76561198000000000' }
         }]
       })
+    const posted = await fetch(base + '/api/v1/diagnostics/batches', {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+      body: postedBody
     })
     assert.equal(posted.status, 200)
     const view = await fetch(base + '/api/v1/admin/sessions/session-000113', {
       headers: { authorization: 'Bearer ' + adminToken }
     })
     const saved = await view.json()
-    const detail = JSON.parse(saved.events[0].detail)
-    assert.equal(detail.operationId, 'mem-1')
-    assert.equal(detail.action, 'pause')
-    assert.equal(JSON.stringify(detail).includes('76561198000000000'), false)
+    const savedText = JSON.stringify(saved.events)
+    const marker = process.env.CEGA_CSHARP_BATCH ? 'baboon-route' : 'mem-1'
+    assert.equal(savedText.includes(marker), true)
+    if (!process.env.CEGA_CSHARP_BATCH) {
+      const detail = JSON.parse(saved.events[0].detail)
+      assert.equal(detail.operationId, 'mem-1')
+      assert.equal(detail.action, 'pause')
+      assert.equal(JSON.stringify(detail).includes('76561198000000000'), false)
+    } else {
+      assert.equal(savedText.includes('price_mismatch'), true)
+      assert.equal(savedText.includes('bait-1'), true)
+    }
     const zip = await fetch(base + '/api/v1/admin/sessions/archive.zip', {
       headers: { authorization: 'Bearer ' + adminToken }
     })
     assert.equal(zip.status, 200)
     const files = await extract(Buffer.from(await zip.arrayBuffer()))
-    const lines = [...files.values()].filter((text) => text.includes('mem-1'))
+    const lines = [...files.values()].filter((text) => text.includes(marker))
     assert.equal(lines.length > 0, true)
     assert.equal(lines.join('\n').includes('76561198000000000'), false)
   } finally {

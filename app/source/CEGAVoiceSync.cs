@@ -19,6 +19,7 @@ namespace CEGACompany
             public int Got;
             public int Bytes;
             public float Started;
+            public int Generation;
         }
 
         private static readonly Dictionary<string, Bag> bags = new Dictionary<string, Bag>();
@@ -280,6 +281,7 @@ namespace CEGACompany
                 bag.Sender = sender;
                 bag.Parts = new byte[head.Count][];
                 bag.Started = Time.unscaledTime;
+                bag.Generation = VoiceLibrary.LobbyGeneration;
                 bags[key] = bag;
             }
             if (head.Index < 0 || head.Index >= bag.Parts.Length) return;
@@ -295,14 +297,15 @@ namespace CEGACompany
                 AcceptPhrase(sender, manager, clip);
             else if (clip.Kind == 3 && !manager.IsServer)
             {
-                string replay = PlaybackLedger.Accept(lobbyGeneration, lobbyGeneration, sender, clip.PlaybackOp, clip.ObjectId, Time.unscaledTime);
+                int packetGeneration = clip.Generation != 0 ? clip.Generation : bag.Generation;
+                string replay = PlaybackLedger.Accept(VoiceLibrary.LobbyGeneration, packetGeneration, sender, clip.PlaybackOp, clip.ObjectId, Time.unscaledTime);
                 if (replay != null)
                 {
                     NoteVoice(replay == "duplicate" ? "Voice.DuplicateRejected" : "Mimic.VoiceRejected", replay, clip.PlaybackOp);
                     return;
                 }
                 NoteVoice("Mimic.VoiceReceived", "validated", clip.PlaybackOp);
-                Play(clip);
+                Play(clip, bag.Started);
             }
         }
 
@@ -321,12 +324,14 @@ namespace CEGACompany
 
         static readonly Dictionary<ulong, MaskedPlayerEnemy> knownEnemies = new Dictionary<ulong, MaskedPlayerEnemy>();
 
-        private static void Play(VoiceLibrary.WireClip clip)
+        private static void Play(VoiceLibrary.WireClip clip, float started)
         {
             playingOp = clip == null ? 0 : clip.PlaybackOp;
             MaskedPlayerEnemy known;
-            if (knownEnemies.TryGetValue(clip.ObjectId, out known) && known != null)
+                if (knownEnemies.TryGetValue(clip.ObjectId, out known) && known != null)
             {
+                string claim = PlaybackLedger.Claim(clip.ObjectId, known.GetInstanceID(), started, Time.unscaledTime);
+                if (claim != null) { NoteVoice("Mimic.VoiceRejected", claim, playingOp); return; }
                 NotePlay(VoiceProfile.PlayShared(known, clip.Pcm, clip.Frequency));
                 return;
             }
@@ -342,6 +347,8 @@ namespace CEGACompany
                 knownEnemies[enemies[i].NetworkObjectId] = enemies[i];
                 if (enemies[i].NetworkObjectId == clip.ObjectId)
                 {
+                    string claim = PlaybackLedger.Claim(clip.ObjectId, enemies[i].GetInstanceID(), started, Time.unscaledTime);
+                    if (claim != null) { NoteVoice("Mimic.VoiceRejected", claim, playingOp); return; }
                     NotePlay(VoiceProfile.PlayShared(enemies[i], clip.Pcm, clip.Frequency));
                     return;
                 }

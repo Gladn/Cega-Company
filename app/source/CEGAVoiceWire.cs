@@ -6,13 +6,28 @@ namespace CEGACompany
     {
         internal static byte[] KeyFor(int kind, byte[] phraseKey, int operationId)
         {
+            return KeyFor(kind, phraseKey, operationId, 0);
+        }
+
+        internal static byte[] KeyFor(int kind, byte[] phraseKey, int operationId, int generation)
+        {
             if (kind != 3) return phraseKey;
             byte[] key = new byte[16];
             key[0] = (byte)(operationId & 255);
             key[1] = (byte)((operationId >> 8) & 255);
             key[2] = (byte)((operationId >> 16) & 255);
             key[3] = (byte)((operationId >> 24) & 255);
+            key[4] = (byte)(generation & 255);
+            key[5] = (byte)((generation >> 8) & 255);
+            key[6] = (byte)((generation >> 16) & 255);
+            key[7] = (byte)((generation >> 24) & 255);
             return key;
+        }
+
+        internal static int ReadGeneration(byte[] packet)
+        {
+            if (packet == null || packet.Length < 12 || packet[1] != 3) return 0;
+            return ReadInt(packet, 8);
         }
 
         internal static int HeaderBytes(int kind, bool first, int nameLength)
@@ -60,7 +75,7 @@ namespace CEGACompany
             {
                 if (packet[0] != 1 || packet.Length < 20) return "malformed_header";
                 if (packet[2] != 0) return PcmTail(packet, 20);
-                return null;
+                return FirstMeta(packet, 20);
             }
             if (kind != 3 || packet[0] != 2 || packet.Length < 24) return "malformed_header";
             if (packet[2] != 0) return PcmTail(packet, 24);
@@ -70,6 +85,24 @@ namespace CEGACompany
             int pcm = 33 + nameLength + 16;
             if (pcm > packet.Length) return "malformed_header";
             return PcmTail(packet, pcm);
+        }
+
+        static string FirstMeta(byte[] packet, int nameAt)
+        {
+            if (packet.Length <= nameAt) return "malformed_header";
+            int nameLength = packet[nameAt];
+            if (nameLength <= 0 || nameLength > 80) return "malformed_header";
+            int pcm = nameAt + 1 + nameLength + 16;
+            if (pcm > packet.Length) return "malformed_header";
+            return PcmTail(packet, pcm);
+        }
+
+        static int SampleCount(byte[] packet, int cursor)
+        {
+            if (packet == null || cursor < 0 || cursor > packet.Length) return -1;
+            int bytes = packet.Length - cursor;
+            if ((bytes & 1) != 0) return -1;
+            return bytes / 2;
         }
 
         static string PcmTail(byte[] packet, int pcm)
@@ -152,8 +185,8 @@ namespace CEGACompany
             int total = ReadInt(chunks[0], cursor);
             cursor += 4;
             if (frequency < 8000 || frequency > 16000 || total <= 0 || total > frequency * 6) return "malformed_header";
-            pcm = new float[total];
-            int filled = ReadPcm(chunks[0], cursor, pcm, 0);
+            int summed = SampleCount(chunks[0], cursor);
+            if (summed < 0) return "malformed_size";
             for (int index = 1; index < chunks.Length; index++)
             {
                 string next = Reject(chunks[index]);
@@ -162,7 +195,16 @@ namespace CEGACompany
                 for (int header = 4; header < 20; header++) if (chunks[index][header] != chunks[0][header]) return "key_conflict";
                 if (kind == 3 && ReadOp(chunks[index]) != operationId) return "op_conflict";
                 int at = kind == 3 ? 24 : 20;
-                if (filled + ((chunks[index].Length - at) / 2) > total) return "malformed_size";
+                int part = SampleCount(chunks[index], at);
+                if (part < 0) return "malformed_size";
+                summed += part;
+            }
+            if (summed != total) return "malformed_size";
+            pcm = new float[total];
+            int filled = ReadPcm(chunks[0], cursor, pcm, 0);
+            for (int index = 1; index < chunks.Length; index++)
+            {
+                int at = kind == 3 ? 24 : 20;
                 filled += ReadPcm(chunks[index], at, pcm, filled);
             }
             return filled == total ? null : "malformed_size";
@@ -219,12 +261,44 @@ namespace CEGACompany
             public int Duplicates;
         }
 
+        struct ActorBind
+        {
+            public ulong Actor;
+            public int Instance;
+            public float ReboundAt;
+            public bool Live;
+        }
+
         static readonly Row[] rows = new Row[Max];
+        static readonly ActorBind[] actors = new ActorBind[Max];
         static int used;
+        static int actorCount;
 
         internal static int Count { get { return used; } }
 
-        internal static void Clear() { used = 0; }
+        internal static void Clear() { used = 0; actorCount = 0; }
+
+        internal static string Claim(ulong actor, int instance, float started, float now)
+        {
+            for (int i = 0; i < actorCount; i++)
+            {
+                if (!actors[i].Live || actors[i].Actor != actor) continue;
+                if (actors[i].Instance != instance && started < actors[i].ReboundAt) return "stale_actor";
+                if (actors[i].Instance != instance)
+                {
+                    actors[i].Instance = instance;
+                    actors[i].ReboundAt = now;
+                }
+                return null;
+            }
+            if (actorCount == Max) return "ledger_full";
+            actors[actorCount].Actor = actor;
+            actors[actorCount].Instance = instance;
+            actors[actorCount].ReboundAt = now;
+            actors[actorCount].Live = true;
+            actorCount++;
+            return null;
+        }
 
         internal static string Accept(int currentGeneration, int packetGeneration, ulong sender, int op, ulong actor, float now)
         {

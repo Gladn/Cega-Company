@@ -478,6 +478,7 @@ namespace CEGACompany
             public int Frequency;
             public float[] Pcm;
             public int PlaybackOp;
+            public int Generation;
         }
 
         internal struct WireChunk
@@ -518,6 +519,11 @@ namespace CEGACompany
 
         internal static byte[][] PackPhrase(Phrase phrase, int kind, ulong objectId, int operationId)
         {
+            return PackPhrase(phrase, kind, objectId, operationId, 0);
+        }
+
+        internal static byte[][] PackPhrase(Phrase phrase, int kind, ulong objectId, int operationId, int generation)
+        {
             if (phrase == null || phrase.Pcm == null || (kind != 2 && kind != 3) || !ValidPeer(phrase.PeerId)) return null;
             Guid parsed;
             if (!Guid.TryParseExact(phrase.Id, "N", out parsed)) return null;
@@ -540,7 +546,7 @@ namespace CEGACompany
             if (name.Length == 0 || name.Length > 80) return null;
             int count = (pcm.Length + WireChunkSamples - 1) / WireChunkSamples;
             if (count > 200) return null;
-            byte[] key = VoiceWire.KeyFor(kind, parsed.ToByteArray(), operationId);
+            byte[] key = VoiceWire.KeyFor(kind, parsed.ToByteArray(), operationId, generation);
             byte[][] packets = new byte[count][];
             int offset = 0;
             for (int index = 0; index < count; index++)
@@ -594,6 +600,7 @@ namespace CEGACompany
             clip.CreatedUtc = created;
             clip.Frequency = frequency;
             clip.Pcm = pcm;
+            clip.Generation = chunks[0] == null ? 0 : VoiceWire.ReadGeneration(chunks[0]);
             return clip;
         }
 

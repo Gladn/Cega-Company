@@ -35,11 +35,13 @@ namespace CEGACompany
             public int Started;
             public string Last = "none";
 
+            public int Selected;
             public void See() { Present++; }
             public void Deny(string reason) { Denied++; Last = reason ?? "none"; }
             public void Allow() { Due++; Allowed++; }
-            public void Start() { Started++; }
-            public void Reset() { Present = 0; Due = 0; Allowed = 0; Denied = 0; Started = 0; }
+            public void Select(string profile) { Selected++; Last = profile ?? "none"; }
+            public void Start(string profile) { Started++; Last = profile ?? "none"; }
+            public void Reset() { Present = 0; Due = 0; Allowed = 0; Denied = 0; Selected = 0; Started = 0; }
         }
 
         internal static readonly SpeechWindow Speech = new SpeechWindow();

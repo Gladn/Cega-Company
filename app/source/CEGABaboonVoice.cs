@@ -34,6 +34,7 @@ namespace CEGACompany
             internal Vector3 Goal;
             internal bool HasGoal;
             internal bool Entered;
+            internal bool InRange;
         }
 
         static BaboonVoice current;
@@ -252,6 +253,7 @@ namespace CEGACompany
                     mind.Threat = heard[chosen].At;
                     mind.ThreatId = heard[chosen].Id;
                     mind.HasThreat = target > 0.0001f;
+                    mind.InRange = Vector3.Distance(bird.transform.position, heard[chosen].At) <= tuning.MaxDistance;
                 }
                 BaboonMood before = mind.Fear.Mood;
                 BaboonFearMath.Advance(ref mind.Fear, target, dt, tuning.Rise, tuning.Decay, tuning.Memory, tuning.Bands);
@@ -329,7 +331,7 @@ namespace CEGACompany
             float moved = mind.HasGoal ? (desired - mind.Goal).sqrMagnitude : 100f;
             if (!BaboonFearMath.Due(now, mind.NextRoute, moved, entered)) return;
             mind.NextRoute = now + 0.5f;
-            if (!Aim(agent, bird.transform.position, desired, away))
+            if (!Aim(agent, bird, mind, bird.transform.position, desired, away))
             {
                 mind.NextRoute = now + 1f;
                 if (log != null && now >= nextRouteNote)
@@ -343,7 +345,7 @@ namespace CEGACompany
             mind.HasGoal = true;
         }
 
-        static bool Aim(NavMeshAgent agent, Vector3 from, Vector3 desired, Vector3 away)
+        static bool Aim(NavMeshAgent agent, BaboonBirdAI bird, Mind mind, Vector3 from, Vector3 desired, Vector3 away)
         {
             Vector3 side = Vector3.Cross(Vector3.up, away.normalized);
             Vector3[] options = new Vector3[] { desired, from + side * 8f, from - side * 8f };
@@ -355,8 +357,8 @@ namespace CEGACompany
                 pathRequests++;
                 if (agent.SetDestination(hit.position))
                 {
-                    bool moved = agent.velocity.sqrMagnitude > 0.01f;
-                    if (log != null) log.LogInfo("CEGA outcome: Baboon.MovementResult op=baboon-route stage=" + (moved ? "moved" : "accepted") + " reason=" + BaboonFearMath.Movement(true, true, true, true, true, true, moved));
+                    string reason = BaboonFearMath.PathRead(agent.pathPending, (int)agent.pathStatus, agent.velocity.sqrMagnitude > 0.01f);
+                    if (log != null) log.LogInfo("CEGA outcome: Baboon.MovementResult op=baboon-route stage=" + reason + " reason=" + BaboonFearMath.Movement(mind.HasThreat, mind.InRange, mind.Fear.Mood == BaboonMood.Retreat || mind.Fear.Mood == BaboonMood.Panic, bird.IsOwner, agent.isOnNavMesh, true, reason == "moved"));
                     return true;
                 }
                 pathFailures++;

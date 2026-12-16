@@ -15,4 +15,9 @@ if ($cfg -match '(?im)^\s*UploadToken\s*=') { throw 'Ship no registration token 
 if ($cfg -match '\d{1,3}(\.\d{1,3}){3}') { throw 'Diagnostics config contains an address.' }
 $readme = Get-Content -LiteralPath (Join-Path (Split-Path -Parent $ReleaseRoot) 'README.md') -Raw -Encoding UTF8
 if ($readme -notmatch 'Включить логирование' -or $readme -notmatch 'Выключить отправку') { throw 'Repository documentation must describe diagnostics consent.' }
+$producer = Join-Path $fixture 'producer-batch.json'
+if (-not (Test-Path -LiteralPath $producer)) { throw 'C# outbox did not write the producer batch.' }
+$env:CEGA_CSHARP_BATCH = $producer
+node --test (Join-Path (Split-Path -Parent $ReleaseRoot) 'diagnostics/test/remediation-roundtrip.test.js')
+if ($LASTEXITCODE -ne 0) { throw 'C# producer batch did not survive the local API.' }
 Write-Host 'PASS: diagnostic reports are sanitized, and the public config has no server address.'

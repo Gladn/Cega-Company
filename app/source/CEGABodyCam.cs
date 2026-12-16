@@ -207,7 +207,7 @@ namespace CEGACompany
             if (quitting || mainBodyCam == null) return;
             bool manual = (reasons & 1) != 0;
             float now = Time.unscaledTime;
-            if (!repair.Admit(manual, true, "recover", camGeneration, now))
+            if (!repair.Admit(manual ? "switch" : "recover", manual, true, "feed", camGeneration, now))
             {
                 if (repair.Series.Exhausted && !repair.Series.TerminalNoted)
                 {
@@ -487,8 +487,11 @@ namespace CEGACompany
             if (quitting || !ReferenceEquals(__instance, replacedCamera.GetValue(null))) return;
             Behaviour cam = mainBodyCam.GetValue(null) as Behaviour;
             FeedTarget feed;
-            if (cam != null && feeds.TryGetValue(cam, out feed) && feed.LargeMonitor != null && repair.Admit(false, true, "ship", camGeneration, Time.unscaledTime))
+            if (cam != null && feeds.TryGetValue(cam, out feed) && feed.LargeMonitor != null && repair.Admit("ship", false, true, "feed", camGeneration, Time.unscaledTime))
+            {
                 CheckMainMonitor(cam, feed);
+                repair.Finish(false, Time.unscaledTime);
+            }
         }
 
         private static int MaterialIndex(Material[] materials, Texture texture)
@@ -521,16 +524,11 @@ namespace CEGACompany
                 Camera watch = cameraLens == null ? null : cameraLens.GetValue(cam) as Camera;
                 Renderer wallWatch = (cam as Component).GetComponent<Renderer>();
                 bool broken = watch == null || watch.targetTexture == null || wallWatch == null;
-                if (repair.Admit(false, broken, broken ? "missing" : "ready", camGeneration, Time.unscaledTime))
-                    CheckMainMonitor(cam, feed);
-                Camera lens = cameraLens.GetValue(cam) as Camera;
-                Renderer wall = (cam as Component).GetComponent<Renderer>();
-                bool textureReady = lens != null && lens.targetTexture != null;
-                StartOfRound round = StartOfRound.Instance;
-                if (round != null && round.shipHasLanded && BodyCamFeed.MustRebuild(true, wall != null, textureReady) && Time.unscaledTime >= nextRestore)
+                string fingerprint = broken ? "feed" : "ready";
+                if (repair.Admit("watchdog", false, broken, fingerprint, camGeneration, Time.unscaledTime))
                 {
-                    nextRestore = Time.unscaledTime + 2f;
-                    Note(32);
+                    CheckMainMonitor(cam, feed);
+                    repair.Finish(false, Time.unscaledTime);
                 }
             }
             feed.Player = currentPlayer.GetValue(cam) as PlayerControllerB;

@@ -28,6 +28,10 @@ static class BaboonHarness
         Assert(BaboonFearMath.Movement(true, true, false, true, true, true, false) == "below_threshold", "A quiet decision looked like a stuck agent.");
         Assert(BaboonFearMath.Movement(true, true, true, true, false, false, false) == "off_mesh", "An off-mesh agent looked like a rejected path.");
         Assert(BaboonFearMath.Movement(true, true, true, true, true, true, false) == "no_movement", "An accepted path looked like movement.");
+        Assert(BaboonFearMath.PathRead(true, 0, false) == "path_pending", "A pending path looked finished.");
+        Assert(BaboonFearMath.PathRead(false, 2, false) == "path_invalid", "An invalid path looked pending.");
+        Assert(BaboonFearMath.PathRead(false, 0, false) == "no_progress", "A complete path without motion looked like movement.");
+        Assert(BaboonFearMath.PathRead(false, 0, true) == "moved", "Movement was rejected.");
 
         BaboonFear fear = new BaboonFear();
         BaboonFearMath.Advance(ref fear, 1f, 0.2f, 2f, 0.15f, 3f);

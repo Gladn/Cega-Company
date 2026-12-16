@@ -284,6 +284,14 @@ namespace CEGACompany
             return "moved";
         }
 
+        internal static string PathRead(bool pending, int status, bool moved)
+        {
+            if (pending) return "path_pending";
+            if (status == 2) return "path_invalid";
+            if (!moved) return "no_progress";
+            return "moved";
+        }
+
         static float Clamp01(float value)
         {
             if (value < 0f) return 0f;

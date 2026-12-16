@@ -260,7 +260,7 @@ namespace CEGACompany
             if (float.IsNaN(gap) || float.IsInfinity(gap)) gap = 9.09f;
             nextVoice = Time.time + Math.Max(0f, Math.Min(60f, gap));
             if (!(attempting is MaskedPlayerEnemy)) voiceOp++;
-            VoicePolicy.Speech.Start();
+            VoicePolicy.Speech.Select(profile);
             if (log != null && Time.time >= nextVoiceReport) PublishSpeech();
             if (log != null && attempting is MaskedPlayerEnemy) log.LogInfo("CEGA outcome: Mimic.VoiceSelected op=voice-" + voiceOp.ToString() + " stage=selected profile=" + profile);
         }
@@ -296,7 +296,9 @@ namespace CEGACompany
                     if (stored != null) played = stored;
                 }
             }
+            if (source == null || played == null) return;
             source.PlayOneShot(played, normalizeSample ? RecordingGain(played) : 1f);
+            if (attempting != null) VoicePolicy.Speech.Start(VoicePolicy.Profile(attempting.GetType().Name));
             if (attempting != null)
             {
                 VoiceSlot slot = voiceSlots.GetValue(attempting, delegate(EnemyAI key) { return new VoiceSlot(); });
@@ -346,7 +348,7 @@ namespace CEGACompany
 
         private static VoiceLibrary.WireClip SharedClip(VoiceLibrary.Phrase phrase, ulong objectId)
         {
-            byte[][] chunks = VoiceLibrary.PackPhrase(phrase, 3, objectId, CurrentPlaybackOp);
+            byte[][] chunks = VoiceLibrary.PackPhrase(phrase, 3, objectId, CurrentPlaybackOp, VoiceLibrary.LobbyGeneration);
             VoiceLibrary.WireClip shared = VoiceLibrary.Unpack(chunks);
             if (shared != null && VoiceLibrary.BroadcastReady != null) VoiceLibrary.BroadcastReady(chunks);
             return shared;

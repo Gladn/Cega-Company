@@ -33,6 +33,7 @@ namespace CEGACompany
             public bool RemovalSent;
             public bool Failed;
             public bool Priced;
+            public bool PriceFailed;
             public bool Unsupported;
             public int Tries;
             public NetworkObject Spawned;
@@ -189,7 +190,7 @@ namespace CEGACompany
             log.LogInfo("CEGA outcome: Carry.DropResult op=carry-" + __instance.NetworkObjectId.ToString() + " stage=spawned price=" + carry.DroppedValue.ToString());
             carry.Spawned = net;
             }
-            if (carry.Spawned == null || carry.Priced) return;
+            if (carry.Spawned == null || carry.Priced || carry.PriceFailed) return;
             GrabbableObject droppedLoot = carry.Spawned.GetComponent<GrabbableObject>();
             if (droppedLoot == null)
             {
@@ -201,7 +202,7 @@ namespace CEGACompany
             int actualPrice = droppedLoot.scrapValue;
             if (actualPrice != carry.DroppedValue)
             {
-                carry.Priced = true;
+                carry.PriceFailed = true;
                 log.LogInfo("CEGA outcome: Carry.PriceResult op=carry-" + __instance.NetworkObjectId.ToString() + " stage=failed reason=price_mismatch price=" + actualPrice.ToString());
                 return;
             }

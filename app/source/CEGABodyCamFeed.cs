@@ -178,23 +178,35 @@ namespace CEGACompany
     {
         public readonly RecoverySeries Series = new RecoverySeries();
         public int Heavy;
-        public string LastReadiness = "";
+        public string LastFingerprint = "";
+        public string LastTrigger = "";
 
-        public bool Admit(bool manual, bool broken, string readiness, int generation, float now)
+        public bool Admit(string trigger, bool manual, bool broken, string fingerprint, int generation, float now)
         {
+            LastTrigger = trigger ?? "";
             if (generation != Series.Generation) Series.Allow(now, false, generation);
-            if (Series.Exhausted && broken && readiness != LastReadiness)
+            if (Series.Exhausted && broken && fingerprint != LastFingerprint)
             {
                 Series.Exhausted = false;
                 Series.Attempts = 0;
                 Series.NextDue = 0f;
                 Series.TerminalNoted = false;
             }
-            LastReadiness = readiness ?? "";
+            LastFingerprint = fingerprint ?? "";
             if (!broken && !manual) return false;
             bool allowed = Series.Allow(now, manual, generation);
             if (allowed && broken) Heavy++;
             return allowed;
+        }
+
+        public string Finish(bool healthy, float now)
+        {
+            if (healthy)
+            {
+                Series.Succeed();
+                return "succeeded";
+            }
+            return Series.Fail(now);
         }
     }
 }

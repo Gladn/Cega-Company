@@ -58,14 +58,15 @@ static class BodyCamHarness
         RecoveryDispatch repair = new RecoveryDispatch();
         for (int i = 0; i < 6; i++)
         {
-            Assert(repair.Admit(false, true, "missing", 1, i * 20f), "Failure " + i + " enters the series");
-            repair.Series.Fail(i * 20f);
+            Assert(repair.Admit("recover", false, true, "feed", 1, i * 20f), "Failure " + i + " enters the series");
+            repair.Finish(false, i * 20f);
         }
         int heavy = repair.Heavy;
-        for (int i = 0; i < 1000; i++) Assert(!repair.Admit(false, true, "missing", 1, 100f), "Watchdog created a new heavy series");
+        string[] triggers = { "recover", "watchdog", "ship" };
+        for (int i = 0; i < 1000; i++) Assert(!repair.Admit(triggers[i % 3], false, true, "feed", 1, 1000f), "A callback name restarted recovery");
         Assert(repair.Heavy == heavy, "Exhausted watchdog still repaired");
-        Assert(repair.Admit(true, true, "missing", 1, 100f), "Manual switch stays available");
-        Assert(repair.Admit(false, true, "present", 1, 100f), "A new receiver starts a new series");
+        Assert(repair.Admit("switch", true, true, "feed", 1, 1000f), "Manual switch stays available");
+        Assert(repair.Admit("watchdog", false, true, "receiver-arrived", 1, 1000f), "A new receiver starts a new series");
         Console.WriteLine("PASS: body cam stays on another player and keeps a mimic's suit in frame.");
     }
 

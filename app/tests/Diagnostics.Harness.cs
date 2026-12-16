@@ -124,6 +124,23 @@ static class DiagnosticsHarness
         DiagnosticsOutbox storm = new DiagnosticsOutbox(Path.Combine(root, "storm"), "session-00888888", "peer-00888888");
         for (int i = 0; i < 10000; i++) storm.Add(new DiagnosticEvent { Level = "Error", Source = "Game", Message = "unique " + i.ToString(), Utc = "2026-12-15T00:00:00Z" });
         if (storm.Pending > 2000) Fail("error storm grew past the queue");
+        DiagnosticsOutbox produced = new DiagnosticsOutbox(root, "session-000113", "peer-00001");
+        produced.ProductVersion = "1.113";
+        string[] lines = {
+            "CEGA outcome: Baboon.MovementResult op=baboon-route stage=no_progress reason=no_movement",
+            "CEGA outcome: Uncanny.BaitPlayStarted op=bait-1 stage=started sound=Meow",
+            "CEGA outcome: Carry.PriceResult op=carry-9 stage=failed reason=price_mismatch price=3"
+        };
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string producedType;
+            string producedDetail;
+            if (!DiagnosticsText.Outcome(lines[i], out producedType, out producedDetail)) Fail("producer line");
+            produced.Add(new DiagnosticEvent { Level = "Info", Source = "CEGA", Message = lines[i], Utc = "2026-12-16T00:00:00Z", SchemaVersion = 2, EventType = producedType, Detail = producedDetail });
+        }
+        string producedBatch = produced.Flush();
+        if (producedBatch == null || File.ReadAllText(producedBatch).IndexOf("price_mismatch", StringComparison.Ordinal) < 0) Fail("producer batch");
+        File.Copy(producedBatch, Path.Combine(root, "producer-batch.json"), true);
         Console.WriteLine(path);
     }
 

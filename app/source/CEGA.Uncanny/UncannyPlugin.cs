@@ -195,46 +195,24 @@ namespace CEGACompany
             pulseClip = null;
         }
 
+        int borrowedAdded;
+
         void ApplyBorrow(Camera local, Camera[] cameras, int layer)
         {
             RestoreBorrow();
+            if (local == null) return;
             int bit = 1 << layer;
-            if (local != null && (local.cullingMask & bit) == 0)
-            {
-                borrowedLocal = local;
-                borrowedLocalMask = local.cullingMask;
-                local.cullingMask |= bit;
-            }
-            int count = 0;
-            if (cameras != null)
-            {
-                for (int i = 0; i < cameras.Length; i++)
-                    if (cameras[i] != null && cameras[i] != local && (cameras[i].cullingMask & bit) != 0) count++;
-            }
-            borrowedCams = new Camera[count];
-            borrowedBefore = new int[count];
-            int write = 0;
-            if (cameras == null) return;
-            for (int i = 0; i < cameras.Length; i++)
-            {
-                Camera camera = cameras[i];
-                if (camera == null || camera == local || (camera.cullingMask & bit) == 0) continue;
-                borrowedCams[write] = camera;
-                borrowedBefore[write] = camera.cullingMask;
-                camera.cullingMask = camera.cullingMask & ~bit;
-                write++;
-            }
+            if ((local.cullingMask & bit) != 0) return;
+            borrowedLocal = local;
+            borrowedAdded = bit;
+            local.cullingMask |= bit;
         }
 
         void RestoreBorrow()
         {
-            if (borrowedLocal != null)
-            {
-                borrowedLocal.cullingMask = borrowedLocalMask;
-                borrowedLocal = null;
-            }
-            if (borrowedCams == null) return;
-            for (int i = 0; i < borrowedCams.Length; i++) if (borrowedCams[i] != null) borrowedCams[i].cullingMask = borrowedBefore[i];
+            if (borrowedLocal != null && borrowedAdded != 0) borrowedLocal.cullingMask &= ~borrowedAdded;
+            borrowedLocal = null;
+            borrowedAdded = 0;
             borrowedCams = null;
             borrowedBefore = null;
         }
@@ -262,7 +240,7 @@ namespace CEGACompany
             if (pulseLeft > 0 && pulseSource != null && now >= nextPulseAt)
             {
                 int slot = VoiceSlot(pulseSource);
-                if (leases != null && leases.Pulse(slot, audioGeneration))
+                if (leases != null && leases.NotePlay(slot, audioGeneration))
                 {
                     Play(pulseSource, pulseClip, 0.35f, false);
                     pulseLeft--;
@@ -417,7 +395,8 @@ namespace CEGACompany
             float volume = id == HorrorEvents.Meow ? catLoudness : 0.35f;
             int pulses = HorrorEvents.SequenceCount(id);
             int voiceSlot = VoiceSlot(source);
-            if (leases == null || !leases.Reserve(voiceSlot, id + 1, audioGeneration, pulses, false)) return false;
+            if (leases == null || !leases.Reserve(voiceSlot, id + 1, audioGeneration, pulses, false) || !leases.NotePlay(voiceSlot, audioGeneration)) return false;
+            leases.Arm(voiceSlot, Time.time + 8f);
             Play(source, clip, volume, false);
             if (pulses > 1)
             {
@@ -516,7 +495,9 @@ namespace CEGACompany
             source.maxDistance = 22f;
             float volume = sound == BaitSound.Footsteps || sound == BaitSound.Item ? 0.35f : catLoudness;
             int baitSlot = VoiceSlot(source);
-            if (leases == null || !leases.Reserve(baitSlot, 1000 + (int)sound, audioGeneration, 1, true)) return false;
+            int plannedBait = sound == BaitSound.MeowDouble ? 2 : 1;
+            if (leases == null || !leases.Reserve(baitSlot, 1000 + (int)sound, audioGeneration, plannedBait, true) || !leases.NotePlay(baitSlot, audioGeneration)) return false;
+            leases.Arm(baitSlot, now + 8f);
             Play(source, clip, volume, true);
             baitActor = enemy.GetInstanceID();
             RememberBait(baitActor, now + (sound == BaitSound.MeowDouble ? 2.5f : 1.5f));
@@ -1107,6 +1088,7 @@ namespace CEGACompany
             bool item = phantomKind == HorrorEvents.Item;
             if ((item && PhantomRules.ItemGone(distance, now - phantomBorn, phantomUntil - phantomBorn)) || now >= phantomUntil || local == null || local.isPlayerDead)
             {
+                RestoreBorrow();
                 phantom.SetActive(false);
                 phantomKind = -1;
                 UncannyStats.Phantoms = 0;
@@ -1115,6 +1097,7 @@ namespace CEGACompany
 
         void StopLocal(bool includeBait)
         {
+            RestoreBorrow();
             if (phantom != null) phantom.SetActive(false);
             phantomKind = -1;
             UncannyStats.Phantoms = 0;

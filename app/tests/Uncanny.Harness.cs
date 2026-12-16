@@ -79,18 +79,34 @@ static class UncannyHarness
         Assert(!late.Tick(true, true, false) && late.Phase == "invalid_value", "NaN became a zero reading");
         AudioLeaseBook leases = new AudioLeaseBook(2);
         Assert(leases.Reserve(0, 4, 1, 4, false), "The first sequence did not reserve a source");
-        Assert(!leases.Reserve(0, 5, 1, 1, false), "A second effect took a reserved source");
-        Assert(leases.Pulse(0, 1) && leases.Actual[0] == 1, "The first pulse did not count");
-        leases.Cancel(false);
-        Assert(!leases.Pulse(0, 1), "A cancelled sequence played another pulse");
-        Assert(leases.Reserve(1, 9, 1, 1, true), "Shared bait did not reserve");
-        Assert(leases.Cancel(false) == 0 && leases.Held(1), "Local cancellation stopped shared bait");
+        Assert(leases.NotePlay(0, 1) && leases.Actual[0] == 1 && leases.Held(0), "The first pulse released the source early");
+        Assert(!leases.ReleaseIfDone(0, true), "A playing source was freed");
+        for (int pulse = 0; pulse < 3; pulse++) Assert(leases.NotePlay(0, 1), "A planned pulse was skipped");
+        Assert(leases.Actual[0] == 4 && leases.Held(0), "Four pulses did not stay reserved");
+        Assert(leases.ReleaseIfDone(0, false) && !leases.Held(0), "A finished sequence stayed reserved");
+        AudioLeaseBook pool = new AudioLeaseBook(4);
+        for (int n = 0; n < 100; n++)
+        {
+            int slot = -1;
+            for (int i = 0; i < 4; i++) if (!pool.Held(i)) { slot = i; break; }
+            Assert(slot >= 0 && pool.Reserve(slot, n + 1, 1, 1, false) && pool.NotePlay(slot, 1), "A single sound exhausted the pool");
+            Assert(pool.ReleaseIfDone(slot, false), "A finished single sound stayed held");
+        }
+        Assert(pool.FreeCount() == 4, "The pool did not return every source");
+        Assert(pool.Reserve(0, 8, 1, 2, true) && pool.NotePlay(0, 1) && pool.NotePlay(0, 1) && pool.Actual[0] == 2, "Double meow was one pulse");
+        pool.Cancel(true);
+        Assert(!pool.Held(0), "Cancelled bait stayed held");
+        VisibilityPlan overlap = HorrorVisibility.Plan(1 << 20, new int[] { 1 << 20 });
+        Assert(overlap.Layer != 20, "An occupied layer was taken from another camera");
+        int during = (1 << 5) | (1 << 16) | (1 << 7);
+        int restored = HorrorVisibility.RestoreBit(during, 1 << 16);
+        Assert((restored & (1 << 7)) != 0 && (restored & (1 << 16)) == 0, "Restoring a CEGA bit cleared another mod");
         int occupied = 0;
         for (int layer = 16; layer < 32; layer++) occupied |= 1 << layer;
         VisibilityPlan blocked = HorrorVisibility.Plan(0, new int[] { occupied });
         Assert(blocked.Layer < 0, "A fully occupied mask was treated as private");
-        VisibilityPlan overlap = HorrorVisibility.Plan(1 << 20, new int[] { 1 << 20 });
-        Assert(overlap.Layer == 20 && overlap.Borrow, "An overlapping camera had no restorable plan");
+        VisibilityPlan freeLayer = HorrorVisibility.Plan(0, new int[] { 1 << 20 });
+        Assert(freeLayer.Layer >= 16 && freeLayer.Layer != 20 && freeLayer.Borrow, "A free layer was not kept for the local camera");
         Assert(HorrorScale.Normalize(float.NaN, 0f, 1f, true) < 0f, "NaN is not a zero reading");
         Assert(HorrorEvents.Allows(0.70f, HorrorEvents.Employee, true, true), "Employee at 70%");
         Assert(!HorrorEvents.Allows(0.70f, HorrorEvents.Vanish, true, true), "Vanish waits for 80%");
