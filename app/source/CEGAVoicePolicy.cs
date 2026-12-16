@@ -49,34 +49,53 @@ namespace CEGACompany
             public bool Attacking;
         }
 
-        internal static Gate Read(string typeName, bool anger, bool kill, bool carrying, float angerMeter, bool haunting, bool approached, bool clinging, bool dropping, bool chasing)
+        internal const int AngerMode = 1;
+        internal const int Kill = 2;
+        internal const int Carry = 4;
+        internal const int Meter = 8;
+        internal const int Haunting = 16;
+        internal const int Approached = 32;
+        internal const int Cling = 64;
+        internal const int Dropping = 128;
+        internal const int Chasing = 256;
+
+        internal static Gate Read(string typeName, int present, int flags, float angerMeter)
         {
             Gate gate = new Gate();
             string profile = Profile(typeName);
             if (profile == "Stealth" && (Contains(typeName, "Flowerman") || Contains(typeName, "Bracken")))
             {
+                if ((present & (AngerMode | Kill | Carry | Meter)) != (AngerMode | Kill | Carry | Meter)) return gate;
                 gate.Known = true;
-                gate.Attacking = anger || kill || carrying;
+                gate.Attacking = Has(flags, AngerMode) || Has(flags, Kill) || Has(flags, Carry);
                 gate.Stalking = !gate.Attacking && angerMeter > 0f;
             }
             else if (profile == "Stealth" && (Contains(typeName, "DressGirl") || Contains(typeName, "Ghost")))
             {
+                if ((present & (Haunting | Approached)) != (Haunting | Approached)) return gate;
                 gate.Known = true;
-                gate.Attacking = approached;
-                gate.Stalking = haunting && !approached;
+                gate.Attacking = Has(flags, Approached);
+                gate.Stalking = Has(flags, Haunting) && !gate.Attacking;
             }
             else if (profile == "Stealth" && (Contains(typeName, "Centipede") || Contains(typeName, "Snare")))
             {
+                if ((present & (Cling | Dropping | Chasing)) != (Cling | Dropping | Chasing)) return gate;
                 gate.Known = true;
-                gate.Attacking = clinging || dropping;
-                gate.Stalking = !gate.Attacking && chasing;
+                gate.Attacking = Has(flags, Cling) || Has(flags, Dropping);
+                gate.Stalking = !gate.Attacking && Has(flags, Chasing);
             }
             else if (profile == "Aggressive")
             {
+                if ((present & Chasing) != Chasing) return gate;
                 gate.Known = true;
-                gate.Attacking = chasing || kill || carrying;
+                gate.Attacking = Has(flags, Chasing) || Has(flags, Kill);
             }
             return gate;
+        }
+
+        static bool Has(int flags, int bit)
+        {
+            return (flags & bit) == bit;
         }
 
         internal static float AdjustVoiceInterval(string profile, float unit, bool profilesEnabled, float legacyMin, float legacyMax)
@@ -90,8 +109,10 @@ namespace CEGACompany
             if (float.IsNaN(min) || float.IsInfinity(min)) min = 5f;
             if (float.IsNaN(max) || float.IsInfinity(max)) max = min;
             if (min < 5f) min = 5f;
-            if (max < min) max = min;
+            if (min > 300f) min = 300f;
+            if (max < 5f) max = 5f;
             if (max > 300f) max = 300f;
+            if (max < min) max = min;
             if (float.IsNaN(unit) || float.IsInfinity(unit) || unit < 0f) unit = 0f;
             if (unit > 1f) unit = 1f;
             return min + (max - min) * unit;
@@ -108,7 +129,7 @@ namespace CEGACompany
             else if (profile == "Social") { min = SocialMin; max = SocialMax; }
             else if (profile == "Aggressive") { min = AggressiveMin; max = AggressiveMax; }
             else if (profile == "Impersonator") { min = ImpersonatorMin; max = ImpersonatorMax; }
-            else if (profile == "Silent") return 0f;
+            else if (profile == "Silent") return 300f;
             else { min = NeutralMin; max = NeutralMax; }
             return min + (max - min) * unit;
         }

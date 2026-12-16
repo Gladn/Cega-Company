@@ -156,6 +156,43 @@ namespace CEGACompany
             return eligible[index];
         }
 
+        public static int PickReady(float intensity, int roll, bool audio, bool visuals, int[] eligible, bool[] ready)
+        {
+            if (eligible == null || eligible.Length < Count || ready == null || ready.Length < Count) return -1;
+            int count = 0;
+            for (int i = 0; i < Count; i++)
+            {
+                if (!ready[i] || !Allows(intensity, i, audio, visuals)) continue;
+                eligible[count] = i;
+                count++;
+            }
+            if (count == 0) return -1;
+            int index = roll % count;
+            if (index < 0) index += count;
+            return eligible[index];
+        }
+
+        public static int SequenceCount(int id)
+        {
+            if (id == Run) return 5;
+            if (id == Footsteps) return 4;
+            return 1;
+        }
+
+        public static float SequenceGap(int id)
+        {
+            if (id == Run) return 0.28f;
+            if (id == Footsteps) return 0.6f;
+            return 0f;
+        }
+
+        public static float FailureWait(int failures)
+        {
+            if (failures <= 1) return 2f;
+            if (failures == 2) return 5f;
+            return 15f;
+        }
+
         public static float Life(int id, int roll)
         {
             if (id < 0 || id >= Count) return 0f;

@@ -61,6 +61,14 @@ static class UncannyHarness
         int quiet = HorrorEvents.Pick(0.25f, 3, true, true, eligible);
         Assert(quiet >= 0 && !HorrorEvents.Visual(quiet), "Unease is only a sound");
         Assert(!HorrorEvents.Allows(0.50f, HorrorEvents.Monster, true, true), "Monster waits for 60%");
+        bool[] ready = new bool[HorrorEvents.Count];
+        ready[HorrorEvents.Footsteps] = true;
+        ready[HorrorEvents.Shadow] = false;
+        int maskedPick = HorrorEvents.PickReady(0.9f, 0, true, true, eligible, ready);
+        Assert(maskedPick == HorrorEvents.Footsteps, "Unavailable visuals stay out of the draw");
+        Assert(HorrorEvents.SequenceCount(HorrorEvents.Run) == 5 && HorrorEvents.SequenceGap(HorrorEvents.Run) < HorrorEvents.SequenceGap(HorrorEvents.Footsteps), "Run is a faster sequence");
+        Assert(HorrorEvents.FailureWait(3) == 15f && HorrorEvents.Gap(4) == 8f, "Failure backoff is separate from the success gap");
+        Assert(HorrorScale.Normalize(float.NaN, 0f, 1f, true) < 0f, "NaN is not a zero reading");
         Assert(HorrorEvents.Allows(0.70f, HorrorEvents.Employee, true, true), "Employee at 70%");
         Assert(!HorrorEvents.Allows(0.70f, HorrorEvents.Vanish, true, true), "Vanish waits for 80%");
         float life = HorrorEvents.Life(HorrorEvents.Shadow, 0);

@@ -540,28 +540,22 @@ namespace CEGACompany
             if (name.Length == 0 || name.Length > 80) return null;
             int count = (pcm.Length + WireChunkSamples - 1) / WireChunkSamples;
             if (count > 200) return null;
-            byte[] key = parsed.ToByteArray();
+            byte[] key = VoiceWire.KeyFor(kind, parsed.ToByteArray(), operationId);
             byte[][] packets = new byte[count][];
             int offset = 0;
             for (int index = 0; index < count; index++)
             {
                 int take = Math.Min(WireChunkSamples, pcm.Length - offset);
-                int header = index == 0 ? 20 + (kind == 3 ? 12 : 0) + 1 + name.Length + 8 + 4 + 4 : 20;
+                int header = VoiceWire.HeaderBytes(kind, index == 0, name.Length);
                 byte[] packet = new byte[header + take * 2];
-                packet[0] = 1;
-                packet[1] = (byte)kind;
-                packet[2] = (byte)index;
-                packet[3] = (byte)count;
-                Array.Copy(key, 0, packet, 4, 16);
-                int cursor = 20;
+                VoiceWire.WriteCommon(packet, kind, index, count, key, operationId);
+                int cursor = kind == 3 ? 24 : 20;
                 if (index == 0)
                 {
                     if (kind == 3)
                     {
                         WriteULong(packet, cursor, objectId);
                         cursor += 8;
-                        WriteInt(packet, cursor, operationId);
-                        cursor += 4;
                     }
                     packet[cursor] = (byte)name.Length;
                     cursor++;
@@ -591,7 +585,7 @@ namespace CEGACompany
         internal static WireChunk Peek(byte[] packet)
         {
             WireChunk chunk = new WireChunk();
-            if (packet == null || packet.Length < 3 || packet[0] != 1) return chunk;
+            if (!VoiceWire.Compatible(packet)) return chunk;
             chunk.Kind = packet[1];
             if (chunk.Kind == 1)
             {
@@ -620,12 +614,14 @@ namespace CEGACompany
             int filled = SamplesIn(chunks[0], true, clip.Kind);
             for (int index = 1; index < count; index++)
             {
-                if (chunks[index] == null || chunks[index].Length < 22 || chunks[index][2] != index) return null;
-                if (chunks[index][0] != 1 || chunks[index][1] != chunks[0][1] || chunks[index][3] != count) return null;
+                if (chunks[index] == null || !VoiceWire.Compatible(chunks[index]) || chunks[index][2] != index) return null;
+                if (chunks[index][0] != chunks[0][0] || chunks[index][1] != chunks[0][1] || chunks[index][3] != count) return null;
+                if (clip.Kind == 3 && VoiceWire.ReadOp(chunks[index]) != clip.PlaybackOp) return null;
                 for (int header = 4; header < 20; header++) if (chunks[index][header] != chunks[0][header]) return null;
-                int samples = (chunks[index].Length - 20) / 2;
+                int pcmAt = clip.Kind == 3 ? 24 : 20;
+                int samples = SamplesIn(chunks[index], false, clip.Kind);
                 if (filled + samples > clip.Pcm.Length) return null;
-                ReadSamples(chunks[index], 20, clip.Pcm, filled, samples);
+                ReadSamples(chunks[index], pcmAt, clip.Pcm, filled, samples);
                 filled += samples;
             }
             return filled == clip.Pcm.Length ? clip : null;
@@ -835,19 +831,18 @@ namespace CEGACompany
 
         private static WireClip ReadFirst(byte[] packet)
         {
-            if (packet == null || packet.Length < 21 || packet[0] != 1 || packet[2] != 0) return null;
+            if (!VoiceWire.Compatible(packet) || packet[2] != 0) return null;
             int kind = packet[1];
             if (kind != 2 && kind != 3) return null;
-            int cursor = 20;
+            int cursor = kind == 3 ? 24 : 20;
             WireClip clip = new WireClip();
             clip.Kind = kind;
             if (kind == 3)
             {
+                clip.PlaybackOp = VoiceWire.ReadOp(packet);
                 if (packet.Length < cursor + 8) return null;
                 clip.ObjectId = unchecked((ulong)ReadLong(packet, cursor));
                 cursor += 8;
-                clip.PlaybackOp = ReadInt(packet, cursor);
-                cursor += 4;
             }
             int nameLength = packet[cursor];
             cursor++;
@@ -872,13 +867,16 @@ namespace CEGACompany
 
         private static int SamplesIn(byte[] packet, bool first, int kind)
         {
-            int header = 20;
+            int header = kind == 3 ? 24 : 20;
+            if (packet == null || packet.Length < header) return 0;
             if (first)
             {
-                int cursor = 20 + (kind == 3 ? 12 : 0);
+                int cursor = header + (kind == 3 ? 8 : 0);
                 if (packet.Length <= cursor) return 0;
-                cursor += 1 + packet[cursor];
-                cursor += 16;
+                int nameLength = packet[cursor];
+                if (nameLength <= 0) return 0;
+                cursor += 1 + nameLength + 16;
+                if (packet.Length < cursor) return 0;
                 header = cursor;
             }
             return Math.Max(0, (packet.Length - header) / 2);

@@ -6,7 +6,7 @@
 
 Строка `CEGA outcome: Event.Name op=... key=value` проходит фильтр ErrorsOnly и становится `eventType` и `detail`. Общий ключ — `op`. Имен, Steam ID, голоса и маршрутов в ней нет.
 
-Последняя опубликованная сборка: v1.112, SHA `af79f8e`. Телеметрия ниже добавлена в рабочем дереве после этого SHA и в релиз не входила.
+Последняя подтверждённая публикация на момент этой правки: v1.112, SHA `af79f8e`. Рабочее дерево после `25c3231` не публиковалось. Карточки ниже описывают код, а не игровой архив.
 
 ### RV-VOICE-01 — Мимик выбирает и запускает общую фразу
 Связанные ID: STAB-09, RT-12, GAME-11
@@ -14,7 +14,7 @@
 Происхождение: RUNTIME_PENDING
 Implementation: CODE_FIXED; fixture: PASS (разбор строки outcome); telemetry: PARTIAL; runtime: WAITING_GAMEPLAY_LOGS
 Симптом: выбор записи логировался текстом BepInEx и не доказывал цепочку хост → клиент → Play.
-Ожидание: одна реплика несёт `PlaybackOp` в первом пакете kind=3. Хост пишет `Mimic.VoiceQueued`, а `Mimic.VoiceSent` — когда насос очереди отправил все фрагменты этого peer. Клиент пишет `Mimic.VoiceReceived` и `Mimic.VoicePlayStarted` с тем же `op=voice-N`. Общая пауза `SharedMinimumGapSeconds` не заменяется профилем.
+Ожидание: playback kind=3 идёт пакетом версии 2, и каждый фрагмент несёт тот же `PlaybackOp`. Версия 1 kind=3 отклоняется. Хост пишет `Mimic.VoiceQueued` только для допущенных peer, а `Mimic.VoiceSent` — когда насос подал все фрагменты этой передачи. Клиент пишет `Mimic.VoiceReceived` и `Mimic.VoicePlayStarted` с тем же `op=voice-N`. Общая пауза `SharedMinimumGapSeconds` не заменяется профилем.
 Условие: живой мимик, общая фраза, отправка логов включена.
 PASS: цепочка selected → sent → started на участниках одного `op`.
 FAIL: selected или sent есть, терминальный исход rejected без последующего started.
@@ -24,7 +24,7 @@ INSUFFICIENT_EVIDENCE: мимик молчал или архив без `CEGA ou
 
 ### RV-VOICE-02 — Полка голоса и обрыв клиента
 Связанные ID: GAME-11, RT-12
-Implementation: CODE_FIXED (не больше 4 пакетов за проход, очередь 256); fixture: PASS на фикстуре допуска; telemetry: PARTIAL (`Mimic.VoiceSent` пишет peers); runtime: WAITING_GAMEPLAY_LOGS
+Implementation: CODE_FIXED (одна очередь, CancelPeer/CancelAll, не больше 4 пакетов за проход, 256 фрагментов); fixture: PASS (`VoiceTransfer.Tests.ps1`); telemetry: PARTIAL; runtime: WAITING_GAMEPLAY_LOGS
 Условие: несколько игроков, затем выход одного во время передачи.
 PASS: sent завершается или обрыв не копит очередь без предела.
 FAIL: очередь растёт после отключения.
@@ -66,12 +66,12 @@ FAIL: второй spawned на тот же id.
 
 ### RV-VOICE-03 — Профили речи
 Implementation: CODE_FIXED для таблицы профилей и запрета Silent/неподтверждённого Stealth; fixture: PASS (`VoicePolicy.Tests.ps1`); telemetry: PARTIAL; runtime: WAITING_GAMEPLAY_LOGS
-Состояние читается с полей: Bracken `angerMeter`/`isInAngerMode`/`inKillAnimation`, Ghost Girl `hauntingPlayer`/`playerApproachedThisTime`, Snare Flea `clingingToPlayer`, Aggressive `movingTowardsTargetPlayer`. Неизвестное состояние по-прежнему не начинает Stealth. Визуальная галлюцинация не ставит капсулу и пишет `asset_missing`. HORROR-08 не менялся.
+Known ставится только если обязательные поля типа прочитаны. Отсутствующее поле не превращается в false или 0. Stealth молчит, если аренда приманки неизвестна. Индивидуальный интервал берётся из профиля, общая пауза остаётся отдельной. HORROR-08 не менялся.
 
 ### RV-HORROR-01 — Галлюцинация
 Связанные ID: STAB-01, LOGRUN-04, RT-06
-Implementation: CODE_FIXED для ворот и выбора; fixture: PASS; telemetry: MISSING для старта и конца фантома; runtime: WAITING_GAMEPLAY_LOGS
-Ожидание: эффект только при допустимой интенсивности. На корабле галлюцинации не включались специально.
+Implementation: PARTIAL (шаги из `footstepSFX`, бег — отдельная серия, визуал копирует mesh без сети и физики; категория без mesh не стартует); fixture: PASS выбора и серии (`Uncanny.Tests.ps1`); telemetry: PARTIAL (`Horror.Started` / `Horror.Rejected`); runtime: WAITING_GAMEPLAY_LOGS
+Ожидание: эффект только из готового кандидата. Отказ ждёт 2/5/15 с и не тратит успешный интервал 45/25/15/8. На корабле галлюцинации не включались специально.
 Ручное: увидел ли игрок фантом.
 
 ### RV-BAIT-01 — Мяуканье
@@ -100,8 +100,8 @@ FAIL: расхождение в одном раунде. Разные этапы
 
 ### RV-CAM-01 — Правый монитор
 Связанные ID: LOGRUN-08, RT-11
-Implementation: CODE_FIXED; fixture: PASS выбора слота; telemetry: PARTIAL (`BodyCam.RecoverResult`, `stage=partial reason=readback_pending` либо `failed`); runtime: WAITING_GAMEPLAY_LOGS
-`Recovered` больше не пишется без проверки. Отсутствие приёмника — `receiver_missing`. Картинка по-прежнему только ручная.
+Implementation: PARTIAL (слот готов только при совпадении текстуры; шесть отказов дают один `BodyCam.RecoveryExhausted` и не перезапускают серию через 30 с); fixture: PASS политики (`BodyCam.Tests.ps1`); telemetry: PARTIAL; runtime: WAITING_GAMEPLAY_LOGS
+`Recovered` не пишется. Отсутствие приёмника расходует бюджет. Картинка по-прежнему только ручная. `frameAvailability` остаётся неизвестной без GPU readback.
 
 ### RV-API-01 — Живой архив
 Связанные ID: GAME-10, LOGRUN-07

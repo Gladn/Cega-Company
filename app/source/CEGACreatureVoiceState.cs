@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using UnityEngine;
 
@@ -6,47 +7,70 @@ namespace CEGACompany
 {
     internal static class CreatureVoiceState
     {
+        static readonly Dictionary<string, FieldInfo> fields = new Dictionary<string, FieldInfo>();
+
         internal static VoicePolicy.Gate Read(EnemyAI enemy)
         {
-            VoicePolicy.Gate gate = new VoicePolicy.Gate();
-            if (enemy == null) return gate;
-            string name = enemy.GetType().Name;
+            if (enemy == null) return new VoicePolicy.Gate();
+            Type type = enemy.GetType();
+            int present = 0;
+            int flags = 0;
+            float meter = 0f;
             try
             {
-                gate = VoicePolicy.Read(name,
-                    Flag(enemy, "isInAngerMode"),
-                    Flag(enemy, "inKillAnimation") || Flag(enemy, "inEatingPlayerAnimation"),
-                    Flag(enemy, "carryingPlayerBody"),
-                    Number(enemy, "angerMeter"),
-                    Field(enemy, "hauntingPlayer") != null,
-                    Flag(enemy, "playerApproachedThisTime"),
-                    Field(enemy, "clingingToPlayer") != null,
-                    Flag(enemy, "inDroppingOffPlayerAnim"),
-                    enemy.movingTowardsTargetPlayer || Field(enemy, "chasingPlayer") != null);
+                present |= Take(type, enemy, "isInAngerMode", VoicePolicy.AngerMode, ref flags);
+                present |= Take(type, enemy, "inKillAnimation", VoicePolicy.Kill, ref flags);
+                present |= Take(type, enemy, "inEatingPlayerAnimation", VoicePolicy.Kill, ref flags);
+                present |= Take(type, enemy, "carryingPlayerBody", VoicePolicy.Carry, ref flags);
+                FieldInfo anger = Member(type, "angerMeter");
+                if (anger != null && anger.FieldType == typeof(float))
+                {
+                    present |= VoicePolicy.Meter;
+                    object value = anger.GetValue(enemy);
+                    if (value is float) meter = (float)value;
+                }
+                present |= Take(type, enemy, "hauntingPlayer", VoicePolicy.Haunting, ref flags);
+                present |= Take(type, enemy, "playerApproachedThisTime", VoicePolicy.Approached, ref flags);
+                present |= Take(type, enemy, "clingingToPlayer", VoicePolicy.Cling, ref flags);
+                present |= Take(type, enemy, "inDroppingOffPlayerAnim", VoicePolicy.Dropping, ref flags);
+                present |= Take(type, enemy, "movingTowardsTargetPlayer", VoicePolicy.Chasing, ref flags);
+                if (enemy.movingTowardsTargetPlayer) flags |= VoicePolicy.Chasing;
+                FieldInfo chase = Member(type, "chasingPlayer");
+                if (chase != null)
+                {
+                    present |= VoicePolicy.Chasing;
+                    if (chase.GetValue(enemy) != null) flags |= VoicePolicy.Chasing;
+                }
             }
             catch (Exception)
             {
                 return new VoicePolicy.Gate();
             }
-            return gate;
+            return VoicePolicy.Read(type.Name, present, flags, meter);
         }
 
-        static bool Flag(object enemy, string field)
+        static int Take(Type type, object enemy, string name, int bit, ref int flags)
         {
-            object value = Field(enemy, field);
-            return value is bool && (bool)value;
+            FieldInfo info = Member(type, name);
+            if (info == null) return 0;
+            object value = info.GetValue(enemy);
+            if (info.FieldType == typeof(bool))
+            {
+                if (value is bool && (bool)value) flags |= bit;
+                return bit;
+            }
+            if (value != null) flags |= bit;
+            return bit;
         }
 
-        static float Number(object enemy, string field)
+        static FieldInfo Member(Type type, string name)
         {
-            object value = Field(enemy, field);
-            return value is float ? (float)value : 0f;
-        }
-
-        static object Field(object enemy, string field)
-        {
-            FieldInfo info = enemy.GetType().GetField(field, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-            return info == null ? null : info.GetValue(enemy);
+            string key = type.FullName + "." + name;
+            FieldInfo info;
+            if (fields.TryGetValue(key, out info)) return info;
+            info = type.GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            fields[key] = info;
+            return info;
         }
     }
 }

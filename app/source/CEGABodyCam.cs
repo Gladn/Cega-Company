@@ -188,26 +188,32 @@ namespace CEGACompany
             StartOfRound round = StartOfRound.Instance;
             if (round == null) return;
             bool landed = round.shipHasLanded;
-            if (landed && !wasLanded) Note(4);
+            if (landed && !wasLanded) { camGeneration++; Note(4); }
             wasLanded = landed;
             PlayerControllerB local = round.localPlayerController;
             bool dead = local != null && local.isPlayerDead;
             if (dead && !localWasDead) Note(8);
-            if (localWasDead && local != null && !dead) Note(16);
+            if (localWasDead && local != null && !dead) { camGeneration++; Note(16); }
             localWasDead = dead;
         }
 
         private static int recoverOp;
         private static int failedRecovers;
-        private static float recoverBlockedUntil;
+        private static int camGeneration;
+        private static readonly RecoverySeries series = new RecoverySeries();
 
         private static void Recover(int reasons)
         {
             if (quitting || mainBodyCam == null) return;
             bool manual = (reasons & 1) != 0;
-            if (!manual && Time.time < recoverBlockedUntil)
+            float now = Time.unscaledTime;
+            if (!series.Allow(now, manual, camGeneration))
             {
-                Cam("BodyCam.RecoverResult", "cancelled", failedRecovers >= 6 ? "exhausted" : "backoff");
+                if (series.Exhausted && !series.TerminalNoted)
+                {
+                    series.TerminalNoted = true;
+                    Cam("BodyCam.RecoveryExhausted", "exhausted", "budget");
+                }
                 return;
             }
             recoverOp++;
@@ -223,8 +229,10 @@ namespace CEGACompany
                 }
                 if (cam == null)
                 {
+                    string missing = series.Fail(now);
+                    failedRecovers = series.Attempts;
                     Cam("BodyCam.ReceiverStatus", "failed", "receiver_missing");
-                    Cam("BodyCam.RecoverResult", "failed", "receiver_missing");
+                    Cam("BodyCam.RecoverResult", missing, "receiver_missing");
                     return;
                 }
                 Cam("BodyCam.ReceiverStatus", cam.enabled ? "ready" : "enabled", "present");
@@ -250,28 +258,27 @@ namespace CEGACompany
                 MethodInfo powered = cam.GetType().GetMethod("SetScreenPowered", new[] { typeof(bool) });
                 if (powered != null) powered.Invoke(cam, new object[] { true });
                 CheckMainMonitor(cam, feed);
-                string bind = DescribeFeed(cam);
-                bool textureReady = bind != "texture_missing" && bind != "texture_not_created" && bind != "camera_disabled";
-                bool bound = feed.LargeSlot >= 0 || (betterMonitors != null && (bool)betterMonitors.GetValue(null, null));
+                string bind = DescribeFeed(cam, feed);
+                bool textureReady = bind == "ready";
                 Cam("BodyCam.TextureStatus", textureReady ? "ready" : "failed", textureReady ? "present" : bind);
-                Cam("BodyCam.BindingResult", bound ? "applied" : "failed", bound ? "monitor_bound" : (bind == "ready" ? "binding_mismatch" : bind));
-                bool technical = textureReady && (bound || bind == "ready");
-                if (technical)
+                Cam("BodyCam.BindingResult", textureReady ? "applied" : "failed", bind);
+                if (textureReady)
                 {
+                    series.Succeed();
                     failedRecovers = 0;
                     Cam("BodyCam.RecoverResult", "partial", "render_not_observed");
                 }
                 else
                 {
-                    failedRecovers++;
-                    recoverBlockedUntil = Time.time + (failedRecovers >= 6 ? 30f : Math.Min(8f, 0.5f * failedRecovers));
-                    Cam("BodyCam.RecoverResult", failedRecovers >= 6 ? "exhausted" : "failed", bind);
+                    string failed = series.Fail(now);
+                    failedRecovers = series.Attempts;
+                    Cam("BodyCam.RecoverResult", failed, bind);
                 }
             }
             catch (Exception error)
             {
-                failedRecovers++;
-                recoverBlockedUntil = Time.time + (failedRecovers >= 6 ? 30f : 1f);
+                string failed = series.Fail(now);
+                failedRecovers = series.Attempts;
                 if (telemetry != null) telemetry.Log(BepInEx.Logging.LogLevel.Error, error);
                 Cam("BodyCam.RecoverResult", "failed", "exception");
             }
@@ -348,7 +355,7 @@ namespace CEGACompany
             if (telemetry != null) telemetry.LogInfo("CEGA outcome: " + type + " op=cam-" + recoverOp.ToString() + " stage=" + stage + " reason=" + reason);
         }
 
-        static string DescribeFeed(Behaviour cam)
+        static string DescribeFeed(Behaviour cam, FeedTarget feed)
         {
             if (cam == null) return "receiver_missing";
             object lensObject = cameraLens == null ? null : cameraLens.GetValue(cam);
@@ -360,6 +367,11 @@ namespace CEGACompany
             if (wall == null && monitorRenderer != null) wall = monitorRenderer.GetValue(cam) as Renderer;
             if (wall == null) return "monitor_not_found";
             if (wall.sharedMaterials == null || wall.sharedMaterials.Length == 0) return "material_missing";
+            if (feed == null || feed.LargeSlot < 0) return "binding_unverified";
+            if (feed.LargeSlot >= wall.sharedMaterials.Length) return "slot_out_of_range";
+            Material material = wall.sharedMaterials[feed.LargeSlot];
+            if (material == null) return "material_missing";
+            if (material.mainTexture != lens.targetTexture) return "texture_mismatch";
             return "ready";
         }
 

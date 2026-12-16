@@ -137,6 +137,7 @@ namespace CEGACompany
                     string key = parts[i].Substring(0, eq);
                     string value = parts[i].Substring(eq + 1);
                     if (string.Equals(key, "op", StringComparison.Ordinal)) key = "operationId";
+                    if (string.Equals(key, "act", StringComparison.Ordinal)) key = "action";
                     if (!AllowedField(key) || !SafeToken(value)) continue;
                     if (any) json.Append(',');
                     json.Append('"').Append(key).Append("\":\"").Append(value).Append('"');
@@ -160,7 +161,9 @@ namespace CEGACompany
                 || name == "Baboon.MoodChanged" || name == "Baboon.RouteResult" || name == "Baboon.VoiceWindow"
                 || name == "Uncanny.BaitPlayStarted" || name == "Uncanny.BaitRejected"
                 || name == "Uncanny.HallucinationRejected" || name == "Uncanny.HallucinationStarted"
-                || name == "Uncanny.AdapterStatus" || name == "Voice.TransferRejected";
+                || name == "Uncanny.AdapterStatus" || name == "Voice.TransferRejected"
+                || name == "CreatureVoice.AdapterStatus" || name == "Horror.Rejected" || name == "Horror.Started"
+                || name == "BodyCam.RecoveryExhausted" || name == "Baboon.MovementResult" || name == "Carry.VisualReady";
         }
 
         static bool AllowedField(string key)
@@ -168,7 +171,8 @@ namespace CEGACompany
             return key == "operationId" || key == "stage" || key == "reason" || key == "peers"
                 || key == "pack" || key == "price" || key == "profile" || key == "entity"
                 || key == "slot" || key == "texture" || key == "sound" || key == "level"
-                || key == "gate" || key == "attempts" || key == "complete" || key == "chunks";
+                || key == "gate" || key == "attempts" || key == "complete" || key == "chunks"
+                || key == "action" || key == "enemyType" || key == "version" || key == "pulses" || key == "sourceKind";
         }
 
         static bool SafeToken(string value)

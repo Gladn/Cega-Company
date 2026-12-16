@@ -36,6 +36,13 @@ static class BodyCamHarness
         Assert(BodyCamFeed.HeadX == 0.07f && BodyCamFeed.HeadY == 0f && BodyCamFeed.HeadZ == 0.125f, "Mimic camera left the player head offset.");
         Assert(BodyCamFeed.IsFaceBone("spine.004") && BodyCamFeed.IsFaceBone("Head") && BodyCamFeed.IsFaceBone("jaw") && BodyCamFeed.IsFaceBone("eye.L"), "Face bones stayed in the mimic feed.");
         Assert(!BodyCamFeed.IsFaceBone("spine.003") && !BodyCamFeed.IsFaceBone("Arm.L") && !BodyCamFeed.IsFaceBone("Suit"), "Suit or arms were treated as the face.");
+        RecoverySeries recovery = new RecoverySeries();
+        Assert(recovery.Allow(0f, false, 1), "A new recovery can start");
+        for (int attempt = 0; attempt < 5; attempt++) Assert(recovery.Fail(attempt) == "failed", "A failure still has budget");
+        Assert(recovery.Fail(10f) == "exhausted", "The sixth failure ends the series");
+        Assert(!recovery.Allow(10000f, false, 1), "Exhaustion does not restart after 30 seconds");
+        Assert(recovery.Allow(10000f, true, 1), "A manual switch is not delayed");
+        Assert(recovery.Allow(0f, false, 2), "A new feed generation starts a new series");
         Console.WriteLine("PASS: body cam stays on another player and keeps a mimic's suit in frame.");
     }
 }

@@ -40,8 +40,11 @@ namespace CEGACompany
         float phantomBorn;
         float nextTick;
         float nextHorror;
+        float nextHorrorRetry;
+        int horrorFailures;
         float landedAt = -1f;
         float baitUntil;
+        int baitActor;
         float lastLobbyBait = -100f;
         int baitEvents;
         int roll = 1;
@@ -65,6 +68,18 @@ namespace CEGACompany
         AudioClip meowClip;
         AudioClip alarmClip;
         AudioClip stepClip;
+        AudioClip crowbarClip;
+        int pulseLeft;
+        float nextPulseAt;
+        float pulseGap;
+        AudioSource pulseSource;
+        AudioClip pulseClip;
+        static FieldInfo footstepField;
+        static FieldInfo breathField;
+        MeshFilter playerMesh;
+        MeshFilter enemyMesh;
+        MeshFilter itemMesh;
+        float nextMeshLook;
         AudioClip doorClip;
         AudioClip dropClip;
         AudioClip flashClip;
@@ -85,6 +100,8 @@ namespace CEGACompany
         CustomMessagingManager handled;
         MethodInfo insanityValue;
         Type fearMod;
+        FieldInfo fearLevel;
+        object fearHost;
         float nextMoodLook;
         AudioSource pendingSource;
         EnemyAI pendingEnemy;
@@ -164,6 +181,12 @@ namespace CEGACompany
             bool memory = memoryEnabled.Value;
             if (!horror && !bait && !memory) return;
             float now = Time.time;
+            if (pulseLeft > 0 && pulseSource != null && now >= nextPulseAt)
+            {
+                Play(pulseSource, pulseClip, 0.35f, false);
+                pulseLeft--;
+                nextPulseAt = now + pulseGap;
+            }
             if (pendingSource != null && now >= pendingAt)
             {
                 if (pendingEnemy != null) pendingSource.transform.position = pendingEnemy.transform.position;
@@ -236,15 +259,29 @@ namespace CEGACompany
             float intensity = ReadIntensity();
             int level = HorrorScale.Level(intensity);
             if (level <= 0) { UncannyStats.RecordGate(HorrorGateReason.NoIntensity); return; }
-            if (now - nextHorror < HorrorEvents.Gap(level))
+            if (now < nextHorrorRetry || now - nextHorror < HorrorEvents.Gap(level))
             {
                 UncannyStats.SkipInterval++;
                 return;
             }
             UncannyStats.Planned++;
-            int id = HorrorEvents.Pick(intensity, NextRoll(), horrorAudio.Value, horrorVisual.Value, eligible);
-            if (id < 0) return;
-            if (!PlayHorror(id, local)) return;
+            RefreshAudio();
+            RefreshVisuals();
+            bool[] ready = ReadyMask();
+            int id = HorrorEvents.PickReady(intensity, NextRoll(), horrorAudio.Value, horrorVisual.Value, eligible, ready);
+            if (id < 0)
+            {
+                nextHorrorRetry = now + HorrorEvents.FailureWait(1);
+                Logger.LogInfo("CEGA outcome: Horror.Rejected op=horror-none stage=skipped reason=no_candidate");
+                return;
+            }
+            if (!PlayHorror(id, local))
+            {
+                horrorFailures++;
+                nextHorrorRetry = now + HorrorEvents.FailureWait(horrorFailures);
+                return;
+            }
+            horrorFailures = 0;
             nextHorror = now;
             UncannyStats.Played++;
         }
@@ -270,8 +307,10 @@ namespace CEGACompany
             }
             if (visual)
             {
-                Logger.LogInfo("CEGA outcome: Uncanny.HallucinationRejected op=horror-" + id.ToString() + " stage=failed reason=asset_missing");
-                return false;
+                float life = HorrorEvents.Life(id, NextRoll());
+                if (!ShowCopy(id, spot, life)) return false;
+                Logger.LogInfo("CEGA outcome: Horror.Started op=horror-" + id.ToString() + " stage=started reason=visual sourceKind=render_copy");
+                return true;
             }
             AudioClip clip = ClipFor(id);
             if (clip == null)
@@ -292,7 +331,16 @@ namespace CEGACompany
             source.maxDistance = 18f;
             float volume = id == HorrorEvents.Meow ? catLoudness : 0.35f;
             Play(source, clip, volume, false);
-            Logger.LogInfo("CEGA outcome: Uncanny.HallucinationStarted op=horror-" + id.ToString() + " stage=started reason=audio");
+            int pulses = HorrorEvents.SequenceCount(id);
+            if (pulses > 1)
+            {
+                pulseLeft = pulses - 1;
+                pulseGap = HorrorEvents.SequenceGap(id);
+                nextPulseAt = Time.time + pulseGap;
+                pulseSource = source;
+                pulseClip = clip;
+            }
+            Logger.LogInfo("CEGA outcome: Horror.Started op=horror-" + id.ToString() + " stage=started reason=audio pulses=" + pulses.ToString() + " sourceKind=footstep");
             return true;
         }
 
@@ -381,6 +429,7 @@ namespace CEGACompany
             source.maxDistance = 22f;
             float volume = sound == BaitSound.Footsteps || sound == BaitSound.Item ? 0.35f : catLoudness;
             Play(source, clip, volume, true);
+            baitActor = enemy.GetInstanceID();
             Logger.LogInfo("CEGA outcome: Uncanny.BaitPlayStarted op=bait-" + ((int)sound).ToString() + " stage=started sound=" + sound.ToString());
             if (sound == BaitSound.MeowDouble)
             {
@@ -578,10 +627,26 @@ namespace CEGACompany
         {
             LookMood();
             float fear = -1f;
-            if (fearMod != null)
+            if (fearLevel != null)
             {
-                StartOfRound round = StartOfRound.Instance;
-                if (round != null) fear = HorrorScale.Normalize(round.fearLevel, 0f, 1f, true);
+                try
+                {
+                    object host = fearLevel.IsStatic ? null : fearHost;
+                    if (fearLevel.IsStatic || host != null)
+                    {
+                        object rawFear = fearLevel.GetValue(host);
+                        if (rawFear is float) fear = HorrorScale.Normalize((float)rawFear, 0f, 1f, true);
+                    }
+                }
+                catch (Exception)
+                {
+                    fearLevel = null;
+                    if (!loggedRead)
+                    {
+                        loggedRead = true;
+                        Logger.LogInfo("CEGA outcome: Uncanny.AdapterStatus op=horror-adapter stage=failed reason=read");
+                    }
+                }
             }
             float insanity = -1f;
             if (insanityValue != null)
@@ -609,7 +674,7 @@ namespace CEGACompany
         {
             if (Time.time < nextMoodLook) return;
             nextMoodLook = Time.time + 5f;
-            if (insanityValue != null && fearMod != null) return;
+            if (insanityValue != null && fearLevel != null) return;
             if (!loggedAdapter)
             {
                 loggedAdapter = true;
@@ -620,6 +685,15 @@ namespace CEGACompany
             for (int i = 0; i < loaded.Length; i++)
             {
                 if (fearMod == null) fearMod = loaded[i].GetType("FearOverhauled.FearOverhauledMod");
+                if (fearMod != null && fearLevel == null)
+                {
+                    fearLevel = fearMod.GetField("fearLevel", BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+                    if (fearLevel != null && !fearLevel.IsStatic)
+                    {
+                        PropertyInfo instance = fearMod.GetProperty("Instance", BindingFlags.Public | BindingFlags.Static);
+                        if (instance != null) fearHost = instance.GetValue(null, null);
+                    }
+                }
                 if (insanityValue == null)
                 {
                     Type manager = loaded[i].GetType("InsanityMod.Managers.InsanityManager");
@@ -686,21 +760,149 @@ namespace CEGACompany
             if (Time.time < nextStepLook) return false;
             nextStepLook = Time.time + 2f;
             PlayerControllerB local = round == null ? null : round.localPlayerController;
-            if (local != null && local.movementAudio != null) stepClip = local.movementAudio.clip;
-            return stepClip != null;
+            if (local == null) return false;
+            if (footstepField == null) footstepField = typeof(PlayerControllerB).GetField("footstepSFX", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            if (footstepField == null) return false;
+            AudioClip[] clips = footstepField.GetValue(local) as AudioClip[];
+            if (clips == null) return false;
+            for (int i = 0; i < clips.Length; i++)
+            {
+                if (clips[i] == null) continue;
+                stepClip = clips[i];
+                return true;
+            }
+            return false;
+        }
+
+        void RefreshAudio()
+        {
+            CacheStep(StartOfRound.Instance);
+            Door();
+            CacheCats();
+            Breath();
+            Drop();
+            Once(ref crowbarClip, "Shovel", "hitSFX");
+            Once(ref flashClip, "FlashlightItem", "flashlightClips");
+            Once(ref radioClip, "WalkieTalkie", "startTransmissionSFX");
+            Once(ref ladderClip, "ExtensionLadderItem", "ladderExtendSFX");
+        }
+
+        bool[] ReadyMask()
+        {
+            bool[] ready = new bool[HorrorEvents.Count];
+            bool steps = stepClip != null;
+            ready[HorrorEvents.Footsteps] = steps;
+            ready[HorrorEvents.Run] = steps;
+            ready[HorrorEvents.Door] = doorClip != null;
+            ready[HorrorEvents.Meow] = meowClip != null;
+            ready[HorrorEvents.Drop] = dropClip != null;
+            ready[HorrorEvents.Flash] = flashClip != null;
+            ready[HorrorEvents.Radio] = radioClip != null;
+            ready[HorrorEvents.Ladder] = ladderClip != null;
+            ready[HorrorEvents.Crowbar] = crowbarClip != null;
+            ready[HorrorEvents.Breath] = breathClip != null;
+            bool playerReady = playerMesh != null && playerMesh.sharedMesh != null;
+            ready[HorrorEvents.Shadow] = playerReady;
+            ready[HorrorEvents.Silhouette] = playerReady;
+            ready[HorrorEvents.Employee] = playerReady;
+            ready[HorrorEvents.Vanish] = playerReady;
+            ready[HorrorEvents.Monster] = enemyMesh != null && enemyMesh.sharedMesh != null;
+            ready[HorrorEvents.Item] = itemMesh != null && itemMesh.sharedMesh != null;
+            return ready;
+        }
+
+        bool ShowCopy(int id, Vector3 spot, float life)
+        {
+            MeshFilter source = VisualSource(id);
+            MeshRenderer sourceRenderer = source == null ? null : source.GetComponent<MeshRenderer>();
+            if (source == null || source.sharedMesh == null || sourceRenderer == null)
+            {
+                Logger.LogInfo("CEGA outcome: Horror.Rejected op=horror-" + id.ToString() + " stage=failed reason=unsupported_asset");
+                return false;
+            }
+            if (phantom == null) phantom = new GameObject("CEGA Horror Visual");
+            if (phantom.GetComponent<Collider>() != null || phantom.GetComponent<NavMeshAgent>() != null) return false;
+            MeshFilter filter = phantom.GetComponent<MeshFilter>();
+            if (filter == null) filter = phantom.AddComponent<MeshFilter>();
+            MeshRenderer renderer = phantom.GetComponent<MeshRenderer>();
+            if (renderer == null) renderer = phantom.AddComponent<MeshRenderer>();
+            filter.sharedMesh = source.sharedMesh;
+            Material[] sourceMaterials = sourceRenderer.sharedMaterials;
+            Material[] copy = new Material[sourceMaterials == null ? 0 : sourceMaterials.Length];
+            for (int i = 0; i < copy.Length; i++)
+            {
+                if (sourceMaterials[i] == null) continue;
+                copy[i] = new Material(sourceMaterials[i]);
+                if ((id == HorrorEvents.Shadow || id == HorrorEvents.Silhouette) && copy[i].HasProperty("_Color"))
+                    copy[i].color = new Color(0.02f, 0.02f, 0.02f, 0.85f);
+            }
+            renderer.materials = copy;
+            phantom.transform.position = spot;
+            phantom.transform.localScale = id == HorrorEvents.Item ? Vector3.one * 0.6f : Vector3.one;
+            phantom.SetActive(true);
+            phantomKind = id;
+            phantomBorn = Time.time;
+            phantomUntil = Time.time + life;
+            return true;
+        }
+
+        void RefreshVisuals()
+        {
+            if (Time.time < nextMeshLook) return;
+            nextMeshLook = Time.time + 5f;
+            StartOfRound round = StartOfRound.Instance;
+            PlayerControllerB local = round == null ? null : round.localPlayerController;
+            if (local != null && local.thisPlayerModel != null)
+                playerMesh = local.thisPlayerModel.GetComponentInChildren<MeshFilter>();
+            RoundManager manager = RoundManager.Instance;
+            enemyMesh = null;
+            if (manager != null && manager.SpawnedEnemies != null)
+            {
+                for (int i = 0; i < manager.SpawnedEnemies.Count; i++)
+                {
+                    EnemyAI enemy = manager.SpawnedEnemies[i];
+                    if (enemy == null) continue;
+                    MeshFilter filter = enemy.GetComponentInChildren<MeshFilter>();
+                    if (filter != null && filter.sharedMesh != null) { enemyMesh = filter; break; }
+                }
+            }
+            itemMesh = null;
+            UnityEngine.Object[] items = UnityEngine.Object.FindObjectsOfType(typeof(GrabbableObject));
+            for (int i = 0; i < items.Length; i++)
+            {
+                GrabbableObject item = items[i] as GrabbableObject;
+                if (item == null) continue;
+                MeshFilter filter = item.GetComponentInChildren<MeshFilter>();
+                if (filter != null && filter.sharedMesh != null) { itemMesh = filter; break; }
+            }
+        }
+
+        MeshFilter VisualSource(int id)
+        {
+            if (id == HorrorEvents.Monster) return enemyMesh;
+            if (id == HorrorEvents.Item) return itemMesh;
+            return playerMesh;
+        }
+
+        public static int Lease(int instanceId)
+        {
+            if (current == null) return -1;
+            if (Time.time >= current.baitUntil) return 0;
+            if (current.baitActor == 0) return -1;
+            return current.baitActor == instanceId ? 1 : 0;
         }
 
         AudioClip ClipFor(int id)
         {
-            if (id == HorrorEvents.Footsteps) return CacheStep(StartOfRound.Instance) ? stepClip : null;
-            if (id == HorrorEvents.Run) return null;
+            if (id == HorrorEvents.Footsteps || id == HorrorEvents.Run) return CacheStep(StartOfRound.Instance) ? stepClip : null;
             if (id == HorrorEvents.Door) return Door();
             if (id == HorrorEvents.Meow)
             {
                 CacheCats();
                 return meowClip;
             }
-            if (id == HorrorEvents.Drop || id == HorrorEvents.Crowbar) return Drop();
+            if (id == HorrorEvents.Drop) return Drop();
+            if (id == HorrorEvents.Crowbar) return Once(ref crowbarClip, "Shovel", "hitSFX");
             if (id == HorrorEvents.Flash) return Once(ref flashClip, "FlashlightItem", "flashlightClips");
             if (id == HorrorEvents.Radio) return Once(ref radioClip, "WalkieTalkie", "startTransmissionSFX");
             if (id == HorrorEvents.Ladder) return Once(ref ladderClip, "ExtensionLadderItem", "ladderExtendSFX");
@@ -737,8 +939,16 @@ namespace CEGACompany
         AudioClip Breath()
         {
             if (breathClip != null) return breathClip;
-            HUDManager hud = HUDManager.Instance;
-            if (hud != null && hud.breathingUnderwaterAudio != null) breathClip = hud.breathingUnderwaterAudio.clip;
+            PlayerControllerB local = StartOfRound.Instance == null ? null : StartOfRound.Instance.localPlayerController;
+            if (local == null) return null;
+            if (breathField == null) breathField = typeof(PlayerControllerB).GetField("breathingSFX", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            if (breathField == null) return null;
+            AudioClip[] clips = breathField.GetValue(local) as AudioClip[];
+            if (clips != null)
+            {
+                for (int i = 0; i < clips.Length; i++) if (clips[i] != null) { breathClip = clips[i]; break; }
+            }
+            else breathClip = breathField.GetValue(local) as AudioClip;
             return breathClip;
         }
 

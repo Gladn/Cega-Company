@@ -22,10 +22,8 @@ namespace CEGACompany
         }
 
         private static readonly Dictionary<string, Bag> bags = new Dictionary<string, Bag>();
-        private static readonly Queue<byte[]> outbound = new Queue<byte[]>();
-        private static readonly Queue<ulong> outboundClient = new Queue<ulong>();
-        private static readonly Queue<TransferMark> outboundMark = new Queue<TransferMark>();
-        private sealed class TransferMark { public int Left; public int Op; public bool Playback; }
+        private static readonly VoiceTransferQueue outbound = new VoiceTransferQueue();
+        private static int lobbyGeneration;
         private static CustomMessagingManager handled;
         private static NetworkManager boundManager;
         private static int buffered;
@@ -58,8 +56,7 @@ namespace CEGACompany
                 announced = false;
                 bags.Clear();
                 buffered = 0;
-                outbound.Clear();
-                outboundClient.Clear();
+                outbound.CancelAll();
                 VoiceLibrary.EndConnection();
                 return;
             }
@@ -118,12 +115,15 @@ namespace CEGACompany
                 catch (Exception) { }
                 handled = null;
             }
+            outbound.CancelAll();
+            lobbyGeneration++;
         }
 
         private static void OnClientLeft(ulong clientId)
         {
             VoiceLibrary.ForgetClient(clientId);
             DropSender(clientId);
+            outbound.CancelPeer(clientId);
         }
 
         private static void RemoveBag(string key, Bag bag)
@@ -163,7 +163,9 @@ namespace CEGACompany
                 if (shelf[i].PeerId != VoiceLibrary.LocalPeer) continue;
                 byte[][] parts = VoiceLibrary.PackPhrase(shelf[i], 2, 0);
                 if (parts == null) continue;
-                Admit(NetworkManager.ServerClientId, parts, 0, false);
+                string ignored;
+                if (!outbound.Admit(NetworkManager.ServerClientId, lobbyGeneration, 0, false, parts, Time.unscaledTime, out ignored))
+                    NoteVoice("Voice.TransferRejected", ignored ?? "queue_full", 0);
             }
         }
 
@@ -173,7 +175,9 @@ namespace CEGACompany
             if (phrase == null || manager == null || !manager.IsListening || manager.IsServer) return;
             byte[][] parts = VoiceLibrary.PackPhrase(phrase, 2, 0);
             if (parts == null) return;
-            Admit(NetworkManager.ServerClientId, parts, 0, false);
+            string ignored;
+            if (!outbound.Admit(NetworkManager.ServerClientId, lobbyGeneration, 0, false, parts, Time.unscaledTime, out ignored))
+                NoteVoice("Voice.TransferRejected", ignored ?? "queue_full", 0);
         }
 
         private static void SendPlayback(byte[][] chunks)
@@ -184,58 +188,31 @@ namespace CEGACompany
             if (log == null) log = BepInEx.Logging.Logger.CreateLogSource("CEGA Mimic Balance");
             int op = VoiceProfile.CurrentPlaybackOp;
             int peers = 0;
+            int admitted = 0;
             for (int i = 0; i < clients.Count; i++)
             {
                 if (clients[i] == manager.LocalClientId) continue;
                 peers++;
-                if (!Admit(clients[i], chunks, op, true))
-                    log.LogInfo("CEGA outcome: Voice.TransferRejected op=voice-" + op.ToString() + " stage=failed reason=queue_full peers=" + peers.ToString());
+                string reason;
+                if (!outbound.Admit(clients[i], lobbyGeneration, op, true, chunks, Time.unscaledTime, out reason))
+                {
+                    log.LogInfo("CEGA outcome: Voice.TransferRejected op=voice-" + op.ToString() + " stage=failed reason=" + (reason ?? "queue_full"));
+                    continue;
+                }
+                admitted++;
             }
-            if (peers > 0) log.LogInfo("CEGA outcome: Mimic.VoiceQueued op=voice-" + op.ToString() + " stage=queued peers=" + peers.ToString() + " chunks=" + chunks.Length.ToString());
-        }
-
-        private static bool Admit(ulong clientId, byte[][] parts, int op, bool playback)
-        {
-            if (parts == null || parts.Length == 0) return false;
-            if (outbound.Count + parts.Length > 256) return false;
-            TransferMark mark = new TransferMark();
-            mark.Left = parts.Length;
-            mark.Op = op;
-            mark.Playback = playback;
-            for (int i = 0; i < parts.Length; i++)
-            {
-                outbound.Enqueue(parts[i]);
-                outboundClient.Enqueue(clientId);
-                outboundMark.Enqueue(mark);
-            }
-            return true;
-        }
-
-        private static void Enqueue(ulong clientId, byte[] payload)
-        {
-            if (payload == null || outbound.Count >= 256)
-            {
-                if (payload != null) NoteVoice("Voice.TransferRejected", "queue_full");
-                return;
-            }
-            TransferMark mark = new TransferMark();
-            mark.Left = 1;
-            outbound.Enqueue(payload);
-            outboundClient.Enqueue(clientId);
-            outboundMark.Enqueue(mark);
+            if (admitted > 0) log.LogInfo("CEGA outcome: Mimic.VoiceQueued op=voice-" + op.ToString() + " stage=queued peers=" + admitted.ToString() + " chunks=" + chunks.Length.ToString());
         }
 
         private static void Pump(NetworkManager manager)
         {
-            int sent = 0;
-            while (sent < 4 && outbound.Count > 0 && outboundClient.Count > 0 && outboundMark.Count > 0)
+            outbound.Pump(4, Time.unscaledTime, delegate(VoiceTransferQueue.Item item, byte[] payload)
             {
-                TransferMark mark = outboundMark.Dequeue();
-                if (Send(manager, outboundClient.Dequeue(), outbound.Dequeue())) mark.Left--;
-                if (mark.Playback && mark.Left == 0)
-                    NoteVoice("Mimic.VoiceSent", "sent", mark.Op);
-                sent++;
-            }
+                bool ok = Send(manager, item.Peer, payload);
+                if (!ok && item.Playback) NoteVoice("Voice.TransferRejected", "transport_failed", item.Op);
+                if (ok && item.Playback && item.Next + 1 >= item.Parts.Length) NoteVoice("Mimic.VoiceSent", "sent", item.Op);
+                return ok;
+            });
         }
 
         private static bool Send(NetworkManager manager, ulong clientId, byte[] payload)

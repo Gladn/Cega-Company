@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import { buffer } from 'node:stream/consumers'
+import yauzl from 'yauzl'
+import { createServer } from '../src/server.js'
+import { openStore } from '../src/store.js'
+
+const writeToken = 'write-token-0123456789'
+const adminToken = 'admin-token-0123456789'
+
+async function extract(zip) {
+  const archive = await new Promise((resolve, reject) => {
+    yauzl.fromBuffer(zip, { lazyEntries: true }, (error, file) => error ? reject(error) : resolve(file))
+  })
+  return new Promise((resolve, reject) => {
+    const files = new Map()
+    archive.on('error', reject)
+    archive.on('end', () => resolve(files))
+    archive.on('entry', entry => {
+      archive.openReadStream(entry, async (error, stream) => {
+        if (error) return reject(error)
+        try {
+          files.set(entry.fileName, (await buffer(stream)).toString('utf8'))
+          archive.readEntry()
+        } catch (caught) { reject(caught) }
+      })
+    })
+    archive.readEntry()
+  })
+}
+
+test('a typed outcome survives the local API, SQLite and ZIP', async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'cega-roundtrip-'))
+  const store = openStore(path.join(directory, 'diagnostics.sqlite'))
+  const server = createServer({ writeToken, adminToken, store, latestVersion: () => '1.113' })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const base = `http://127.0.0.1:${server.address().port}`
+  try {
+    const install = await fetch(base + '/api/v1/diagnostics/installs', {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + writeToken, 'content-type': 'application/json' },
+      body: JSON.stringify({ installId: 'install-000000000113', peerId: 'peer-00001' })
+    })
+    const token = (await install.json()).uploadToken
+    const posted = await fetch(base + '/api/v1/diagnostics/batches', {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        batchId: 'batch-000113',
+        sessionId: 'session-000113',
+        peerId: 'peer-00001',
+        productVersion: '1.113',
+        dropped: 0,
+        events: [{
+          eventId: 'event-000113',
+          sequence: 1,
+          level: 'Info',
+          source: 'CEGA',
+          message: 'voice stage selected',
+          utc: '2026-12-16T00:00:00Z',
+          schemaVersion: 2,
+          eventType: 'Mimic.MemoryApplied',
+          detail: { operationId: 'mem-1', action: 'pause', note: '76561198000000000' }
+        }]
+      })
+    })
+    assert.equal(posted.status, 200)
+    const view = await fetch(base + '/api/v1/admin/sessions/session-000113', {
+      headers: { authorization: 'Bearer ' + adminToken }
+    })
+    const saved = await view.json()
+    const detail = JSON.parse(saved.events[0].detail)
+    assert.equal(detail.operationId, 'mem-1')
+    assert.equal(detail.action, 'pause')
+    assert.equal(JSON.stringify(detail).includes('76561198000000000'), false)
+    const zip = await fetch(base + '/api/v1/admin/sessions/archive.zip', {
+      headers: { authorization: 'Bearer ' + adminToken }
+    })
+    assert.equal(zip.status, 200)
+    const files = await extract(Buffer.from(await zip.arrayBuffer()))
+    const lines = [...files.values()].filter((text) => text.includes('mem-1'))
+    assert.equal(lines.length > 0, true)
+    assert.equal(lines.join('\n').includes('76561198000000000'), false)
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+    store.close()
+  }
+})

@@ -69,4 +69,50 @@ namespace CEGACompany
             return name.StartsWith("eye", StringComparison.OrdinalIgnoreCase);
         }
     }
+
+    public sealed class RecoverySeries
+    {
+        public int Attempts;
+        public bool Exhausted;
+        public int Generation;
+        public float NextDue;
+        public bool TerminalNoted;
+
+        public bool Allow(float now, bool manual, int generation)
+        {
+            if (generation != Generation)
+            {
+                Generation = generation;
+                Attempts = 0;
+                Exhausted = false;
+                TerminalNoted = false;
+                NextDue = 0f;
+            }
+            if (manual) return true;
+            if (Exhausted) return false;
+            return now >= NextDue;
+        }
+
+        public string Fail(float now)
+        {
+            Attempts++;
+            if (Attempts >= 6)
+            {
+                Exhausted = true;
+                NextDue = float.PositiveInfinity;
+                return "exhausted";
+            }
+            float wait = Attempts == 1 ? 0.5f : Attempts == 2 ? 1f : Attempts == 3 ? 2f : Attempts == 4 ? 5f : 15f;
+            NextDue = now + wait;
+            return "failed";
+        }
+
+        public void Succeed()
+        {
+            Attempts = 0;
+            Exhausted = false;
+            TerminalNoted = false;
+            NextDue = 0f;
+        }
+    }
 }

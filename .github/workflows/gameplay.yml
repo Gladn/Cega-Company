@@ -12,6 +12,10 @@ on:
       - app/tests/Baboon.Tests.ps1
       - app/tests/VoicePolicy.Tests.ps1
       - app/tests/VoicePolicy.Harness.cs
+      - app/tests/VoiceTransfer.Tests.ps1
+      - app/tests/VoiceTransfer.Harness.cs
+      - app/tests/VoiceCodec.Tests.ps1
+      - app/tests/VoiceCodec.Harness.cs
       - app/tests/Baboon.Harness.cs
       - app/tests/Uncanny.Harness.cs
       - app/tests/BodyCam.Tests.ps1
@@ -29,6 +33,10 @@ on:
       - app/tests/Baboon.Tests.ps1
       - app/tests/VoicePolicy.Tests.ps1
       - app/tests/VoicePolicy.Harness.cs
+      - app/tests/VoiceTransfer.Tests.ps1
+      - app/tests/VoiceTransfer.Harness.cs
+      - app/tests/VoiceCodec.Tests.ps1
+      - app/tests/VoiceCodec.Harness.cs
       - app/tests/Baboon.Harness.cs
       - app/tests/Uncanny.Harness.cs
       - app/tests/BodyCam.Tests.ps1
@@ -70,3 +78,9 @@ jobs:
       - name: Creature voice policy fixture
         shell: pwsh
         run: ./app/tests/VoicePolicy.Tests.ps1
+      - name: Voice transfer queue fixture
+        shell: pwsh
+        run: ./app/tests/VoiceTransfer.Tests.ps1
+      - name: Voice codec fixture
+        shell: pwsh
+        run: ./app/tests/VoiceCodec.Tests.ps1

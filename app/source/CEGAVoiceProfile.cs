@@ -99,14 +99,14 @@ namespace CEGACompany
             if (VoiceLibrary.LastStatus == "delete-failed" && log != null) log.LogWarning("Voice library files could not be deleted.");
         }
 
-        internal static float Delay(bool masked)
+        internal static float Delay(EnemyAI enemy)
         {
+            bool masked = enemy is MaskedPlayerEnemy;
+            string profile = enemy == null ? "Neutral" : VoicePolicy.Profile(enemy.GetType().Name);
+            bool enabled = profilesEnabled == null || profilesEnabled.Value;
             float min = masked ? maskedMin.Value : otherMin.Value;
             float max = masked ? maskedMax.Value : otherMax.Value;
-            if (float.IsNaN(min) || float.IsInfinity(min)) min = masked ? 15f : 27.27f;
-            if (float.IsNaN(max) || float.IsInfinity(max)) max = masked ? 40.91f : 63.64f;
-            min = Math.Max(5f, Math.Min(300f, min)); max = Math.Max(min, Math.Min(300f, max));
-            return UnityEngine.Random.Range(min, max);
+            return VoicePolicy.AdjustVoiceInterval(profile, UnityEngine.Random.value, enabled, min, max);
         }
 
         private static void AttachVoice(object __instance, EnemyAI __0) { EnsureVoice(__instance, __0); }
@@ -146,14 +146,21 @@ namespace CEGACompany
             EnemyAI enemy = enemyField.GetValue(__instance) as EnemyAI;
             if (enemy == null) return false;
             VoiceSlot slot = voiceSlots.GetValue(enemy, delegate(EnemyAI key) { seenCreatures++; return new VoiceSlot(); });
-            if (Time.time < slot.NextAttempt) return false;
+            bool profilesOn = profilesEnabled == null || profilesEnabled.Value;
+            if (profilesOn && Time.time < slot.NextAttempt) return false;
             string speechProfile = VoicePolicy.Profile(enemy.GetType().Name);
-            if (profilesEnabled != null && profilesEnabled.Value)
+            if (profilesOn)
             {
                 VoicePolicy.Gate gate = CreatureVoiceState.Read(enemy);
-                if (!VoicePolicy.MayStart(speechProfile, gate.Known, gate.Stalking, gate.Attacking, false))
+                int bait = BaitBridge.State(enemy);
+                bool baitActive = bait == 1;
+                bool baitUnknown = bait < 0 && speechProfile == "Stealth";
+                if (baitUnknown || !VoicePolicy.MayStart(speechProfile, gate.Known, gate.Stalking, gate.Attacking, baitActive))
                 {
-                    string block = speechProfile == "Silent" ? "silent" : (gate.Known ? "state_blocked" : "ai_state_unknown");
+                    bool masked = enemy is MaskedPlayerEnemy;
+                    float again = VoicePolicy.AdjustVoiceInterval(speechProfile, UnityEngine.Random.value, true, masked ? maskedMin.Value : otherMin.Value, masked ? maskedMax.Value : otherMax.Value);
+                    slot.NextAttempt = Time.time + again;
+                    string block = baitUnknown ? "bait_state_unknown" : baitActive ? "bait_active" : speechProfile == "Silent" ? "silent" : (gate.Known ? "state_blocked" : "ai_state_unknown");
                     NoteBlocked(speechProfile, block);
                     return false;
                 }
@@ -236,7 +243,6 @@ namespace CEGACompany
             VoiceSlot slot = voiceSlots.GetValue(attempting, delegate(EnemyAI key) { return new VoiceSlot(); });
             slot.NextAttempt = Time.time + individual;
             slot.Attempts++;
-            slot.Plays++;
             float gap = sharedGap == null ? 9.09f : sharedGap.Value;
             if (float.IsNaN(gap) || float.IsInfinity(gap)) gap = 9.09f;
             nextVoice = Time.time + Math.Max(0f, Math.Min(60f, gap));
@@ -281,6 +287,11 @@ namespace CEGACompany
                 }
             }
             source.PlayOneShot(played, normalizeSample ? RecordingGain(played) : 1f);
+            if (attempting != null)
+            {
+                VoiceSlot slot = voiceSlots.GetValue(attempting, delegate(EnemyAI key) { return new VoiceSlot(); });
+                slot.Plays++;
+            }
             if (log != null && attempting is MaskedPlayerEnemy) log.LogInfo("CEGA outcome: Mimic.VoicePlayStarted op=voice-" + voiceOp.ToString() + " stage=started");
         }
 
