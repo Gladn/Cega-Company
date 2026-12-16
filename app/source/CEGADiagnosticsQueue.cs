@@ -171,6 +171,7 @@ namespace CEGACompany
                 || name == "Uncanny.HallucinationRejected" || name == "Uncanny.HallucinationStarted"
                 || name == "Uncanny.AdapterStatus" || name == "Voice.TransferRejected"
                 || name == "CreatureVoice.AdapterStatus" || name == "Horror.Rejected" || name == "Horror.Started"
+                || name == "Fear.SourceStatus" || name == "Voice.PlayResult" || name == "BodyCam.CullingStatus" || name == "CreatureVoice.Config"
                 || name == "BodyCam.RecoveryExhausted" || name == "Baboon.MovementResult" || name == "Carry.VisualReady"
                 || name == "Voice.TransferCompleted" || name == "Voice.TransferFailed" || name == "Voice.TransferExpired" || name == "Voice.TransferCancelled"
                 || name == "Horror.Ended" || name == "Baboon.PaceResult" || name == "BodyCam.RecoveryFailed" || name == "BodyCam.RecoveryCompleted"
@@ -186,7 +187,8 @@ namespace CEGACompany
                 || key == "action" || key == "enemyType" || key == "version" || key == "pulses" || key == "sourceKind"
                 || key == "plannedPulses" || key == "actualPulses" || key == "completed" || key == "cancelled"
                 || key == "expired" || key == "poolCapacity" || key == "held" || key == "free"
-                || key == "packetEpoch" || key == "currentEpoch";
+                || key == "packetEpoch" || key == "currentEpoch"
+                || key == "requestedBoostDb" || key == "appliedBoostDb" || key == "referenceVerified";
         }
 
         static bool IsWholeNumber(string key, string value)
@@ -194,7 +196,8 @@ namespace CEGACompany
             if (key != "attempts" && key != "pulses" && key != "chunks" && key != "peers" && key != "price" && key != "pack"
                 && key != "plannedPulses" && key != "actualPulses" && key != "completed" && key != "cancelled"
                 && key != "expired" && key != "poolCapacity" && key != "held" && key != "free"
-                && key != "packetEpoch" && key != "currentEpoch") return false;
+                && key != "packetEpoch" && key != "currentEpoch"
+                && key != "requestedBoostDb" && key != "appliedBoostDb") return false;
             if (string.IsNullOrEmpty(value) || (value.Length > 1 && value[0] == '0')) return false;
             for (int i = 0; i < value.Length; i++) if (value[i] < '0' || value[i] > '9') return false;
             return true;

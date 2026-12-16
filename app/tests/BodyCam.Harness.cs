@@ -62,6 +62,8 @@ static class BodyCamHarness
         Assert(success.Finish(true, 20f) == "succeeded" && success.Series.Attempts == 0, "A confirmed repair kept the failure");
         string missingTexture = BodyCamFeed.Readiness(true, true, false, true);
         Assert(missingTexture == BodyCamFeed.Readiness(true, true, false, true) && missingTexture == "texture_missing", "The same camera state had two names");
+        Assert(BodyCamFeed.KeepRenderers(4, 1, true) == 3 && BodyCamFeed.KeepRenderers(4, 1, false) == 0, "A destroyed target kept its renderer list");
+        Assert(BodyCamFeed.SafeTargetLabel(false) == "target_missing", "A missing target exposed its name");
         RecoveryDispatch repair = new RecoveryDispatch();
         for (int i = 0; i < 6; i++)
         {

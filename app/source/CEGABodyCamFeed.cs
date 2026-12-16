@@ -112,6 +112,20 @@ namespace CEGACompany
             return null;
         }
 
+        public static int KeepRenderers(int count, int destroyed, bool targetAlive)
+        {
+            if (!targetAlive) return 0;
+            if (count < 0) count = 0;
+            if (destroyed < 0) destroyed = 0;
+            if (destroyed > count) destroyed = count;
+            return count - destroyed;
+        }
+
+        public static string SafeTargetLabel(bool targetAlive)
+        {
+            return targetAlive ? "target_present" : "target_missing";
+        }
+
         public static string Readiness(bool receiverPresent, bool cameraEnabled, bool textureReady, bool rendererReady)
         {
             if (!receiverPresent || !cameraEnabled) return "receiver_off";

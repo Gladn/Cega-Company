@@ -33,6 +33,12 @@ static class UncannyHarness
         Assert(HorrorScale.Normalize(50f, 0f, 100f, true) == 0.5f, "Insanity percent");
         Assert(HorrorScale.Normalize(0.85f, 0f, 1f, true) == 0.85f, "Fear meter");
         Assert(HorrorScale.Level(0.19f) == 0 && HorrorScale.Level(0.20f) == 1, "Calm and unease");
+        HorrorScale.MoodReading zero = HorrorScale.MoodReading.FromRange(0f, 0f, 1f);
+        HorrorScale.MoodReading missing = HorrorScale.MoodReading.Unknown(HorrorScale.MoodStatus.MemberMissing);
+        Assert(zero.Valid && zero.Normalized == 0f && !missing.Valid, "Zero fear became missing");
+        HorrorScale.IntensityResult unavailable = HorrorScale.IntensityResult.From(missing, missing);
+        HorrorScale.IntensityResult calm = HorrorScale.IntensityResult.From(zero, zero);
+        Assert(!unavailable.Available && unavailable.Reason == "intensity_unavailable" && calm.Available && calm.Reason == "below_threshold", "Unknown intensity became a low value");
         Assert(HorrorScale.Level(0.40f) == 2 && HorrorScale.Level(0.60f) == 3 && HorrorScale.Level(0.80f) == 4, "Upper bands");
 
         HorrorMoment moment = new HorrorMoment();

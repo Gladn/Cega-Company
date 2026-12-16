@@ -16,6 +16,73 @@ namespace CEGACompany
             return t;
         }
 
+        public enum MoodStatus
+        {
+            Ready, PackageMissing, MemberMissing, InstanceWaiting, PlayerNotReady,
+            RoundInactive, ReadFailed, InvalidNumber, RangeUnverified, OutOfRange
+        }
+
+        public struct MoodReading
+        {
+            public MoodStatus Status;
+            public float Raw;
+            public float Normalized;
+            public bool Valid { get { return Status == MoodStatus.Ready; } }
+
+            public static MoodReading Unknown(MoodStatus status)
+            {
+                MoodReading reading = new MoodReading();
+                reading.Status = status;
+                reading.Raw = float.NaN;
+                reading.Normalized = -1f;
+                return reading;
+            }
+
+            public static MoodReading FromRange(float raw, float min, float max)
+            {
+                if (float.IsNaN(raw) || float.IsInfinity(raw)) return Unknown(MoodStatus.InvalidNumber);
+                float normalized = Normalize(raw, min, max, true);
+                if (normalized < 0f) return Unknown(MoodStatus.InvalidNumber);
+                if (raw < min - 0.0001f || raw > max + 0.0001f) return Unknown(MoodStatus.OutOfRange);
+                MoodReading reading = new MoodReading();
+                reading.Status = MoodStatus.Ready;
+                reading.Raw = raw;
+                reading.Normalized = normalized;
+                return reading;
+            }
+        }
+
+        public struct IntensityResult
+        {
+            public bool Available;
+            public float Value;
+            public int Level;
+            public string Reason;
+
+            public static IntensityResult Unavailable()
+            {
+                IntensityResult result = new IntensityResult();
+                result.Reason = "intensity_unavailable";
+                result.Level = -1;
+                result.Value = -1f;
+                return result;
+            }
+
+            public static IntensityResult From(MoodReading insanity, MoodReading fear)
+            {
+                if (!insanity.Valid && !fear.Valid) return Unavailable();
+                float value = insanity.Valid && fear.Valid
+                    ? 0.75f * insanity.Normalized + 0.25f * fear.Normalized
+                    : (insanity.Valid ? insanity.Normalized : fear.Normalized);
+                IntensityResult result = new IntensityResult();
+                result.Available = true;
+                result.Value = value;
+                result.Level = HorrorScale.Level(value);
+                result.Reason = result.Level <= 0 ? "below_threshold" : "ready";
+                return result;
+            }
+        }
+
         public static float Blend(float insanity, float fear)
         {
             bool hasInsanity = insanity >= 0f;
@@ -405,6 +472,15 @@ namespace CEGACompany
                 count++;
             }
             return count;
+        }
+
+        public bool ReleaseIdle(int slot)
+        {
+            if (slot < 0 || slot >= Owner.Length || !Held(slot)) return false;
+            State[slot] = "abandoned";
+            Owner[slot] = 0;
+            Deadline[slot] = 0f;
+            return true;
         }
 
         public int Cancel(bool includeShared)

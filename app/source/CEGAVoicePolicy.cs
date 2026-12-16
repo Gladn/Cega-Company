@@ -4,25 +4,29 @@ namespace CEGACompany
 {
     internal static class VoicePolicy
     {
-        internal const float StealthMin = 120f;
-        internal const float StealthMax = 240f;
-        internal const float SocialMin = 25f;
-        internal const float SocialMax = 60f;
-        internal const float AggressiveMin = 60f;
-        internal const float AggressiveMax = 120f;
-        internal const float ImpersonatorMin = 15f;
-        internal const float ImpersonatorMax = 40.91f;
-        internal const float NeutralMin = 27.27f;
-        internal const float NeutralMax = 63.64f;
+        internal const float StealthMin = 90f;
+        internal const float StealthMax = 180f;
+        internal const float SocialMin = 12f;
+        internal const float SocialMax = 30f;
+        internal const float AggressiveMin = 40f;
+        internal const float AggressiveMax = 90f;
+        internal const float ImpersonatorMin = 12f;
+        internal const float ImpersonatorMax = 30f;
+        internal const float NeutralMin = 18f;
+        internal const float NeutralMax = 40f;
+        internal const float SlimeMin = 20f;
+        internal const float SlimeMax = 45f;
 
         internal static string Profile(string typeName)
         {
             if (string.IsNullOrEmpty(typeName)) return "Neutral";
+            if (typeName == "BlobAI") return "Slime";
             if (Contains(typeName, "Masked")) return "Impersonator";
             if (Contains(typeName, "Flowerman") || Contains(typeName, "Bracken") || Contains(typeName, "DressGirl") || Contains(typeName, "Centipede")) return "Stealth";
             if (Contains(typeName, "HoarderBug") || Contains(typeName, "Baboon")) return "Social";
+            if (typeName == "PufferAI" || typeName == "ClaySurgeonAI" || typeName == "BushWolfAI") return "Neutral";
             if (Contains(typeName, "Crawler") || Contains(typeName, "ForestGiant") || Contains(typeName, "Nutcracker")) return "Aggressive";
-            if (Contains(typeName, "Blob") || Contains(typeName, "Hydrogere") || Contains(typeName, "ButlerBees") || Contains(typeName, "RedLocust") || Contains(typeName, "DocileLocust") || Contains(typeName, "Doublewing") || Contains(typeName, "FlowerSnake") || Contains(typeName, "Puffer") || Contains(typeName, "BushWolf") || Contains(typeName, "ClaySurgeon") || Contains(typeName, "SandWorm") || Contains(typeName, "GiantKiwi")) return "Silent";
+            if (Contains(typeName, "ButlerBees") || Contains(typeName, "RedLocust") || Contains(typeName, "DocileLocust") || Contains(typeName, "Doublewing") || Contains(typeName, "FlowerSnake") || Contains(typeName, "SandWorm") || Contains(typeName, "GiantKiwi") || Contains(typeName, "Hydrogere")) return "Silent";
             return "Neutral";
         }
 
@@ -49,6 +53,48 @@ namespace CEGACompany
         internal static bool HumanSpeech(string profile)
         {
             return profile != "Silent";
+        }
+
+        internal static float RetrySeconds(string reason)
+        {
+            if (reason == "silent") return 300f;
+            if (reason == "out_of_range" || reason == "no_player") return 8f;
+            if (reason == "no_sample") return 5f;
+            return 8f;
+        }
+
+        internal static class VoiceMatch
+        {
+            internal struct Result
+            {
+                public float Applied;
+                public bool HeadroomLimited;
+                public string Reason;
+            }
+
+            internal static float ClampBoostDb(float db)
+            {
+                if (float.IsNaN(db) || float.IsInfinity(db) || db < 0f) return 0f;
+                if (db > 2f) return 2f;
+                return db;
+            }
+
+            internal static Result Scale(float peak, float boostDb, bool mimic, bool validSpeech)
+            {
+                Result result = new Result();
+                result.Applied = 1f;
+                result.Reason = "match";
+                if (!validSpeech) { result.Reason = "no_activity"; return result; }
+                if (float.IsNaN(peak) || float.IsInfinity(peak) || peak <= 0f || peak > 1f) { result.Applied = 0f; result.Reason = "invalid"; return result; }
+                float boost = mimic ? (float)Math.Pow(10.0, ClampBoostDb(boostDb) / 20.0) : 1f;
+                float safe = 1f / peak;
+                float applied = boost < safe ? boost : safe;
+                if (applied < 1f) applied = 1f;
+                result.Applied = applied;
+                result.HeadroomLimited = applied + 0.0001f < boost;
+                result.Reason = result.HeadroomLimited ? "headroom_limited" : "match";
+                return result;
+            }
         }
 
         internal static bool MayStart(string profile, bool stateKnown, bool stalking, bool attacking, bool baitPlaying)
@@ -145,7 +191,8 @@ namespace CEGACompany
             if (unit > 1f) unit = 1f;
             float min;
             float max;
-            if (profile == "Stealth") { min = StealthMin; max = StealthMax; }
+            if (profile == "Slime") { min = SlimeMin; max = SlimeMax; }
+            else if (profile == "Stealth") { min = StealthMin; max = StealthMax; }
             else if (profile == "Social") { min = SocialMin; max = SocialMax; }
             else if (profile == "Aggressive") { min = AggressiveMin; max = AggressiveMax; }
             else if (profile == "Impersonator") { min = ImpersonatorMin; max = ImpersonatorMax; }

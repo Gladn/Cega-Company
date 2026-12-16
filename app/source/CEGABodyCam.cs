@@ -20,6 +20,7 @@ namespace CEGACompany
         private static FieldInfo currentPlayer;
         private static FieldInfo allBodyCams;
         private static FieldInfo renderersToHide;
+        private static FieldInfo actualTarget;
         private static FieldInfo monitorRenderer;
         private static FieldInfo monitorMaterialIndex;
         private static FieldInfo monitorDisabledMaterial;
@@ -76,6 +77,7 @@ namespace CEGACompany
             currentPlayer = AccessTools.Field(component, "currentPlayer");
             allBodyCams = AccessTools.Field(component, "AllBodyCams");
             renderersToHide = AccessTools.Field(component, "currentRenderersToHide");
+            actualTarget = AccessTools.Field(component, "currentActualTarget");
             monitorRenderer = AccessTools.Field(component, "MonitorRenderer");
             monitorMaterialIndex = AccessTools.Field(component, "MonitorMaterialIndex");
             monitorDisabledMaterial = AccessTools.Field(component, "MonitorDisabledMaterial");
@@ -101,7 +103,9 @@ namespace CEGACompany
                 || externalMaterial == null)
                 throw new MissingMemberException("OpenBodyCams 3.0.13 body cam API was not found.");
             betterMonitors = compatibility == null ? null : AccessTools.Property(compatibility, "BetterMonitorsEnabled");
+            MethodInfo culling = AccessTools.Method(component, "ApplyCullingOverrides");
             harmony = new Harmony("cega.company.bodycam");
+            if (culling != null) harmony.Patch(culling, prefix: new HarmonyMethod(typeof(BodyCam), "PrepareCulling"));
             try
             {
             harmony.Patch(place, postfix: new HarmonyMethod(typeof(BodyCam), "UseLargeRightMonitor"));
@@ -354,6 +358,24 @@ namespace CEGACompany
         static void Cam(string type, string stage, string reason)
         {
             if (telemetry != null) telemetry.LogInfo("CEGA outcome: " + type + " op=cam-" + recoverOp.ToString() + " stage=" + stage + " reason=" + reason);
+        }
+
+        static void PrepareCulling(object __instance)
+        {
+            if (__instance == null || renderersToHide == null) return;
+            Renderer[] list = renderersToHide.GetValue(__instance) as Renderer[];
+            Transform actual = actualTarget == null ? null : actualTarget.GetValue(__instance) as Transform;
+            int count = list == null ? 0 : list.Length;
+            int destroyed = 0;
+            if (list != null) for (int i = 0; i < list.Length; i++) if (list[i] == null) destroyed++;
+            int keep = BodyCamFeed.KeepRenderers(count, destroyed, actual != null);
+            if (keep == count) return;
+            Renderer[] compact = new Renderer[keep];
+            int write = 0;
+            if (actual != null && list != null)
+                for (int i = 0; i < list.Length; i++) if (list[i] != null) compact[write++] = list[i];
+            renderersToHide.SetValue(__instance, compact);
+            if (telemetry != null) telemetry.LogInfo("CEGA outcome: BodyCam.CullingStatus op=cam-cull stage=pre reason=" + BodyCamFeed.SafeTargetLabel(actual != null) + " destroyed=" + destroyed.ToString());
         }
 
         static string ObserveFingerprint(Behaviour cam)

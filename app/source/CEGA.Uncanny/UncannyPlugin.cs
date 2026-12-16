@@ -349,8 +349,9 @@ namespace CEGACompany
                 UncannyStats.RecordGate(gate);
                 return;
             }
-            float intensity = ReadIntensity();
-            int level = HorrorScale.Level(intensity);
+            HorrorScale.IntensityResult intensity = ReadIntensity(round, local);
+            if (!intensity.Available) return;
+            int level = intensity.Level;
             if (level <= 0) { UncannyStats.RecordGate(HorrorGateReason.NoIntensity); return; }
             if (now < nextHorrorRetry || now - nextHorror < HorrorEvents.Gap(level))
             {
@@ -361,7 +362,7 @@ namespace CEGACompany
             RefreshAudio();
             RefreshVisuals();
             bool[] ready = ReadyMask();
-            int id = HorrorEvents.PickReady(intensity, NextRoll(), horrorAudio.Value, horrorVisual.Value, eligible, ready);
+            int id = HorrorEvents.PickReady(intensity.Value, NextRoll(), horrorAudio.Value, horrorVisual.Value, eligible, ready);
             if (id < 0)
             {
                 nextHorrorRetry = now + HorrorEvents.FailureWait(1);
@@ -517,7 +518,9 @@ namespace CEGACompany
             AudioSource source = FreeVoice();
             if (source == null)
             {
-                Logger.LogInfo("CEGA outcome: Uncanny.BaitRejected op=bait-" + ((int)sound).ToString() + " stage=failed reason=pool_exhausted");
+                int freeVoices = leases == null ? 0 : leases.FreeCount();
+                int heldVoices = voices == null ? 0 : voices.Length - freeVoices;
+                Logger.LogInfo("CEGA outcome: Uncanny.BaitRejected op=bait-" + ((int)sound).ToString() + " stage=failed reason=" + PoolReason() + " held=" + heldVoices.ToString() + " free=" + freeVoices.ToString());
                 return false;
             }
             source.transform.SetParent(rig.transform, true);
@@ -724,31 +727,25 @@ namespace CEGACompany
             return false;
         }
 
-        float ReadIntensity()
+        FieldInfo vanillaFear;
+
+        HorrorScale.MoodReading ReadFear(StartOfRound round, PlayerControllerB local)
+        {
+            if (round == null || local == null || local.isPlayerDead || !local.isPlayerControlled)
+                return HorrorScale.MoodReading.Unknown(HorrorScale.MoodStatus.PlayerNotReady);
+            if (vanillaFear == null)
+                vanillaFear = typeof(StartOfRound).GetField("fearLevel", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            if (vanillaFear == null || vanillaFear.FieldType != typeof(float))
+                return HorrorScale.MoodReading.Unknown(HorrorScale.MoodStatus.MemberMissing);
+            object raw = vanillaFear.GetValue(round);
+            if (!(raw is float)) return HorrorScale.MoodReading.Unknown(HorrorScale.MoodStatus.InvalidNumber);
+            return HorrorScale.MoodReading.FromRange((float)raw, 0f, 1f);
+        }
+
+        HorrorScale.IntensityResult ReadIntensity(StartOfRound round, PlayerControllerB local)
         {
             LookMood();
-            float fear = -1f;
-            if (fearLevel != null)
-            {
-                try
-                {
-                    object host = fearLevel.IsStatic ? null : fearHost;
-                    if (fearLevel.IsStatic || host != null)
-                    {
-                        object rawFear = fearLevel.GetValue(host);
-                        if (rawFear is float) fear = HorrorScale.Normalize((float)rawFear, 0f, 1f, true);
-                    }
-                }
-                catch (Exception)
-                {
-                    fearLevel = null;
-                    if (!loggedRead)
-                    {
-                        loggedRead = true;
-                        Logger.LogInfo("CEGA outcome: Uncanny.AdapterStatus op=horror-adapter stage=failed reason=read");
-                    }
-                }
-            }
+            HorrorScale.MoodReading fear = ReadFear(round, local);
             float insanity = -1f;
             if (insanityValue != null)
             {
@@ -768,7 +765,11 @@ namespace CEGACompany
                     }
                 }
             }
-            return HorrorScale.Blend(insanity, fear);
+            HorrorScale.MoodReading fearReading = fear;
+            HorrorScale.MoodReading insanityReading = insanity >= 0f
+                ? HorrorScale.MoodReading.FromRange(insanity * 100f, 0f, 100f)
+                : HorrorScale.MoodReading.Unknown(HorrorScale.MoodStatus.PackageMissing);
+            return HorrorScale.IntensityResult.From(insanityReading, fearReading);
         }
 
         void LookMood()
@@ -1345,11 +1346,59 @@ namespace CEGACompany
 
         AudioSource FreeVoice()
         {
+            ReclaimIdle();
+            AudioSource free = FindFree();
+            if (free != null) return free;
+            RepairVoices();
+            return FindFree();
+        }
+
+        AudioSource FindFree()
+        {
+            if (voices == null) return null;
             for (int i = 0; i < voices.Length; i++)
             {
                 if (voices[i] != null && voices[i] != pendingSource && (leases == null || !leases.Held(i)) && !voices[i].isPlaying) return voices[i];
             }
             return null;
+        }
+
+        void ReclaimIdle()
+        {
+            if (leases == null || voices == null) return;
+            for (int i = 0; i < voices.Length; i++)
+            {
+                bool playing = voices[i] != null && voices[i].isPlaying;
+                if (leases.Held(i) && !playing && voices[i] != pulseSource && voices[i] != pendingSource) leases.ReleaseIdle(i);
+            }
+        }
+
+        void RepairVoices()
+        {
+            if (rig == null || voices == null) return;
+            for (int i = 0; i < voices.Length; i++)
+            {
+                if (voices[i] != null) continue;
+                GameObject child = new GameObject("CEGA Uncanny Voice");
+                child.transform.SetParent(rig.transform, false);
+                AudioSource source = child.AddComponent<AudioSource>();
+                source.playOnAwake = false;
+                source.loop = false;
+                source.spatialBlend = 1f;
+                source.rolloffMode = AudioRolloffMode.Linear;
+                source.minDistance = 2f;
+                source.maxDistance = 18f;
+                source.dopplerLevel = 0f;
+                voices[i] = source;
+                if (leases != null) leases.ReleaseIdle(i);
+            }
+        }
+
+        string PoolReason()
+        {
+            int present = 0;
+            if (voices != null) for (int i = 0; i < voices.Length; i++) if (voices[i] != null) present++;
+            return present == 0 ? "pool_unavailable" : "pool_exhausted";
         }
 
         static void Play(AudioSource source, AudioClip clip, float volume, bool bait)

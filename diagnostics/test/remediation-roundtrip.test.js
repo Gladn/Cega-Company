@@ -99,6 +99,10 @@ test('a typed outcome survives the local API, SQLite and ZIP', async () => {
       assert.equal(lease.free, 4)
       assert.equal(voice.packetEpoch, 1)
       assert.equal(voice.currentEpoch, 2)
+      const played = saved.events.map(readDetail).find((detail) => detail && detail.operationId === 'voice-match')
+      assert.equal(played.requestedBoostDb, 1)
+      assert.equal(played.appliedBoostDb, 1)
+      assert.equal(played.referenceVerified, 'false')
     }
     const zip = await fetch(base + '/api/v1/admin/sessions/archive.zip', {
       headers: { authorization: 'Bearer ' + adminToken }
@@ -112,6 +116,7 @@ test('a typed outcome survives the local API, SQLite and ZIP', async () => {
     if (process.env.CEGA_CSHARP_BATCH) {
       assert.equal(archive.includes('plannedPulses'), true)
       assert.equal(archive.includes('currentEpoch'), true)
+      assert.equal(archive.includes('requestedBoostDb'), true)
     }
   } finally {
     await new Promise((resolve) => server.close(resolve))

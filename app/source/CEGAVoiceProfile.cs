@@ -14,7 +14,8 @@ namespace CEGACompany
 {
     internal static class VoiceProfile
     {
-        private static ConfigEntry<float> maskedMin, maskedMax, otherMin, otherMax, sharedGap;
+        private static ConfigEntry<float> maskedMin, maskedMax, otherMin, otherMax, sharedGap, mimicBoostDb;
+        private static ConfigEntry<string> playbackMode;
         private static ConfigEntry<bool> profilesEnabled;
         private static ConfigEntry<bool> hideMasks, normalizeRecordings, libraryEnabled, libraryPersist, libraryDelete;
         private static ConfigEntry<int> libraryAge;
@@ -40,13 +41,15 @@ namespace CEGACompany
         internal static void Configure(ConfigFile config, ManualLogSource logger)
         {
             log = logger;
-            maskedMin = config.Bind("Voices", "MaskedMinimumSeconds", 15f, "Minimum Masked voice attempt interval.");
-            maskedMax = config.Bind("Voices", "MaskedMaximumSeconds", 40.91f, "Maximum Masked voice attempt interval.");
-            otherMin = config.Bind("Voices", "OtherMinimumSeconds", 27.27f, "Minimum interval for other enabled creatures.");
-            otherMax = config.Bind("Voices", "OtherMaximumSeconds", 63.64f, "Maximum interval for other enabled creatures.");
+            maskedMin = config.Bind("Voices", "MaskedMinimumSeconds", 12f, "Minimum Masked voice attempt interval.");
+            maskedMax = config.Bind("Voices", "MaskedMaximumSeconds", 30f, "Maximum Masked voice attempt interval.");
+            otherMin = config.Bind("Voices", "OtherMinimumSeconds", 18f, "Minimum interval for other enabled creatures.");
+            otherMax = config.Bind("Voices", "OtherMaximumSeconds", 40f, "Maximum interval for other enabled creatures.");
             sharedGap = config.Bind("Voices", "SharedMinimumGapSeconds", 9.09f, "Minimum gap between successful voice samples on this client.");
             profilesEnabled = config.Bind("VoiceProfiles", "Enabled", true, "Use creature speech profiles. SharedMinimumGapSeconds still applies after every successful sample.");
-            normalizeRecordings = config.Bind("Voices", "NormalizeRecordings", true, "Match the level of recorded player voices during creature playback.");
+            playbackMode = config.Bind("Voices", "PlaybackMode", "MatchPlayer", "MatchPlayer keeps the original voice. LegacyNormalize is the old fixed-level option.");
+            mimicBoostDb = config.Bind("Voices", "MimicBoostDb", 1f, "Extra mimic loudness in decibels, from 0 to 2.");
+            normalizeRecordings = config.Bind("Voices", "NormalizeRecordings", false, "Legacy fixed-level playback. Ignored while PlaybackMode is MatchPlayer.");
             libraryEnabled = config.Bind("VoiceLibrary", "Enabled", true, "Keep short mimic phrases on this computer between sessions.");
             libraryPersist = config.Bind("VoiceLibrary", "PersistAcrossSessions", true, "Write crew phrases to disk. Requires VoiceLibrary/Enabled. Each speaker keeps their own voice, and the host keeps the shared shelf.");
             libraryDelete = config.Bind("VoiceLibrary", "DeleteOnDisable", true, "Delete the local voice library when VoiceLibrary/Enabled is false.");
@@ -122,11 +125,10 @@ namespace CEGACompany
                 source.rolloffMode = AudioRolloffMode.Linear;
                 source.minDistance = 2f; source.maxDistance = VoiceRange;
                 source.dopplerLevel = 0f;
-                source.volume = ReferenceVolume;
+                source.volume = 1f;
+                source.pitch = 1f;
                 emitter.Source = source;
             }
-            if (enemy.creatureVoice != null)
-                emitter.Source.outputAudioMixerGroup = enemy.creatureVoice.outputAudioMixerGroup;
             voiceField.SetValue(behaviour, emitter.Source);
         }
         private sealed class VoiceSlot
@@ -149,7 +151,7 @@ namespace CEGACompany
             if (enemy == null) return false;
             VoiceSlot slot = voiceSlots.GetValue(enemy, delegate(EnemyAI key) { seenCreatures++; return new VoiceSlot(); });
             bool profilesOn = profilesEnabled == null || profilesEnabled.Value;
-            if (profilesOn && Time.time < slot.NextAttempt) { VoicePolicy.Speech.Deny("cooldown"); return false; }
+            if (profilesOn && Time.time < slot.NextAttempt) { VoicePolicy.Speech.Deny("cooldown_local"); return false; }
             string speechProfile = VoicePolicy.Profile(enemy.GetType().Name);
             if (profilesOn)
             {
@@ -159,9 +161,7 @@ namespace CEGACompany
                 bool baitUnknown = bait < 0 && speechProfile == "Stealth";
                 if (baitUnknown || !VoicePolicy.MayStart(speechProfile, gate.Known, gate.Stalking, gate.Attacking, baitActive))
                 {
-                    bool masked = enemy is MaskedPlayerEnemy;
-                    float again = VoicePolicy.AdjustVoiceInterval(speechProfile, UnityEngine.Random.value, true, masked ? maskedMin.Value : otherMin.Value, masked ? maskedMax.Value : otherMax.Value);
-                    slot.NextAttempt = Time.time + again;
+                    slot.NextAttempt = Time.time + VoicePolicy.RetrySeconds(speechProfile == "Silent" ? "silent" : "state_unknown");
                     string block = baitUnknown ? "bait_state_unknown" : baitActive ? "bait_active" : speechProfile == "Silent" ? "silent" : (gate.Known ? "state_blocked" : "ai_state_unknown");
                     NoteBlocked(speechProfile, block);
                     VoicePolicy.Speech.Deny(block);
@@ -242,19 +242,17 @@ namespace CEGACompany
                 }
             }
             SampleTaken(__result, ref __1);
-            if (fromLibrary) normalizeSample = normalizeRecordings.Value;
+                if (fromLibrary) normalizeSample = LegacyNormalize();
         }
         private static void SampleTaken(bool __result, ref bool shouldDestroyAfterPlay)
         {
             if (!__result || attempting == null) return;
             // Skinwalkers consumes recorded samples; custom sounds stay in its cache.
             archiveSample = shouldDestroyAfterPlay;
-            normalizeSample = normalizeRecordings.Value && shouldDestroyAfterPlay;
+            normalizeSample = LegacyNormalize() && shouldDestroyAfterPlay;
             string profile = VoicePolicy.Profile(attempting.GetType().Name);
-            bool masked = attempting is MaskedPlayerEnemy;
-            float individual = VoicePolicy.AdjustVoiceInterval(profile, UnityEngine.Random.value, profilesEnabled == null || profilesEnabled.Value, masked ? maskedMin.Value : otherMin.Value, masked ? maskedMax.Value : otherMax.Value);
             VoiceSlot slot = voiceSlots.GetValue(attempting, delegate(EnemyAI key) { return new VoiceSlot(); });
-            slot.NextAttempt = Time.time + individual;
+            slot.NextAttempt = Time.time;
             slot.Attempts++;
             float gap = sharedGap == null ? 9.09f : sharedGap.Value;
             if (float.IsNaN(gap) || float.IsInfinity(gap)) gap = 9.09f;
@@ -297,7 +295,23 @@ namespace CEGACompany
                 }
             }
             if (source == null || played == null) return;
-            source.PlayOneShot(played, normalizeSample ? RecordingGain(played) : 1f);
+            bool matchPlayer = !LegacyNormalize();
+            float scale = 1f;
+            if (matchPlayer)
+            {
+                float peak;
+                bool known = TryPeak(played, out peak);
+                if (known)
+                {
+                    VoicePolicy.VoiceMatch.Result matched = VoicePolicy.VoiceMatch.Scale(peak, mimicBoostDb == null ? 1f : mimicBoostDb.Value, attempting is MaskedPlayerEnemy, true);
+                    if (matched.Applied <= 0f) return;
+                    scale = matched.Applied;
+                }
+            }
+            else if (normalizeSample) scale = RecordingGain(played);
+            source.pitch = 1f;
+            source.volume = 1f;
+            source.PlayOneShot(played, scale);
             if (attempting != null) VoicePolicy.Speech.Start(VoicePolicy.Profile(attempting.GetType().Name));
             if (attempting != null)
             {
@@ -417,6 +431,38 @@ namespace CEGACompany
             if (round != null && round.voiceChatModule != null && round.voiceChatModule.LocalPlayerName != null)
                 localName = round.voiceChatModule.LocalPlayerName;
             return VoiceLibrary.PeerForRecording(clip == null ? null : clip.name, VoiceLibrary.LocalPeer, localName);
+        }
+
+        static bool LegacyNormalize()
+        {
+            return playbackMode != null && playbackMode.Value == "LegacyNormalize" && normalizeRecordings != null && normalizeRecordings.Value;
+        }
+
+        static readonly Dictionary<int, float> peaks = new Dictionary<int, float>();
+
+        static bool TryPeak(AudioClip clip, out float peak)
+        {
+            peak = 0f;
+            if (clip == null) return false;
+            int id = clip.GetInstanceID();
+            if (peaks.TryGetValue(id, out peak)) return true;
+            if (clip.loadState != AudioDataLoadState.Loaded || clip.samples <= 0 || clip.channels < 1) return false;
+            float[] block = new float[Math.Min(clip.samples, 1024) * clip.channels];
+            for (int offset = 0; offset < clip.samples; offset += 1024)
+            {
+                if (!clip.GetData(block, offset)) return false;
+                int count = Math.Min(1024, clip.samples - offset) * clip.channels;
+                for (int index = 0; index < count; index++)
+                {
+                    float value = block[index];
+                    if (float.IsNaN(value) || float.IsInfinity(value)) return false;
+                    float abs = value < 0f ? -value : value;
+                    if (abs > peak) peak = abs;
+                }
+            }
+            if (peaks.Count > 64) peaks.Clear();
+            peaks[id] = peak;
+            return true;
         }
 
         private static float RecordingGain(AudioClip clip)
