@@ -30,6 +30,24 @@ namespace CEGACompany
             return ReadInt(packet, 8);
         }
 
+        internal static byte[] EpochPacket(int epoch)
+        {
+            byte[] packet = new byte[8];
+            packet[0] = 1;
+            packet[1] = 4;
+            packet[4] = (byte)(epoch & 255);
+            packet[5] = (byte)((epoch >> 8) & 255);
+            packet[6] = (byte)((epoch >> 16) & 255);
+            packet[7] = (byte)((epoch >> 24) & 255);
+            return packet;
+        }
+
+        internal static int ReadEpoch(byte[] packet)
+        {
+            if (packet == null || packet.Length < 8 || packet[1] != 4) return 0;
+            return ReadInt(packet, 4);
+        }
+
         internal static int HeaderBytes(int kind, bool first, int nameLength)
         {
             int size = kind == 3 ? 24 : 20;
@@ -71,6 +89,7 @@ namespace CEGACompany
             int kind = packet[1];
             if (packet[0] == 1 && kind == 3) return "protocol_incompatible";
             if (kind == 1) return packet[0] == 1 ? null : "protocol_incompatible";
+            if (kind == 4) return packet[0] == 1 && packet.Length >= 8 ? null : "malformed_header";
             if (kind == 2)
             {
                 if (packet[0] != 1 || packet.Length < 20) return "malformed_header";
@@ -245,6 +264,28 @@ namespace CEGACompany
         static int ReadInt(byte[] packet, int cursor)
         {
             return (packet[cursor] & 255) | ((packet[cursor + 1] & 255) << 8) | ((packet[cursor + 2] & 255) << 16) | ((packet[cursor + 3] & 255) << 24);
+        }
+    }
+
+    internal static class VoiceEpoch
+    {
+        internal static int Advance(int current)
+        {
+            if (current < 0) return 1;
+            return current + 1;
+        }
+
+        internal static int Adopt(int localCounter, int announced)
+        {
+            if (announced > 0) return announced;
+            return 0;
+        }
+
+        internal static string Decide(int currentEpoch, int packetEpoch)
+        {
+            if (currentEpoch <= 0) return "epoch_unknown";
+            if (packetEpoch != currentEpoch) return "stale_epoch";
+            return null;
         }
     }
 

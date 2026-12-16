@@ -88,6 +88,17 @@ namespace CEGACompany
             if (PlaybackLedger.Claim(42UL, 10, 1f, 2f) != null) return Fail("bind");
             if (PlaybackLedger.Claim(42UL, 11, 1f, 3f) != "stale_actor") return Fail("old actor");
             if (PlaybackLedger.Claim(42UL, 11, 3f, 3f) != null) return Fail("new actor");
+            int previousEpoch = VoiceEpoch.Advance(0);
+            int sharedEpoch = VoiceEpoch.Advance(previousEpoch);
+            int hostEpoch = VoiceEpoch.Adopt(3, sharedEpoch);
+            int clientEpoch = VoiceEpoch.Adopt(1, sharedEpoch);
+            if (hostEpoch != sharedEpoch || clientEpoch != sharedEpoch) return Fail("epoch sync");
+            byte[] liveKey = VoiceWire.KeyFor(3, new byte[16], 7, clientEpoch);
+            byte[] livePacket = VoiceWire.BuildChunk(3, 0, 1, liveKey, 7, 42UL, name, 5L, 16000, 2, samples, 0, 2);
+            if (VoiceEpoch.Decide(clientEpoch, VoiceWire.ReadGeneration(livePacket)) != null) return Fail("current epoch");
+            if (VoiceEpoch.Decide(clientEpoch, previousEpoch) != "stale_epoch") return Fail("old round");
+            byte[] epochPacket = VoiceWire.EpochPacket(sharedEpoch);
+            if (VoiceWire.Reject(epochPacket) != null || VoiceWire.ReadEpoch(epochPacket) != sharedEpoch) return Fail("epoch packet");
             Console.WriteLine("PASS");
             return 0;
         }

@@ -55,6 +55,11 @@ static class BodyCamHarness
         unseen.ActualKnown = false;
         unseen.TargetMatches = false;
         Assert(BodyCamFeed.TechnicalReason(unseen) == "target_unverified", "An unread target is not success");
+        RecoveryDispatch success = new RecoveryDispatch();
+        Assert(success.Admit("watchdog", false, true, "texture_missing", 1, 0f), "A broken feed did not enter recovery");
+        Assert(success.Finish(false, 0f) == "failed" && success.Series.Attempts == 1, "A failed watchdog did not spend one attempt");
+        Assert(success.Admit("watchdog", false, true, "texture_missing", 1, 20f), "A later break was blocked");
+        Assert(success.Finish(true, 20f) == "succeeded" && success.Series.Attempts == 0, "A confirmed repair kept the failure");
         RecoveryDispatch repair = new RecoveryDispatch();
         for (int i = 0; i < 6; i++)
         {

@@ -63,6 +63,30 @@ namespace CEGACompany
 
         // A delayed price sync is valid only for the generation that scheduled it.
         // A drop bumps the generation, so the old coroutine must not send the carried price.
+        public struct DropStep
+        {
+            public bool DoSpawn;
+            public bool DoPrice;
+            public bool DoFall;
+            public bool DoSync;
+            public bool PriceFailed;
+            public string Reason;
+        }
+
+        public static DropStep Advance(bool spawned, bool priced, bool priceFailed, bool fell, bool synced, int expected, int actual)
+        {
+            DropStep step = new DropStep();
+            step.DoSpawn = !spawned;
+            step.DoPrice = spawned && !priced && !priceFailed;
+            step.PriceFailed = step.DoPrice && actual != expected;
+            step.Reason = step.PriceFailed ? "price_mismatch" : null;
+            bool pricedNow = priced || (step.DoPrice && !step.PriceFailed);
+            bool failedNow = priceFailed || step.PriceFailed;
+            step.DoFall = spawned && !fell;
+            step.DoSync = pricedNow && !failedNow && !synced;
+            return step;
+        }
+
         public static int DelayedScrapValue(int scheduledGeneration, int currentGeneration, int liveValue)
         {
             if (scheduledGeneration != currentGeneration) return -1;

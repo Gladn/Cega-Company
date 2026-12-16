@@ -230,9 +230,21 @@ namespace CEGACompany
             bool horror = horrorEnabled.Value;
             bool bait = baitEnabled.Value;
             bool memory = memoryEnabled.Value;
-            if (!horror) ReleasePulses();
+            if (!horror)
+            {
+                ReleasePulses();
+                if (leases != null) leases.Cancel(false);
+            }
+            if (!bait)
+            {
+                pendingSource = null;
+                pendingClip = null;
+                pendingEnemy = null;
+                if (leases != null) leases.CancelShared();
+            }
             if (!horror && !bait && !memory)
             {
+                if (leases != null) leases.Cancel(true);
                 ReleaseOwnedMaterials();
                 return;
             }
@@ -251,11 +263,29 @@ namespace CEGACompany
             }
             if (pendingSource != null && now >= pendingAt)
             {
-                if (pendingEnemy != null) pendingSource.transform.position = pendingEnemy.transform.position;
-                Play(pendingSource, pendingClip, catLoudness, true);
+                int pendingSlot = VoiceSlot(pendingSource);
+                if (leases != null && leases.NotePlay(pendingSlot, audioGeneration))
+                {
+                    if (pendingEnemy != null) pendingSource.transform.position = pendingEnemy.transform.position;
+                    Play(pendingSource, pendingClip, catLoudness, true);
+                    Logger.LogInfo("CEGA outcome: Uncanny.BaitPlayStarted op=bait-pulse stage=started pulses=" + leases.Actual[pendingSlot].ToString());
+                }
                 pendingSource = null;
                 pendingClip = null;
                 pendingEnemy = null;
+            }
+            if (leases != null && voices != null)
+            {
+                bool[] playing = new bool[voices.Length];
+                bool[] present = new bool[voices.Length];
+                for (int i = 0; i < voices.Length; i++)
+                {
+                    present[i] = voices[i] != null;
+                    playing[i] = present[i] && voices[i].isPlaying;
+                }
+                AudioLeaseBook.ServiceResult serviced = leases.Service(now, playing, present);
+                if (serviced.Completed > 0 || serviced.Expired > 0 || serviced.Cancelled > 0)
+                    Logger.LogInfo("CEGA outcome: Horror.Started op=horror-lease stage=done plannedPulses=" + serviced.Planned.ToString() + " actualPulses=" + serviced.Actual.ToString() + " completed=" + serviced.Completed.ToString() + " cancelled=" + serviced.Cancelled.ToString() + " expired=" + serviced.Expired.ToString() + " poolCapacity=" + voices.Length.ToString() + " held=" + serviced.Held.ToString() + " free=" + serviced.Free.ToString());
             }
             ExpirePhantom(now);
             if (now < nextTick) return;

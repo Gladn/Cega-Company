@@ -143,6 +143,13 @@ namespace CEGACompany
 
         internal static int LobbyGeneration { get; private set; }
 
+        internal static int SharedEpoch { get; private set; }
+
+        internal static void NoteEpoch(int epoch)
+        {
+            if (epoch > 0) SharedEpoch = epoch;
+        }
+
         // A new NetworkManager starts a freshness boundary. The phrase archive stays.
         internal static void BeginLobby()
         {

@@ -29,6 +29,9 @@ namespace CEGACompany
         private static NetworkManager boundManager;
         private static int buffered;
         private static bool announced;
+        private static bool roundKnown;
+        private static bool roundLanded;
+        private static int epochPublished = -1;
         private static int voiceSyncOp;
         private static ManualLogSource log;
 
@@ -72,8 +75,12 @@ namespace CEGACompany
                 VoiceLibrary.EndConnection();
                 knownEnemies.Clear();
                 manager.OnClientDisconnectCallback += OnClientLeft;
+                manager.OnClientConnectedCallback += OnClientJoined;
                 boundManager = manager;
                 announced = false;
+                roundKnown = false;
+                epochPublished = -1;
+                if (manager.IsServer) VoiceLibrary.NoteEpoch(VoiceEpoch.Advance(VoiceLibrary.SharedEpoch));
             }
             if (handled != manager.CustomMessagingManager)
             {
@@ -87,7 +94,27 @@ namespace CEGACompany
                 announced = false;
             }
             if (manager.IsServer)
+            {
                 VoiceLibrary.RegisterClient(manager.LocalClientId, VoiceLibrary.LocalPeer);
+                if (VoiceLibrary.SharedEpoch == 0) VoiceLibrary.NoteEpoch(VoiceEpoch.Advance(0));
+                StartOfRound round = StartOfRound.Instance;
+                bool landed = round != null && round.shipHasLanded;
+                if (!roundKnown)
+                {
+                    roundKnown = true;
+                    roundLanded = landed;
+                }
+                else if (landed != roundLanded)
+                {
+                    roundLanded = landed;
+                    VoiceLibrary.NoteEpoch(VoiceEpoch.Advance(VoiceLibrary.SharedEpoch));
+                }
+                if (epochPublished != VoiceLibrary.SharedEpoch)
+                {
+                    PublishEpoch(manager);
+                    epochPublished = VoiceLibrary.SharedEpoch;
+                }
+            }
             if (!manager.IsServer && !announced && VoiceLibrary.LocalPeer != null && VoiceLibrary.LocalPeer.Length > 0)
             {
                 PublishShelf(manager);
@@ -110,6 +137,7 @@ namespace CEGACompany
             if (boundManager != null)
             {
                 boundManager.OnClientDisconnectCallback -= OnClientLeft;
+                boundManager.OnClientConnectedCallback -= OnClientJoined;
                 boundManager = null;
             }
             if (handled != null)
@@ -122,6 +150,24 @@ namespace CEGACompany
             Drain();
             PlaybackLedger.Clear();
             lobbyGeneration++;
+        }
+
+        private static void OnClientJoined(ulong clientId)
+        {
+            NetworkManager manager = boundManager;
+            if (manager == null || !manager.IsServer || clientId == manager.LocalClientId || VoiceLibrary.SharedEpoch <= 0) return;
+            Send(manager, clientId, VoiceWire.EpochPacket(VoiceLibrary.SharedEpoch));
+        }
+
+        private static void PublishEpoch(NetworkManager manager)
+        {
+            byte[] packet = VoiceWire.EpochPacket(VoiceLibrary.SharedEpoch);
+            IReadOnlyList<ulong> clients = manager.ConnectedClientsIds;
+            for (int i = 0; i < clients.Count; i++)
+            {
+                if (clients[i] == manager.LocalClientId) continue;
+                Send(manager, clients[i], packet);
+            }
         }
 
         private static void OnClientLeft(ulong clientId)
@@ -252,6 +298,14 @@ namespace CEGACompany
             if (available <= 0 || available > MaxPacket) return;
             byte[] payload = new byte[available];
             reader.ReadBytesSafe(ref payload, payload.Length, 0);
+            if (payload.Length >= 2 && payload[1] == 4)
+            {
+                if (sender != NetworkManager.ServerClientId) return;
+                if (VoiceWire.Reject(payload) != null) return;
+                int announcedEpoch = VoiceWire.ReadEpoch(payload);
+                VoiceLibrary.NoteEpoch(VoiceEpoch.Adopt(VoiceLibrary.LobbyGeneration, announcedEpoch));
+                return;
+            }
             VoiceLibrary.WireChunk head = VoiceLibrary.Peek(payload);
             if (!head.Ok) return;
             NetworkManager manager = NetworkManager.Singleton;
@@ -281,7 +335,7 @@ namespace CEGACompany
                 bag.Sender = sender;
                 bag.Parts = new byte[head.Count][];
                 bag.Started = Time.unscaledTime;
-                bag.Generation = VoiceLibrary.LobbyGeneration;
+                bag.Generation = VoiceLibrary.SharedEpoch;
                 bags[key] = bag;
             }
             if (head.Index < 0 || head.Index >= bag.Parts.Length) return;
@@ -297,8 +351,16 @@ namespace CEGACompany
                 AcceptPhrase(sender, manager, clip);
             else if (clip.Kind == 3 && !manager.IsServer)
             {
-                int packetGeneration = clip.Generation != 0 ? clip.Generation : bag.Generation;
-                string replay = PlaybackLedger.Accept(VoiceLibrary.LobbyGeneration, packetGeneration, sender, clip.PlaybackOp, clip.ObjectId, Time.unscaledTime);
+                int packetGeneration = clip.Generation;
+                int currentEpoch = VoiceLibrary.SharedEpoch;
+                string epochReason = VoiceEpoch.Decide(currentEpoch, packetGeneration);
+                if (epochReason != null)
+                {
+                    if (log == null) log = BepInEx.Logging.Logger.CreateLogSource("CEGA Mimic Balance");
+                    log.LogInfo("CEGA outcome: Mimic.VoiceRejected op=voice-" + clip.PlaybackOp.ToString() + " stage=failed reason=" + epochReason + " packetEpoch=" + packetGeneration.ToString() + " currentEpoch=" + currentEpoch.ToString());
+                    return;
+                }
+                string replay = PlaybackLedger.Accept(currentEpoch, packetGeneration, sender, clip.PlaybackOp, clip.ObjectId, Time.unscaledTime);
                 if (replay != null)
                 {
                     NoteVoice(replay == "duplicate" ? "Voice.DuplicateRejected" : "Mimic.VoiceRejected", replay, clip.PlaybackOp);

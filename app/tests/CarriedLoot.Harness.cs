@@ -26,6 +26,10 @@ static class CarriedLootHarness
         Assert(CarriedLoot.DropValue(0) == 1, "A zero-value drop disappeared.");
         Assert(CarriedLoot.DelayedScrapValue(1, 1, 80) == 80, "The carried price was not sent while the item was still held.");
         Assert(CarriedLoot.DelayedScrapValue(1, 2, 12) == -1, "A delayed sync sent the old price after the loot was dropped.");
+        CarriedLoot.DropStep mismatch = CarriedLoot.Advance(true, false, false, false, false, 12, 3);
+        Assert(mismatch.PriceFailed && mismatch.Reason == "price_mismatch" && !mismatch.DoSpawn && mismatch.DoFall && !mismatch.DoSync, "A price mismatch spawned again or skipped the fall.");
+        CarriedLoot.DropStep repeat = CarriedLoot.Advance(true, false, true, true, false, 12, 3);
+        Assert(!repeat.DoSpawn && !repeat.DoPrice && !repeat.DoFall && !repeat.DoSync, "A second update duplicated the drop or sent the wrong price.");
         Console.WriteLine("PASS: mimics can appear holding cheap vanilla loot.");
     }
 }

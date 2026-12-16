@@ -78,24 +78,48 @@ static class UncannyHarness
         Assert(late.Tick(true, true, true) && late.Phase == "ready", "A late instance did not become readable");
         Assert(!late.Tick(true, true, false) && late.Phase == "invalid_value", "NaN became a zero reading");
         AudioLeaseBook leases = new AudioLeaseBook(2);
+        bool[] stepPlaying = new bool[] { true, false };
+        bool[] stepPresent = new bool[] { true, true };
         Assert(leases.Reserve(0, 4, 1, 4, false), "The first sequence did not reserve a source");
         Assert(leases.NotePlay(0, 1) && leases.Actual[0] == 1 && leases.Held(0), "The first pulse released the source early");
-        Assert(!leases.ReleaseIfDone(0, true), "A playing source was freed");
+        Assert(leases.Service(1f, stepPlaying, stepPresent).Completed == 0 && leases.Held(0), "A playing source was freed");
         for (int pulse = 0; pulse < 3; pulse++) Assert(leases.NotePlay(0, 1), "A planned pulse was skipped");
-        Assert(leases.Actual[0] == 4 && leases.Held(0), "Four pulses did not stay reserved");
-        Assert(leases.ReleaseIfDone(0, false) && !leases.Held(0), "A finished sequence stayed reserved");
+        stepPlaying[0] = false;
+        AudioLeaseBook.ServiceResult steps = leases.Service(2f, stepPlaying, stepPresent);
+        Assert(steps.Completed == 1 && steps.Actual == 4 && !leases.Held(0), "Four pulses did not return the source");
         AudioLeaseBook pool = new AudioLeaseBook(4);
+        bool[] onePlaying = new bool[4];
+        bool[] onePresent = new bool[4];
         for (int n = 0; n < 100; n++)
         {
             int slot = -1;
             for (int i = 0; i < 4; i++) if (!pool.Held(i)) { slot = i; break; }
             Assert(slot >= 0 && pool.Reserve(slot, n + 1, 1, 1, false) && pool.NotePlay(slot, 1), "A single sound exhausted the pool");
-            Assert(pool.ReleaseIfDone(slot, false), "A finished single sound stayed held");
+            for (int i = 0; i < 4; i++) { onePlaying[i] = false; onePresent[i] = true; }
+            Assert(pool.Service(n + 1f, onePlaying, onePresent).Completed == 1, "A finished single sound stayed held");
         }
         Assert(pool.FreeCount() == 4, "The pool did not return every source");
-        Assert(pool.Reserve(0, 8, 1, 2, true) && pool.NotePlay(0, 1) && pool.NotePlay(0, 1) && pool.Actual[0] == 2, "Double meow was one pulse");
-        pool.Cancel(true);
-        Assert(!pool.Held(0), "Cancelled bait stayed held");
+        Assert(pool.Reserve(0, 9, 1, 5, false), "A run did not reserve a source");
+        for (int pulse = 0; pulse < 5; pulse++) Assert(pool.NotePlay(0, 1), "A run pulse was skipped");
+        onePlaying[0] = false;
+        Assert(pool.Service(200f, onePlaying, onePresent).Completed == 1 && !pool.Held(0), "Five run pulses stayed reserved");
+        Assert(pool.Reserve(0, 8, 1, 2, true) && pool.NotePlay(0, 1), "Double meow did not start");
+        onePlaying[0] = true;
+        Assert(pool.Service(201f, onePlaying, onePresent).Completed == 0 && pool.Held(0), "The first meow released the source");
+        Assert(!pool.NotePlay(0, 2) && pool.NotePlay(0, 1) && pool.Actual[0] == 2, "The second meow ignored generation");
+        onePlaying[0] = false;
+        Assert(pool.Service(202f, onePlaying, onePresent).Completed == 1 && !pool.Held(0), "Double meow stayed held");
+        Assert(pool.Reserve(1, 10, 1, 1, false) && pool.NotePlay(1, 1), "A timed sound did not start");
+        pool.Arm(1, 5f);
+        onePlaying[1] = true;
+        Assert(pool.Service(6f, onePlaying, onePresent).Expired == 1 && !pool.Held(1), "A deadline did not free the source");
+        Assert(pool.Reserve(2, 11, 1, 2, false) && pool.NotePlay(2, 1), "A destroyed source did not start");
+        onePresent[2] = false;
+        onePlaying[2] = false;
+        Assert(pool.Service(7f, onePlaying, onePresent).Cancelled == 1 && !pool.Held(2), "A destroyed source stayed reserved");
+        Assert(pool.Reserve(3, 12, 1, 4, false) && pool.NotePlay(3, 1), "A cancelled series did not start");
+        pool.Cancel(false);
+        Assert(!pool.Held(3) && pool.FreeCount() == 4, "Cancellation left a lease held");
         VisibilityPlan overlap = HorrorVisibility.Plan(1 << 20, new int[] { 1 << 20 });
         Assert(overlap.Layer != 20, "An occupied layer was taken from another camera");
         int during = (1 << 5) | (1 << 16) | (1 << 7);

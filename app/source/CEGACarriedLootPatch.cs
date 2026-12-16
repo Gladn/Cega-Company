@@ -34,6 +34,8 @@ namespace CEGACompany
             public bool Failed;
             public bool Priced;
             public bool PriceFailed;
+            public bool Fell;
+            public bool Synced;
             public bool Unsupported;
             public int Tries;
             public NetworkObject Spawned;
@@ -190,7 +192,7 @@ namespace CEGACompany
             log.LogInfo("CEGA outcome: Carry.DropResult op=carry-" + __instance.NetworkObjectId.ToString() + " stage=spawned price=" + carry.DroppedValue.ToString());
             carry.Spawned = net;
             }
-            if (carry.Spawned == null || carry.Priced || carry.PriceFailed) return;
+            if (carry.Spawned == null) return;
             GrabbableObject droppedLoot = carry.Spawned.GetComponent<GrabbableObject>();
             if (droppedLoot == null)
             {
@@ -198,21 +200,32 @@ namespace CEGACompany
                 log.LogInfo("CEGA outcome: Carry.PriceResult op=carry-" + __instance.NetworkObjectId.ToString() + " stage=failed reason=price_unreadable");
                 return;
             }
-            droppedLoot.SetScrapValue(carry.DroppedValue);
+            if (!carry.Priced && !carry.PriceFailed) droppedLoot.SetScrapValue(carry.DroppedValue);
             int actualPrice = droppedLoot.scrapValue;
-            if (actualPrice != carry.DroppedValue)
+            CarriedLoot.DropStep step = CarriedLoot.Advance(true, carry.Priced, carry.PriceFailed, carry.Fell, carry.Synced, carry.DroppedValue, actualPrice);
+            if (log == null) log = BepInEx.Logging.Logger.CreateLogSource("CEGA Mimic Balance");
+            if (step.PriceFailed)
             {
                 carry.PriceFailed = true;
                 log.LogInfo("CEGA outcome: Carry.PriceResult op=carry-" + __instance.NetworkObjectId.ToString() + " stage=failed reason=price_mismatch price=" + actualPrice.ToString());
-                return;
             }
-            carry.Priced = true;
-            if (log == null) log = BepInEx.Logging.Logger.CreateLogSource("CEGA Mimic Balance");
-            log.LogInfo("CEGA outcome: Carry.PriceResult op=carry-" + __instance.NetworkObjectId.ToString() + " stage=applied price=" + carry.DroppedValue.ToString());
-            droppedLoot.startFallingPosition = spot;
-            droppedLoot.FallToGround(false, false, spot);
-            if (RoundManager.Instance != null)
+            else if (step.DoPrice)
+            {
+                carry.Priced = true;
+                log.LogInfo("CEGA outcome: Carry.PriceResult op=carry-" + __instance.NetworkObjectId.ToString() + " stage=applied price=" + carry.DroppedValue.ToString());
+            }
+            if (step.DoFall)
+            {
+                droppedLoot.startFallingPosition = spot;
+                droppedLoot.FallToGround(false, false, spot);
+                carry.Fell = true;
+                log.LogInfo("CEGA outcome: Carry.DropResult op=carry-" + __instance.NetworkObjectId.ToString() + " stage=fell price=" + carry.DroppedValue.ToString());
+            }
+            if (step.DoSync && RoundManager.Instance != null)
+            {
                 RoundManager.Instance.SyncScrapValuesClientRpc(new[] { new NetworkObjectReference(carry.Spawned) }, new[] { carry.DroppedValue });
+                carry.Synced = true;
+            }
         }
 
         private static void Pose(MaskedPlayerEnemy enemy, Carry carry)

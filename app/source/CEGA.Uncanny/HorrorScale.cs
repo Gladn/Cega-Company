@@ -346,6 +346,54 @@ namespace CEGACompany
             if (Held(slot)) Deadline[slot] = deadline;
         }
 
+        public struct ServiceResult
+        {
+            public int Completed;
+            public int Expired;
+            public int Cancelled;
+            public int Held;
+            public int Free;
+            public int Planned;
+            public int Actual;
+        }
+
+        public ServiceResult Service(float now, bool[] playing, bool[] present)
+        {
+            ServiceResult result = new ServiceResult();
+            result.Expired = Expire(now);
+            for (int i = 0; i < Owner.Length; i++)
+            {
+                if (!Held(i)) continue;
+                result.Planned += Planned[i];
+                result.Actual += Actual[i];
+                if (present != null && i < present.Length && !present[i])
+                {
+                    State[i] = "cancelled";
+                    Owner[i] = 0;
+                    result.Cancelled++;
+                    continue;
+                }
+                bool sound = playing != null && i < playing.Length && playing[i];
+                if (ReleaseIfDone(i, sound)) result.Completed++;
+            }
+            result.Free = FreeCount();
+            result.Held = Owner.Length - result.Free;
+            return result;
+        }
+
+        public int CancelShared()
+        {
+            int count = 0;
+            for (int i = 0; i < Owner.Length; i++)
+            {
+                if (!Held(i) || !Shared[i]) continue;
+                State[i] = "cancelled";
+                Owner[i] = 0;
+                count++;
+            }
+            return count;
+        }
+
         public int Expire(float now)
         {
             int count = 0;
