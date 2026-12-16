@@ -42,12 +42,124 @@ namespace CEGACompany
             public int Selected;
             public void See() { Present++; }
             public int Exposed;
-            public void Expose(string profile) { Exposed++; Last = profile ?? "none"; }
-            public void Deny(string reason) { Denied++; Last = reason ?? "none"; }
+            static readonly string[] ProfileNames = { "Impersonator", "Social", "Neutral", "Aggressive", "Stealth", "Slime", "Silent" };
+            readonly int[] presentCount = new int[7];
+            readonly int[] exposedCount = new int[7];
+            readonly int[] eligibleCount = new int[7];
+            readonly int[] dueCount = new int[7];
+            readonly int[] selectedCount = new int[7];
+            readonly int[] submittedCount = new int[7];
+            readonly int[] completedCount = new int[7];
+            readonly int[] deniedCount = new int[7];
+            readonly int[] denyFair = new int[7];
+            readonly int[] denyRange = new int[7];
+            readonly int[] denySample = new int[7];
+            readonly int[] denyClip = new int[7];
+            readonly int[] denyInactive = new int[7];
+            readonly int[] denyAuthority = new int[7];
+            string lastProfile = "Neutral";
+
+            int Index(string profile)
+            {
+                for (int i = 0; i < ProfileNames.Length; i++) if (ProfileNames[i] == profile) return i;
+                return -1;
+            }
+
+            public void Touch(string profile)
+            {
+                int index = Index(profile);
+                if (index < 0) return;
+                lastProfile = ProfileNames[index];
+                presentCount[index]++;
+                Last = lastProfile;
+            }
+
+            public void Mark(string profile, string kind)
+            {
+                int index = Index(profile);
+                if (index < 0) return;
+                lastProfile = ProfileNames[index];
+                if (kind == "due") dueCount[index]++;
+                else if (kind == "eligible") eligibleCount[index]++;
+                else if (kind == "submitted") submittedCount[index]++;
+            }
+
+            public int Count(string profile, string kind)
+            {
+                int index = Index(profile);
+                if (index < 0) return 0;
+                if (kind == "present") return presentCount[index];
+                if (kind == "exposed") return exposedCount[index];
+                if (kind == "eligible") return eligibleCount[index];
+                if (kind == "due") return dueCount[index];
+                if (kind == "selected") return selectedCount[index];
+                if (kind == "submitted") return submittedCount[index];
+                if (kind == "completed") return completedCount[index];
+                if (kind == "denied") return deniedCount[index];
+                if (kind == "denySample") return denySample[index];
+                return 0;
+            }
+
+            public string ProfileLine(int index)
+            {
+                if (index < 0 || index >= ProfileNames.Length) return "";
+                return "CEGA outcome: CreatureVoice.Window op=voice-type-" + ProfileNames[index] + " stage=aggregate profile=" + ProfileNames[index]
+                    + " present=" + presentCount[index].ToString() + " exposed=" + exposedCount[index].ToString()
+                    + " eligible=" + eligibleCount[index].ToString() + " due=" + dueCount[index].ToString()
+                    + " selected=" + selectedCount[index].ToString() + " submitted=" + submittedCount[index].ToString()
+                    + " completed=" + completedCount[index].ToString() + " denied=" + deniedCount[index].ToString()
+                    + " denyFairness=" + denyFair[index].ToString() + " denyRange=" + denyRange[index].ToString()
+                    + " denySample=" + denySample[index].ToString() + " denyClip=" + denyClip[index].ToString()
+                    + " denyInactive=" + denyInactive[index].ToString() + " denyAuthority=" + denyAuthority[index].ToString()
+                    + " reason=" + ProfileNames[index];
+            }
+
+            public void Expose(string profile)
+            {
+                Exposed++;
+                int index = Index(profile);
+                if (index >= 0) { exposedCount[index]++; lastProfile = ProfileNames[index]; }
+                Last = profile ?? "none";
+            }
+            public void Deny(string reason)
+            {
+                Denied++;
+                Last = reason ?? "none";
+                int index = Index(lastProfile);
+                if (index < 0) return;
+                deniedCount[index]++;
+                if (reason == "fairness") denyFair[index]++;
+                else if (reason == "out_of_range") denyRange[index]++;
+                else if (reason == "no_sample") denySample[index]++;
+                else if (reason == "invalid_clip") denyClip[index]++;
+                else if (reason == "source_inactive") denyInactive[index]++;
+                else if (reason == "wrong_authority") denyAuthority[index]++;
+            }
             public void Allow() { Due++; Allowed++; }
-            public void Select(string profile) { Selected++; Last = profile ?? "none"; }
-            public void Start(string profile) { Started++; Last = profile ?? "none"; }
-            public void Reset() { Present = 0; Due = 0; Allowed = 0; Denied = 0; Selected = 0; Started = 0; Exposed = 0; }
+            public void Select(string profile)
+            {
+                Selected++;
+                int index = Index(profile);
+                if (index >= 0) selectedCount[index]++;
+                Last = profile ?? "none";
+            }
+            public void Start(string profile)
+            {
+                Started++;
+                int index = Index(profile);
+                if (index >= 0) completedCount[index]++;
+                Last = profile ?? "none";
+            }
+            public void Reset()
+            {
+                Present = 0; Due = 0; Allowed = 0; Denied = 0; Selected = 0; Started = 0; Exposed = 0;
+                for (int i = 0; i < presentCount.Length; i++)
+                {
+                    presentCount[i] = exposedCount[i] = eligibleCount[i] = dueCount[i] = 0;
+                    selectedCount[i] = submittedCount[i] = completedCount[i] = deniedCount[i] = 0;
+                    denyFair[i] = denyRange[i] = denySample[i] = denyClip[i] = denyInactive[i] = denyAuthority[i] = 0;
+                }
+            }
         }
 
         internal static readonly SpeechWindow Speech = new SpeechWindow();
@@ -103,6 +215,7 @@ namespace CEGACompany
         {
             readonly int[] tokens = new int[128];
             readonly int[] generations = new int[128];
+            readonly int[] epochs = new int[128];
             readonly long[] due = new long[128];
             readonly long[] expires = new long[128];
             readonly bool[] ready = new bool[128];
@@ -110,9 +223,14 @@ namespace CEGACompany
 
             public bool Admit(int token, int generation, long nowMs, bool alive)
             {
+                return Admit(token, generation, 0, nowMs, alive);
+            }
+
+            public bool Admit(int token, int lobby, int epoch, long nowMs, bool alive)
+            {
                 for (int i = 0; i < count; )
                 {
-                    if (expires[i] <= nowMs || generations[i] != generation) { Drop(i); continue; }
+                    if (expires[i] <= nowMs || generations[i] != lobby || epochs[i] != epoch) { Drop(i); continue; }
                     i++;
                 }
                 if (!alive) { Remove(token); return false; }
@@ -122,7 +240,8 @@ namespace CEGACompany
                     if (count >= tokens.Length) return false;
                     index = count++;
                     tokens[index] = token;
-                    generations[index] = generation;
+                    generations[index] = lobby;
+                    epochs[index] = epoch;
                     due[index] = nowMs;
                 }
                 expires[index] = nowMs + 2000;
@@ -162,6 +281,7 @@ namespace CEGACompany
                 int last = count - 1;
                 tokens[index] = tokens[last];
                 generations[index] = generations[last];
+                epochs[index] = epochs[last];
                 due[index] = due[last];
                 expires[index] = expires[last];
                 ready[index] = ready[last];

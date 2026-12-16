@@ -129,6 +129,8 @@ namespace CEGACompany
             bool any = false;
             bool wroteOp = false;
             List<string> seen = new List<string>();
+            List<string> groupNames = new List<string>();
+            List<string> groupBody = new List<string>();
             if (space >= 0)
             {
                 string[] parts = rest.Substring(space + 1).Split(' ');
@@ -142,15 +144,35 @@ namespace CEGACompany
                     if (string.Equals(key, "act", StringComparison.Ordinal)) key = "action";
                     if (seen.Contains(key)) return false;
                     seen.Add(key);
+                    int dot = key.IndexOf('.');
+                    if (dot > 0)
+                    {
+                        string group = key.Substring(0, dot);
+                        string leaf = key.Substring(dot + 1);
+                        if (leaf.IndexOf('.') >= 0 || !AllowedGroup(group) || !AllowedField(leaf) || !SafeToken(value)) continue;
+                        int groupIndex = groupNames.IndexOf(group);
+                        if (groupIndex < 0)
+                        {
+                            groupNames.Add(group);
+                            groupBody.Add("");
+                            groupIndex = groupNames.Count - 1;
+                        }
+                        if (groupBody[groupIndex].Length > 0) groupBody[groupIndex] += ",";
+                        groupBody[groupIndex] += "\"" + leaf + "\":" + JsonValue(leaf, value);
+                        continue;
+                    }
                     if (!AllowedField(key) || !SafeToken(value)) continue;
                     if (any) json.Append(',');
-                    json.Append('"').Append(key).Append("\":");
-                    if (value == "null" && IsMeasureKey(key)) json.Append("null");
-                    else if (IsBool(key, value) || IsDecimal(key, value) || IsWholeNumber(key, value)) json.Append(value);
-                    else json.Append('"').Append(value).Append('"');
+                    json.Append('"').Append(key).Append("\":").Append(JsonValue(key, value));
                     if (key == "operationId") wroteOp = true;
                     any = true;
                 }
+            }
+            for (int g = 0; g < groupNames.Count; g++)
+            {
+                if (any) json.Append(',');
+                json.Append('"').Append(groupNames[g]).Append("\":{").Append(groupBody[g]).Append('}');
+                any = true;
             }
             json.Append('}');
             if (!wroteOp) return false;
@@ -184,13 +206,14 @@ namespace CEGACompany
 
         static bool AllowedField(string key)
         {
-            return MoodField(key) || key == "operationId" || key == "stage" || key == "reason" || key == "peers"
+            return MoodField(key) || ClockField(key) || key == "operationId" || key == "stage" || key == "reason" || key == "peers"
                 || key == "pack" || key == "price" || key == "profile" || key == "entity"
                 || key == "slot" || key == "texture" || key == "sound" || key == "level"
                 || key == "gate" || key == "attempts" || key == "complete" || key == "chunks"
                 || key == "action" || key == "enemyType" || key == "version" || key == "pulses" || key == "sourceKind"
                 || key == "plannedPulses" || key == "actualPulses" || key == "completed" || key == "cancelled"
                 || key == "expired" || key == "poolCapacity" || key == "held" || key == "free"
+                || key == "physical" || key == "playing" || key == "missing" || key == "disabled" || key == "poolPending"
                 || key == "packetEpoch" || key == "currentEpoch"
                 || key == "requestedBoostDb" || key == "appliedBoostDb" || key == "referenceVerified" || key == "headroomLimited"
                 || key == "inputPeak" || key == "activeRms" || key == "sourceKind" || key == "readStatus" || key == "scaleVerified"
@@ -205,7 +228,32 @@ namespace CEGACompany
                 || key == "landingGrace" || key == "onShip" || key == "underAttack" || key == "recentDamage"
                 || key == "cooldown" || key == "sourceUnavailable" || key == "belowThreshold" || key == "noCandidate"
                 || key == "started" || key == "allowed" || key == "nearbyPlayers" || key == "nearbyEnemies"
-                || key == "captured" || key == "missed" || key == "samplingCoverage" || key == "sourceCoverage" || key == "totalCoverage";
+                || key == "present" || key == "exposed" || key == "eligible" || key == "due" || key == "selected" || key == "submitted" || key == "completed" || key == "denied"
+                || key == "denyFairness" || key == "denyRange" || key == "denySample" || key == "denyClip" || key == "denyInactive" || key == "denyAuthority"
+                || key == "member" || key == "owner" || key == "patch" || key == "effects" || key == "rangeMin" || key == "rangeMax"
+                || key == "captured" || key == "missed" || key == "samplingCoverage" || key == "sourceCoverage" || key == "totalCoverage"
+                || key == "windows" || key == "segmentId" || key == "roundGeneration" || key == "allowedMs" || key == "blockedMs";
+        }
+
+        static bool AllowedGroup(string name)
+        {
+            return name == "bundle" || name == "clock";
+        }
+
+        static bool ClockField(string key)
+        {
+            return key == "segmentId" || key == "roundGeneration"
+                || key == "level0Ms" || key == "level1Ms" || key == "level2Ms" || key == "level3Ms" || key == "level4Ms"
+                || key == "levelUnavailableMs" || key == "unknownMs"
+                || key == "landedMs" || key == "orbitMs" || key == "deadMs" || key == "insideMs" || key == "shipMs"
+                || key == "bothMs" || key == "fearOnlyMs" || key == "insanityOnlyMs" || key == "allowedMs" || key == "blockedMs";
+        }
+
+        static string JsonValue(string key, string value)
+        {
+            if (value == "null" && IsMeasureKey(key)) return "null";
+            if (IsBool(key, value) || IsDecimal(key, value) || IsWholeNumber(key, value)) return value;
+            return "\"" + value + "\"";
         }
 
         static bool IsMeasureKey(string key)
@@ -256,7 +304,17 @@ namespace CEGACompany
                 && key != "started" && key != "allowed" && key != "nearbyPlayers" && key != "nearbyEnemies"
                 && key != "captured" && key != "missed"
                 && key != "windowId" && key != "windowStartMs" && key != "windowEndMs"
-                && key != "intensityValid" && key != "bothValid") return false;
+                && key != "intensityValid" && key != "bothValid"
+                && key != "windows" && key != "segmentId" && key != "roundGeneration"
+                && key != "level0Ms" && key != "level1Ms" && key != "level2Ms" && key != "level3Ms" && key != "level4Ms"
+                && key != "levelUnavailableMs" && key != "unknownMs"
+                && key != "landedMs" && key != "orbitMs" && key != "deadMs" && key != "insideMs" && key != "shipMs"
+                && key != "bothMs" && key != "fearOnlyMs" && key != "insanityOnlyMs"
+                && key != "allowedMs" && key != "blockedMs"
+                && key != "physical" && key != "playing" && key != "missing" && key != "disabled" && key != "poolPending"
+                && key != "present" && key != "exposed" && key != "eligible" && key != "due" && key != "selected" && key != "submitted" && key != "completed" && key != "denied"
+                && key != "denyFairness" && key != "denyRange" && key != "denySample" && key != "denyClip" && key != "denyInactive" && key != "denyAuthority"
+                && key != "rangeMin" && key != "rangeMax") return false;
             if (string.IsNullOrEmpty(value) || (value.Length > 1 && value[0] == '0')) return false;
             for (int i = 0; i < value.Length; i++) if (value[i] < '0' || value[i] > '9') return false;
             return true;

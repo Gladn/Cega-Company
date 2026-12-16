@@ -293,11 +293,11 @@ v1.113 собрана из `13a8782` и опубликована. Три workflo
 
 | Барьер | Статус | Доказательство |
 |---|---|---|
-| G0 | NO-GO | На этом дереве ещё нет трёх зелёных workflow. Публикация не выполняется. |
-| G1 | INCOMPLETE | `SchedulerIntensity` сохранён. FearOverhauled 1.1.3 не имеет своего `fearLevel`: DLL читает `StartOfRound.fearLevel` через `playersManager`. Игровой расчёт использует это поле, `sourceKind=vanilla_fear`. Окно 0/3/6/9/12 и раздельные fear/insanity coverage сохранены. Полные личности, визуалы и S1 не закрыты. |
-| G2 | INCOMPLETE | `FairTurn` не возвращён. `VoiceAdmission` оставляет слот самому раннему живому кандидату и снимает мёртвого. `Analyze` общий для `Prepare` и `TryActivity`: постоянный уровень и ровный ±amplitude не считаются речью. IL Skinwalkers и компонент слизи не доказаны. |
-| G3 | NO-GO | Картинка BodyCam не подтверждена. `SlotState` при playing без held по-прежнему возвращает Free. Отказ 1.113 сохранён. |
+| G0 | NO-GO | Этот коммит ещё не имеет трёх зелёных workflow. Публикация не выполняется. |
+| G1 | INCOMPLETE | `SchedulerIntensity` сохранён. FearOverhauled 1.1.3 не имеет своего `fearLevel`: metadata DLL показывает `PlayerControllerBPatch` и member ref `fearLevel`/`playersManager`, типы эффектов `StressedProperties`, `ScaredProperties`, `HorrifiedProperties`, `PanicAttackProperties`. Игровой расчёт читает `StartOfRound.fearLevel`. Разрыв 64/65/80/600 с и два раунда с орбитой проверены фикстурой `Service`. Личности, визуалы и S1 не закрыты. |
+| G2 | INCOMPLETE | `FairTurn` не возвращён. Заявка хранит lobby generation и round epoch раздельно. Смена раунда отменяет только playback прошлого epoch. Счётчик слизи растёт без успешного старта. Живой маршрут Dissonance не сопоставлен. |
+| G3 | NO-GO | Картинка BodyCam не подтверждена. `PlayingUnowned` больше не возвращается как Free; `PlayingOwned` отделён. Слышимость мяуканья не доказана. Отказ 1.113 сохранён. |
 | G4 | NO-GO | Отдельные личности мимика и визуальные исполнители не завершены. Баланс 75/25 не менялся. |
-| G5 | INCOMPLETE | Окно страха и `Voice.PlayResult` идут из production-методов в ZIP. Не каждый пакет REV3 имеет свой producer. |
+| G5 | INCOMPLETE | Окно страха, вложенные `bundle`/`clock` и `Voice.PlayResult` доходят до распакованного ZIP. Не каждый пакет REV3 имеет свой producer. |
 
 Игры требуют график страха, слышимость, картинка, мяуканье и поведение мимика. Decoded proximity route Dissonance не сопоставлен, поэтому MatchPlayer не объявлен 1:1.

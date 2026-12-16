@@ -90,18 +90,26 @@ namespace CEGACompany
 
         public static string FearLine(MoodReading reading, string sourceKind, bool modPresent)
         {
+            return FearLine(reading, sourceKind, modPresent, false, "unknown");
+        }
+
+        public static string FearLine(MoodReading reading, string sourceKind, bool modPresent, bool patchReady, string effects)
+        {
             string status = reading.Status.ToString();
             if (string.IsNullOrEmpty(sourceKind)) sourceKind = "vanilla_fear";
-            string line = "CEGA outcome: Fear.SourceStatus op=fear-read stage=" + status + " reason=" + status + " sourceKind=" + sourceKind + " fearMod=" + (modPresent ? "present" : "absent") + " scaleVerified=false readStatus=" + status;
-            if (reading.Valid) line += " fearRaw=" + Num(reading.Raw) + " fearNormalized=" + Num(reading.Normalized);
+            if (string.IsNullOrEmpty(effects)) effects = "unknown";
+            string line = "CEGA outcome: Fear.SourceStatus op=fear-read stage=" + status + " reason=" + status + " sourceKind=" + sourceKind
+                + " fearMod=" + (modPresent ? "present" : "absent") + " member=fearLevel owner=StartOfRound patch=" + (patchReady ? "ready" : "absent")
+                + " effects=" + effects + " rangeMin=0 rangeMax=1 scaleVerified=false readStatus=" + status;
+            if (reading.Valid) line += " fearRaw=" + Num(reading.Raw) + " fearNormalized=" + Num5(reading.Normalized);
             return line;
         }
 
         public static string InsanityLine(MoodReading reading)
         {
             string status = reading.Status.ToString();
-            string line = "CEGA outcome: Insanity.SourceStatus op=insanity-read stage=" + status + " reason=" + status + " sourceKind=insanity scaleVerified=false readStatus=" + status;
-            if (reading.Valid) line += " insanityRaw=" + Num(reading.Raw) + " insanityNormalized=" + Num(reading.Normalized);
+            string line = "CEGA outcome: Insanity.SourceStatus op=insanity-read stage=" + status + " reason=" + status + " sourceKind=insanity_static member=Insanity owner=InsanityManager rangeMin=0 rangeMax=100 scaleVerified=false readStatus=" + status;
+            if (reading.Valid) line += " insanityRaw=" + Num(reading.Raw) + " insanityNormalized=" + Num5(reading.Normalized);
             return line;
         }
 
@@ -134,12 +142,24 @@ namespace CEGACompany
             return whole.ToString() + "." + (frac < 10 ? "0" : "") + frac.ToString();
         }
 
+        public static string Num5(float value)
+        {
+            if (float.IsNaN(value) || float.IsInfinity(value)) return "null";
+            int scaled = (int)Math.Round(value * 100000f);
+            if (scaled < 0) scaled = 0;
+            int whole = scaled / 100000;
+            int frac = scaled % 100000;
+            string text = frac.ToString();
+            while (text.Length < 5) text = "0" + text;
+            return whole.ToString() + "." + text;
+        }
+
         public static string SlotState(bool present, bool active, bool enabled, bool playing, bool held, bool pending, bool expired)
         {
             if (!present) return "Missing";
             if (expired) return "Releasing";
             if (pending) return "WaitingPulse";
-            if (playing && held) return "Playing";
+            if (playing && held) return "PlayingOwned";
             if (playing) return "PlayingUnowned";
             if (held) return "Reserved";
             if (!active || !enabled) return "WaitingReady";
@@ -201,6 +221,7 @@ namespace CEGACompany
         public string Context;
         public bool FearValid;
         public bool InsanityValid;
+        public int PlayerId;
     }
 
     public struct MoodSeries
@@ -280,7 +301,16 @@ namespace CEGACompany
         public int OpenBothValid;
         public string FearSourceKind = "vanilla_fear";
         public bool FearModPresent;
+        public bool FearPatchReady;
+        public string FearEffects = "unknown";
         public long PublishedId;
+        public long SegmentId;
+        public long SegmentOriginMs = -1;
+        public bool EmitLines = true;
+        public int AccountedExpected;
+        public int AccountedCaptured;
+        public int AccountedMissed;
+        public string LastRound = "";
         long openStartMs = -1;
         public string LastCoverage = "";
         public string LastGap = "";
@@ -293,8 +323,25 @@ namespace CEGACompany
         MoodSeries openFear;
         MoodSeries openInsanity;
         MoodSeries openIntensity;
+        MoodSeries openFearNorm;
+        MoodSeries openInsanityNorm;
+        MoodSeries roundIntensity;
         long openPrevSlot = long.MinValue;
+        long openLo = -1;
+        long openHi = -1;
+        long boundaryMs;
+        int segmentGeneration = int.MinValue;
+        int segmentPlayer = int.MinValue;
+        bool segmentLanded;
+        bool segmentStarted;
+        bool segmentRoundSent;
+        bool consent = true;
+        bool consentKnown;
         bool emitRound;
+        long closingId;
+        int levelMs0, levelMs1, levelMs2, levelMs3, levelMs4, levelUnavailableMs, unknownMs;
+        int landedMs, orbitMs, deadMs, insideMs, shipMs, bothMs, fearOnlyMs, insanityOnlyMs;
+        string lastFearToken = "";
 
         public MoodSampler()
         {
@@ -324,55 +371,85 @@ namespace CEGACompany
         }
 
         public long WindowIndex;
+        public void SetConsent(bool report)
+        {
+            if (!consentKnown)
+            {
+                consent = report;
+                consentKnown = true;
+                return;
+            }
+            if (consent == report) return;
+            if (!report) DiscardDiagnostics();
+            else BeginNextSegment(LastSampleMs < 0 ? 0 : LastSampleMs, true);
+            consent = report;
+        }
 
         public int Service(long nowMs, bool allowed, MoodSample sample, bool haveSample, string[] lines, bool flush)
         {
             if (!allowed) return 0;
             if (OriginMs < 0) OriginMs = nowMs;
+            boundaryMs = nowMs;
             long slot = (nowMs - OriginMs) / 1000;
+            if (slot < 0) slot = 0;
             int count = 0;
             int emptyWindows = 0;
-            if (slot <= LastSlot)
+            if (!consent)
             {
-                if (flush && (OpenCaptured > 0 || OpenMissed > 0))
+                if (slot > LastSlot) LastSlot = slot;
+                if (!haveSample)
                 {
-                    emitRound = true;
-                    count = CloseWindow(lines, 0, ref emptyWindows, false);
-                    emitRound = false;
-                    return count;
+                    HasLatest = false;
+                    Gameplay = HorrorScale.IntensityResult.Unavailable();
+                    return 0;
                 }
+                FearReading = sample.FearValid ? HorrorScale.MoodReading.FromRange(sample.FearRaw, 0f, 1f) : HorrorScale.MoodReading.Unknown(Absent(sample.FearStatus));
+                InsanityReading = sample.InsanityValid ? HorrorScale.MoodReading.FromRange(sample.InsanityRaw, 0f, 100f) : HorrorScale.MoodReading.Unknown(Absent(sample.InsanityStatus));
+                Gameplay = HorrorScale.IntensityResult.From(InsanityReading, FearReading);
+                Latest = sample;
+                HasLatest = true;
                 return 0;
             }
-            long next = LastSlot < 0 ? 0 : LastSlot + 1;
-            if (slot - next > 64)
+            if (slot <= LastSlot)
             {
-                long target = (slot / 15) * 15;
-                long skipped = target > next ? (target - next) / 15 : 0;
-                if (skipped > 0 && count < lines.Length)
+                if (!flush) return 0;
+                if (OpenCaptured == 0 && OpenMissed == 0)
                 {
-                    lines[count++] = "CEGA outcome: Horror.SamplingGap op=horror-gap stage=gap reason=suspend expected=" + (skipped * 15).ToString() + " missed=" + (skipped * 15).ToString() + " captured=0";
-                    LastGap = lines[count - 1];
+                    if (segmentRoundSent) return 0;
+                    return WriteRound(lines, 0);
                 }
-                next = target > next ? target : next;
-                WindowIndex = next / 15;
-                ResetOpen();
+                emitRound = true;
+                count = CloseWindow(lines, 0, ref emptyWindows, false);
+                emitRound = false;
+                BeginNextSegment(nowMs, true);
+                Expected = 0;
+                return count;
             }
-            while (next < slot)
+            if (flush && !haveSample && OpenCaptured == 0 && OpenMissed == 0)
             {
-                if (next / 15 != WindowIndex)
+                if (segmentRoundSent) return 0;
+                LastSlot = slot;
+                return WriteRound(lines, 0);
+            }
+            bool changed = haveSample && segmentStarted && (sample.RoundGeneration != segmentGeneration || sample.Landed != segmentLanded || sample.PlayerId != segmentPlayer);
+            bool flushUsed = false;
+            if (changed)
+            {
+                if (OpenCaptured > 0 || OpenMissed > 0)
                 {
-                    count = CloseWindow(lines, count, ref emptyWindows, true);
-                    WindowIndex = next / 15;
+                    emitRound = segmentLanded;
+                    count = CloseWindow(lines, count, ref emptyWindows, false);
+                    emitRound = false;
                 }
-                OpenMissed++;
-                next++;
+                else if (segmentLanded && !segmentRoundSent)
+                    count = WriteRound(lines, count);
+                BeginNextSegment(nowMs, true);
+                flushUsed = flush;
             }
-            if (slot / 15 != WindowIndex)
-            {
+            count = Account(slot, lines, count, ref emptyWindows);
+            if (openHi >= 0 && slot >= openHi && (OpenCaptured > 0 || OpenMissed > 0))
                 count = CloseWindow(lines, count, ref emptyWindows, true);
-                WindowIndex = slot / 15;
-            }
-            if (OpenCaptured == 0 && OpenMissed == 0) openStartMs = OriginMs + slot * 1000;
+            EnsureWindow(slot);
             OpenCaptured++;
             if (haveSample && sample.FearValid) OpenFearValid++;
             if (haveSample && sample.InsanityValid) OpenInsanityValid++;
@@ -385,16 +462,143 @@ namespace CEGACompany
             LastSample = slot;
             int prior = LastLevel;
             Adopt(sample, haveSample, slot);
-            if (haveSample && count < lines.Length) count = AppendStatus(sample, lines, count);
-            if (haveSample && prior >= 0 && sample.IntensityLevel >= 0 && sample.IntensityLevel != prior)
+            if (EmitLines && haveSample) count = AppendStatus(sample, lines, count);
+            if (EmitLines && haveSample && prior >= 0 && sample.IntensityLevel >= 0 && sample.IntensityLevel != prior)
                 count = AppendLevels(prior, sample.IntensityLevel, lines, count);
-            if (flush)
+            NoteHold(sample, haveSample);
+            if (haveSample)
+            {
+                segmentGeneration = sample.RoundGeneration;
+                segmentLanded = sample.Landed;
+                segmentPlayer = sample.PlayerId;
+                segmentStarted = true;
+                if (SegmentOriginMs < 0) SegmentOriginMs = nowMs;
+                if (sample.Landed) segmentRoundSent = false;
+            }
+            if (flush && !flushUsed)
             {
                 emitRound = true;
-                count = CloseWindow(lines, count, ref emptyWindows, false);
+                if (OpenCaptured > 0 || OpenMissed > 0)
+                    count = CloseWindow(lines, count, ref emptyWindows, false);
+                else if (!segmentRoundSent)
+                    count = WriteRound(lines, count);
                 emitRound = false;
+                BeginNextSegment(nowMs, true);
+            }
+            Expected = OpenCaptured + OpenMissed;
+            return count;
+        }
+
+        int Account(long slot, string[] lines, int count, ref int emptyWindows)
+        {
+            long next = LastSlot < 0 ? 0 : LastSlot + 1;
+            if (next >= slot) return count;
+            if (slot - next > 64)
+            {
+                if (openHi > 0 && (OpenCaptured > 0 || OpenMissed > 0))
+                {
+                    if (next < openHi)
+                    {
+                        AddMiss(openHi - next);
+                        next = openHi;
+                    }
+                    count = CloseWindow(lines, count, ref emptyWindows, true);
+                }
+                long hi = (slot / 15) * 15;
+                if (hi > next)
+                {
+                    count = EmitGap(lines, count, next, hi);
+                    next = hi;
+                }
+                if (slot > next)
+                {
+                    EnsureWindow(next);
+                    AddMiss(slot - next);
+                }
+                return count;
+            }
+            while (next < slot)
+            {
+                if (openHi >= 0 && next >= openHi && (OpenCaptured > 0 || OpenMissed > 0))
+                    count = CloseWindow(lines, count, ref emptyWindows, true);
+                EnsureWindow(next);
+                AddMiss(1);
+                next++;
             }
             return count;
+        }
+
+        void EnsureWindow(long slot)
+        {
+            if (openHi >= 0 && slot < openHi) return;
+            openLo = slot;
+            long grid = (slot / 15) * 15;
+            openHi = grid + 15;
+            WindowIndex = grid / 15;
+            openStartMs = OriginMs + openLo * 1000;
+        }
+
+        void AddMiss(long slots)
+        {
+            if (slots <= 0) return;
+            long next = (long)OpenMissed + slots;
+            OpenMissed = next > int.MaxValue ? int.MaxValue : (int)next;
+            unknownMs = Saturate(unknownMs, slots * 1000L);
+        }
+
+        int EmitGap(string[] lines, int count, long fromSlot, long toSlot)
+        {
+            long missed = toSlot - fromSlot;
+            if (missed <= 0) return count;
+            int missedCount = missed > int.MaxValue ? int.MaxValue : (int)missed;
+            AccountedExpected += missedCount;
+            AccountedMissed += missedCount;
+            long start = OriginMs + fromSlot * 1000;
+            long end = OriginMs + toSlot * 1000;
+            string line = "CEGA outcome: Horror.SamplingGap op=horror-gap-" + fromSlot.ToString() + "-" + toSlot.ToString()
+                + " stage=gap reason=suspend windowStartMs=" + start.ToString() + " windowEndMs=" + end.ToString()
+                + " expectedSamples=" + missedCount.ToString() + " missed=" + missedCount.ToString() + " captured=0 windows=" + (missedCount / 15).ToString();
+            LastGap = line;
+            if (EmitLines && lines != null && count < lines.Length) lines[count++] = line;
+            return count;
+        }
+
+        void BeginNextSegment(long nowMs, bool holdRound)
+        {
+            SegmentId++;
+            SegmentOriginMs = nowMs;
+            segmentStarted = false;
+            segmentRoundSent = holdRound;
+            openHi = -1;
+            openLo = -1;
+        }
+
+        static int Saturate(int current, long add)
+        {
+            long sum = current + add;
+            if (sum > 86400000L) return 86400000;
+            if (sum < 0) return 0;
+            return (int)sum;
+        }
+
+        void NoteHold(MoodSample sample, bool haveSample)
+        {
+            int level = haveSample ? sample.IntensityLevel : -1;
+            if (level <= 0 && (!haveSample || sample.Intensity < 0f)) levelUnavailableMs = Saturate(levelUnavailableMs, 1000);
+            else if (level <= 0) levelMs0 = Saturate(levelMs0, 1000);
+            else if (level == 1) levelMs1 = Saturate(levelMs1, 1000);
+            else if (level == 2) levelMs2 = Saturate(levelMs2, 1000);
+            else if (level == 3) levelMs3 = Saturate(levelMs3, 1000);
+            else levelMs4 = Saturate(levelMs4, 1000);
+            if (!haveSample || string.IsNullOrEmpty(sample.Context)) return;
+            if (sample.Context.IndexOf("landed") >= 0) landedMs = Saturate(landedMs, 1000);
+            if (sample.Context.IndexOf("orbit") >= 0) orbitMs = Saturate(orbitMs, 1000);
+            if (sample.Context.IndexOf("dead") >= 0) deadMs = Saturate(deadMs, 1000);
+            if (sample.Context.IndexOf("inside") >= 0) insideMs = Saturate(insideMs, 1000);
+            if (sample.Context.IndexOf("ship") >= 0) shipMs = Saturate(shipMs, 1000);
+            if (sample.FearValid && sample.InsanityValid) bothMs = Saturate(bothMs, 1000);
+            else if (sample.FearValid) fearOnlyMs = Saturate(fearOnlyMs, 1000);
+            else if (sample.InsanityValid) insanityOnlyMs = Saturate(insanityOnlyMs, 1000);
         }
 
         void Adopt(MoodSample sample, bool haveSample, long slot)
@@ -405,6 +609,7 @@ namespace CEGACompany
                 InsanityReading = HorrorScale.MoodReading.Unknown(HorrorScale.MoodStatus.PackageMissing);
                 Gameplay = HorrorScale.IntensityResult.Unavailable();
                 HasLatest = false;
+                openPrevSlot = slot;
                 return;
             }
             FearReading = sample.FearValid ? HorrorScale.MoodReading.FromRange(sample.FearRaw, 0f, 1f) : HorrorScale.MoodReading.Unknown(Absent(sample.FearStatus));
@@ -412,14 +617,22 @@ namespace CEGACompany
             Gameplay = HorrorScale.IntensityResult.From(InsanityReading, FearReading);
             Latest = sample;
             HasLatest = true;
+            string fearToken = sample.FearStatus.ToString();
             bool adjacent = openPrevSlot != long.MinValue && slot == openPrevSlot + 1;
-            openFear.Add(sample.FearValid, sample.FearRaw, adjacent);
-            openInsanity.Add(sample.InsanityValid, sample.InsanityRaw, adjacent);
-            openIntensity.Add(sample.Intensity >= 0f, sample.Intensity < 0f ? 0f : sample.Intensity, adjacent);
+            bool fearAdjacent = adjacent && (lastFearToken.Length == 0 || lastFearToken == fearToken);
+            if (!sample.Landed && segmentLanded) fearAdjacent = false;
+            openFear.Add(sample.FearValid, sample.FearRaw, fearAdjacent);
+            Fear.Add(sample.FearValid, sample.FearRaw, fearAdjacent);
+            openFearNorm.Add(sample.FearValid, sample.FearNormalized, fearAdjacent);
+            openInsanity.Add(sample.InsanityValid, sample.InsanityRaw, adjacent && sample.Landed == segmentLanded);
+            Insanity.Add(sample.InsanityValid, sample.InsanityRaw, adjacent && sample.Landed == segmentLanded);
+            openInsanityNorm.Add(sample.InsanityValid, sample.InsanityNormalized, adjacent && sample.Landed == segmentLanded);
+            openIntensity.Add(sample.Intensity >= 0f, sample.Intensity < 0f ? 0f : sample.Intensity, adjacent && sample.Landed == segmentLanded);
             if (!sample.Landed)
             {
                 RoundFear.BreakChain();
                 RoundInsanity.BreakChain();
+                roundIntensity.BreakChain();
             }
             else if (sample.RoundGeneration > 0)
             {
@@ -427,13 +640,38 @@ namespace CEGACompany
                 {
                     RoundFear = new MoodSeries();
                     RoundInsanity = new MoodSeries();
+                    roundIntensity = new MoodSeries();
                     RoundSeen = sample.RoundGeneration;
                 }
-                RoundFear.Add(sample.FearValid, sample.FearRaw, adjacent);
-                RoundInsanity.Add(sample.InsanityValid, sample.InsanityRaw, adjacent);
+                RoundFear.Add(sample.FearValid, sample.FearRaw, fearAdjacent);
+                RoundInsanity.Add(sample.InsanityValid, sample.InsanityRaw, fearAdjacent);
+                roundIntensity.Add(sample.Intensity >= 0f, sample.Intensity < 0f ? 0f : sample.Intensity, fearAdjacent);
             }
+            lastFearToken = fearToken;
             openPrevSlot = slot;
             if (sample.IntensityLevel >= 0) LastLevel = sample.IntensityLevel;
+        }
+
+        void DiscardDiagnostics()
+        {
+            ResetOpen();
+            RoundFear = new MoodSeries();
+            RoundInsanity = new MoodSeries();
+            roundIntensity = new MoodSeries();
+            segmentStarted = false;
+            segmentRoundSent = true;
+        }
+
+        int WriteRound(string[] lines, int count)
+        {
+            string line = RoundLine();
+            LastRound = line;
+            segmentRoundSent = true;
+            RoundFear = new MoodSeries();
+            RoundInsanity = new MoodSeries();
+            roundIntensity = new MoodSeries();
+            if (EmitLines && lines != null && count < lines.Length) lines[count++] = line;
+            return count;
         }
 
         static HorrorScale.MoodStatus Absent(HorrorScale.MoodStatus status)
@@ -452,46 +690,72 @@ namespace CEGACompany
             OpenIntensityValid = 0;
             OpenBothValid = 0;
             openStartMs = -1;
+            openLo = -1;
+            openHi = -1;
             GateLanding = GateShip = GateAttack = GateDamage = GateCooldown = 0;
             GateUnavailable = GateBelow = GateCandidate = GateStarted = GateAllowed = 0;
+            AllowedTime = 0f;
+            BlockedTime = 0f;
+            levelMs0 = levelMs1 = levelMs2 = levelMs3 = levelMs4 = levelUnavailableMs = unknownMs = 0;
+            landedMs = orbitMs = deadMs = insideMs = shipMs = bothMs = fearOnlyMs = insanityOnlyMs = 0;
             openFear.ClearAggregates();
             openFear.BreakChain();
             openInsanity.ClearAggregates();
             openInsanity.BreakChain();
             openIntensity.ClearAggregates();
             openIntensity.BreakChain();
+            openFearNorm.ClearAggregates();
+            openFearNorm.BreakChain();
+            openInsanityNorm.ClearAggregates();
+            openInsanityNorm.BreakChain();
+            Fear.ClearAggregates();
+            Fear.BreakChain();
+            Insanity.ClearAggregates();
+            Insanity.BreakChain();
             openPrevSlot = long.MinValue;
+            lastFearToken = "";
         }
 
         int CloseWindow(string[] lines, int count, ref int emptyWindows, bool complete)
         {
             int captured = OpenCaptured;
             int missed = OpenMissed;
-            int expected = complete ? 15 : captured + missed;
+            int span = openHi > openLo ? (int)(openHi - openLo) : captured + missed;
+            int expected = complete ? span : captured + missed;
             if (complete && captured + missed < expected) missed += expected - captured - missed;
             if (!complete && expected < captured + missed) expected = captured + missed;
             if (missed < 0) missed = 0;
-            string line = CoverageLine(expected, captured, missed, complete);
+            if (expected < 0) expected = 0;
+            long id = PublishedId;
             PublishedId++;
+            closingId = id;
+            string line = CoverageLine(expected, captured, missed, complete, id);
             LastCoverage = line;
+            AccountedExpected += expected;
+            AccountedCaptured += captured;
+            AccountedMissed += missed;
             if (captured == 0) emptyWindows++;
-            if (!(captured == 0 && emptyWindows > 4) && count < lines.Length) lines[count++] = line;
-            if (count < lines.Length) lines[count++] = GateLine();
-            if (emitRound && count < lines.Length) lines[count++] = RoundLine();
+            if (EmitLines && !(captured == 0 && emptyWindows > 4) && lines != null && count < lines.Length) lines[count++] = line;
+            if (EmitLines && lines != null && count < lines.Length) lines[count++] = GateLine();
+            if (emitRound) count = WriteRound(lines, count);
             ResetOpen();
             return count;
         }
 
-        string CoverageLine(int expected, int captured, int missed, bool complete)
+        string CoverageLine(int expected, int captured, int missed, bool complete, long id)
         {
             string sampling = expected == 0 ? "null" : HorrorScale.Num4(captured / (double)expected);
             string fearCoverage = captured == 0 ? "null" : HorrorScale.Num4(OpenFearValid / (double)captured);
             string insanityCoverage = captured == 0 ? "null" : HorrorScale.Num4(OpenInsanityValid / (double)captured);
             string total = expected == 0 ? "null" : HorrorScale.Num4(OpenBothValid / (double)expected);
-            long start = complete ? OriginMs + WindowIndex * 15000 : (openStartMs < 0 ? OriginMs : openStartMs);
-            long end = complete ? start + 15000 : LastSampleMs;
+            string fearTotal = expected == 0 ? "null" : HorrorScale.Num4(OpenFearValid / (double)expected);
+            string insanityTotal = expected == 0 ? "null" : HorrorScale.Num4(OpenInsanityValid / (double)expected);
+            string intensityCoverage = captured == 0 ? "null" : HorrorScale.Num4(OpenIntensityValid / (double)captured);
+            long start = OriginMs + (openLo < 0 ? 0 : openLo) * 1000;
+            long end = boundaryMs;
+            if (complete && openHi >= 0) end = OriginMs + openHi * 1000;
             if (end < start) end = start;
-            return "CEGA outcome: Horror.IntensityWindow op=horror-window-" + PublishedId.ToString() + " stage=aggregate reason=observed_context windowId=" + PublishedId.ToString()
+            string line = "CEGA outcome: Horror.IntensityWindow op=horror-window-" + id.ToString() + " stage=aggregate reason=observed_context windowId=" + id.ToString()
                 + " windowStartMs=" + start.ToString() + " windowEndMs=" + end.ToString()
                 + " expectedSamples=" + expected.ToString() + " captured=" + captured.ToString() + " missed=" + missed.ToString()
                 + " samplingCoverage=" + sampling + " sourceCoverage=" + fearCoverage + " fearCoverage=" + fearCoverage + " insanityCoverage=" + insanityCoverage + " totalCoverage=" + total
@@ -499,10 +763,37 @@ namespace CEGACompany
                 + " intensityValid=" + OpenIntensityValid.ToString() + " bothValid=" + OpenBothValid.ToString()
                 + " fearStart=" + Point(openFear.Has, openFear.Start) + " fearEnd=" + Point(openFear.Has, openFear.End)
                 + " fearMin=" + Point(openFear.Has, openFear.Min) + " fearMax=" + Point(openFear.Has, openFear.Max)
-                + " fearMean=" + Mean(openFear) + " fearRise=" + HorrorScale.Num(openFear.Rise) + " fearDecay=" + HorrorScale.Num(openFear.Decay)
+                + " fearMean=" + Mean(openFear) + " fearRise=" + Point(openFear.Has, openFear.Rise) + " fearDecay=" + Point(openFear.Has, openFear.Decay)
                 + " insanityStart=" + Point(openInsanity.Has, openInsanity.Start) + " insanityEnd=" + Point(openInsanity.Has, openInsanity.End)
                 + " insanityMean=" + Mean(openInsanity)
                 + " intensityMean=" + Mean(openIntensity) + " intensityMax=" + Point(openIntensity.Has, openIntensity.Max);
+            line += " bundle.fearNormStart=" + Fine(openFearNorm) + " bundle.fearNormEnd=" + FineEnd(openFearNorm) + " bundle.fearNormMin=" + FineMin(openFearNorm) + " bundle.fearNormMax=" + FineMax(openFearNorm)
+                + " bundle.fearNormMean=" + FineMean(openFearNorm) + " bundle.fearNormRise=" + FineRise(openFearNorm) + " bundle.fearNormDecay=" + FineDecay(openFearNorm)
+                + " bundle.insanityMin=" + Point(openInsanity.Has, openInsanity.Min) + " bundle.insanityMax=" + Point(openInsanity.Has, openInsanity.Max)
+                + " bundle.insanityRise=" + Point(openInsanity.Has, openInsanity.Rise) + " bundle.insanityDecay=" + Point(openInsanity.Has, openInsanity.Decay)
+                + " bundle.insanityNormStart=" + Fine(openInsanityNorm) + " bundle.insanityNormEnd=" + FineEnd(openInsanityNorm) + " bundle.insanityNormMin=" + FineMin(openInsanityNorm) + " bundle.insanityNormMax=" + FineMax(openInsanityNorm)
+                + " bundle.insanityNormMean=" + FineMean(openInsanityNorm) + " bundle.insanityNormRise=" + FineRise(openInsanityNorm) + " bundle.insanityNormDecay=" + FineDecay(openInsanityNorm)
+                + " bundle.fearTotalCoverage=" + fearTotal + " bundle.insanityTotalCoverage=" + insanityTotal + " bundle.intensityCoverage=" + intensityCoverage;
+            line += " clock.segmentId=" + SegmentId.ToString() + " clock.roundGeneration=" + (segmentGeneration < 0 ? 0 : segmentGeneration).ToString()
+                + " clock.level0Ms=" + levelMs0.ToString() + " clock.level1Ms=" + levelMs1.ToString() + " clock.level2Ms=" + levelMs2.ToString() + " clock.level3Ms=" + levelMs3.ToString() + " clock.level4Ms=" + levelMs4.ToString()
+                + " clock.levelUnavailableMs=" + levelUnavailableMs.ToString() + " clock.unknownMs=" + unknownMs.ToString()
+                + " clock.landedMs=" + landedMs.ToString() + " clock.orbitMs=" + orbitMs.ToString() + " clock.deadMs=" + deadMs.ToString()
+                + " clock.insideMs=" + insideMs.ToString() + " clock.shipMs=" + shipMs.ToString()
+                + " clock.bothMs=" + bothMs.ToString() + " clock.fearOnlyMs=" + fearOnlyMs.ToString() + " clock.insanityOnlyMs=" + insanityOnlyMs.ToString()
+                + " clock.allowedMs=" + ((int)Math.Round(AllowedTime * 1000f)).ToString() + " clock.blockedMs=" + ((int)Math.Round(BlockedTime * 1000f)).ToString();
+            return line;
+        }
+
+        static string Fine(MoodSeries series) { return series.Has ? HorrorScale.Num5(series.Start) : "null"; }
+        static string FineEnd(MoodSeries series) { return series.Has ? HorrorScale.Num5(series.End) : "null"; }
+        static string FineMin(MoodSeries series) { return series.Has ? HorrorScale.Num5(series.Min) : "null"; }
+        static string FineMax(MoodSeries series) { return series.Has ? HorrorScale.Num5(series.Max) : "null"; }
+        static string FineRise(MoodSeries series) { return series.Has ? HorrorScale.Num5(series.Rise) : "null"; }
+        static string FineDecay(MoodSeries series) { return series.Has ? HorrorScale.Num5(series.Decay) : "null"; }
+        static string FineMean(MoodSeries series)
+        {
+            if (!series.Has || series.Valid <= 0) return "null";
+            return HorrorScale.Num5(series.Sum / series.Valid);
         }
 
         static string Mean(MoodSeries series)
@@ -513,52 +804,18 @@ namespace CEGACompany
 
         static string Point(bool has, float value)
         {
-            if (!has || float.IsNaN(value)) return "null";
+            if (!has || float.IsNaN(value) || float.IsInfinity(value)) return "null";
             return HorrorScale.Num(value);
         }
+
 
         public static bool ShouldRead(bool horrorOn, bool report) { return horrorOn || report; }
 
         public int Push(MoodSample sample, float now, bool flush, bool report, string[] lines)
         {
-            LastSample = now;
-            Latest = sample;
-            HasLatest = true;
-            FearReading = sample.FearValid ? HorrorScale.MoodReading.FromRange(sample.FearRaw, 0f, 1f) : HorrorScale.MoodReading.Unknown(sample.FearStatus);
-            InsanityReading = sample.InsanityValid ? HorrorScale.MoodReading.FromRange(sample.InsanityRaw, 0f, 100f) : HorrorScale.MoodReading.Unknown(sample.InsanityStatus);
-            if (WindowStart < 0f) WindowStart = now;
-            Expected++;
-            bool sameRound = RoundSeen == int.MinValue || sample.RoundGeneration == RoundSeen;
-            if (!sameRound)
-            {
-                Fear.BreakChain();
-                Insanity.BreakChain();
-                RoundFear.BreakChain();
-                RoundInsanity.BreakChain();
-            }
-            RoundSeen = sample.RoundGeneration;
-            Fear.Add(sample.FearValid, sample.FearRaw, sameRound);
-            Insanity.Add(sample.InsanityValid, sample.InsanityRaw, sameRound);
-            RoundFear.Add(sample.FearValid, sample.FearRaw, sameRound);
-            RoundInsanity.Add(sample.InsanityValid, sample.InsanityRaw, sameRound);
-            int count = 0;
-            if (report) count = AppendStatus(sample, lines, count);
-            if (report && LastLevel >= 0 && sample.IntensityLevel >= 0 && sample.IntensityLevel != LastLevel)
-                count = AppendLevels(LastLevel, sample.IntensityLevel, lines, count);
-            if (sample.IntensityLevel >= 0) LastLevel = sample.IntensityLevel;
-            else LastLevel = -2;
-            bool elapsed = now - WindowStart >= Window - 0.001f;
-            if (report && (elapsed || flush) && count < lines.Length)
-            {
-                lines[count++] = WindowLine(sample.Context);
-                if (count < lines.Length) lines[count++] = GateLine();
-                if (flush && count < lines.Length) lines[count++] = RoundLine();
-                ClearWindow();
-                WindowStart = now;
-            }
-            else if (elapsed || flush) ClearWindow();
-            if (flush) ClearRound();
-            return count;
+            EmitLines = report;
+            long ms = (long)Math.Round(now * 1000d);
+            return Service(ms, true, sample, true, lines, flush);
         }
 
         public void AddGate(string reason, float seconds)
@@ -586,7 +843,7 @@ namespace CEGACompany
             if (fearStatus != LastFearStatus && count < lines.Length)
             {
                 LastFearStatus = fearStatus;
-                lines[count++] = HorrorScale.FearLine(FearReading, FearSourceKind, FearModPresent);
+                lines[count++] = HorrorScale.FearLine(FearReading, FearSourceKind, FearModPresent, FearPatchReady, FearEffects);
             }
             if (insanityStatus != LastInsanityStatus && count < lines.Length)
             {
@@ -634,18 +891,41 @@ namespace CEGACompany
 
         string GateLine()
         {
-            return "CEGA outcome: Horror.GateWindow op=horror-gate stage=window reason=observed_context landingGrace=" + GateLanding.ToString()
+            int allowedMs = (int)Math.Round(AllowedTime * 1000f);
+            int blockedMs = (int)Math.Round(BlockedTime * 1000f);
+            if (allowedMs < 0) allowedMs = 0;
+            if (blockedMs < 0) blockedMs = 0;
+            return "CEGA outcome: Horror.GateWindow op=horror-gate-" + closingId.ToString() + " stage=window reason=observed_context windowId=" + closingId.ToString()
+                + " landingGrace=" + GateLanding.ToString()
                 + " onShip=" + GateShip.ToString() + " underAttack=" + GateAttack.ToString() + " recentDamage=" + GateDamage.ToString()
                 + " cooldown=" + GateCooldown.ToString() + " sourceUnavailable=" + GateUnavailable.ToString() + " belowThreshold=" + GateBelow.ToString()
-                + " noCandidate=" + GateCandidate.ToString() + " started=" + GateStarted.ToString() + " allowed=" + GateAllowed.ToString();
+                + " noCandidate=" + GateCandidate.ToString() + " started=" + GateStarted.ToString() + " allowed=" + GateAllowed.ToString()
+                + " allowedMs=" + allowedMs.ToString() + " blockedMs=" + blockedMs.ToString();
         }
 
         string RoundLine()
         {
-            string line = "CEGA outcome: Horror.RoundSummary op=horror-round stage=ended reason=observed_context attribution=observed_context";
-            line += SeriesText("fear", RoundFear, RoundFear.Valid + RoundFear.Invalid);
-            line += SeriesText("insanity", RoundInsanity, RoundInsanity.Valid + RoundInsanity.Invalid);
+            int generation = segmentGeneration < 0 ? 0 : segmentGeneration;
+            string line = "CEGA outcome: Horror.RoundSummary op=horror-round-" + SegmentId.ToString() + "-" + PublishedId.ToString() + " stage=ended reason=observed_context attribution=observed_context segmentId=" + SegmentId.ToString() + " roundGeneration=" + generation.ToString();
+            line += RoundSeries("fear", RoundFear);
+            line += RoundSeries("insanity", RoundInsanity);
+            line += RoundSeries("intensity", roundIntensity);
             return line;
+        }
+
+        static string RoundSeries(string name, MoodSeries series)
+        {
+            string text = " " + name + "Valid=" + series.Valid.ToString();
+            if (!series.Has || series.Valid <= 0)
+                return text + " " + name + "Start=null " + name + "End=null " + name + "Min=null " + name + "Max=null " + name + "Mean=null " + name + "Rise=null " + name + "Decay=null";
+            text += " " + name + "Start=" + HorrorScale.Num(series.Start);
+            text += " " + name + "End=" + HorrorScale.Num(series.End);
+            text += " " + name + "Min=" + HorrorScale.Num(series.Min);
+            text += " " + name + "Max=" + HorrorScale.Num(series.Max);
+            text += " " + name + "Mean=" + HorrorScale.Num(series.Sum / series.Valid);
+            text += " " + name + "Rise=" + HorrorScale.Num(series.Rise);
+            text += " " + name + "Decay=" + HorrorScale.Num(series.Decay);
+            return text;
         }
 
         void ClearWindow()
@@ -940,6 +1220,7 @@ namespace CEGACompany
             Actual[slot] = 0;
             Shared[slot] = shared;
             State[slot] = "running";
+            Deadline[slot] = 0f;
             return true;
         }
 
@@ -1030,9 +1311,28 @@ namespace CEGACompany
             return count;
         }
 
+        public int CancelStale(int generation)
+        {
+            int count = 0;
+            for (int i = 0; i < Owner.Length; i++)
+            {
+                if (!Held(i) || Generation[i] == generation) continue;
+                State[i] = "cancelled";
+                Owner[i] = 0;
+                Deadline[i] = 0f;
+                count++;
+            }
+            return count;
+        }
+
         public bool ReleaseIdle(int slot)
         {
-            if (slot < 0 || slot >= Owner.Length || !Held(slot)) return false;
+            return ReleaseIdle(slot, Generation[slot]);
+        }
+
+        public bool ReleaseIdle(int slot, int generation)
+        {
+            if (slot < 0 || slot >= Owner.Length || !Held(slot) || Generation[slot] != generation) return false;
             State[slot] = "abandoned";
             Owner[slot] = 0;
             Deadline[slot] = 0f;

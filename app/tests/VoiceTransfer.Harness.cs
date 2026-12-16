@@ -57,6 +57,17 @@ namespace CEGACompany
             int first = -1;
             urgent.Pump(1, 0f, delegate(VoiceTransferQueue.Item item, byte[] payload) { first = item.Op; return true; });
             if (first != 2) return Fail("shelf blocked speech");
+            VoiceTransferQueue epochs = new VoiceTransferQueue();
+            byte[][] part = { new byte[] { 1 } };
+            if (!epochs.Admit(1, 4, 1, false, 0, part, 0f, out reason)) return Fail("shelf epoch");
+            if (!epochs.Admit(1, 4, 2, true, 1, part, 0f, out reason)) return Fail("old playback");
+            if (!epochs.Admit(1, 4, 3, true, 2, part, 0f, out reason)) return Fail("current playback");
+            if (epochs.CancelPlaybackEpoch(2) != 1) return Fail("round change cancelled the wrong playback");
+            int mask = 0;
+            int sentOps = 0;
+            epochs.Pump(4, 0f, delegate(VoiceTransferQueue.Item item, byte[] payload) { mask |= 1 << item.Op; sentOps++; return true; });
+            if (sentOps != 2 || (mask & 2) == 0 || (mask & 4) != 0 || (mask & 8) == 0) return Fail("round change ate the shelf or the current phrase");
+            if (epochs.Admit(1, 9, 4, false, 0, part, 1f, out reason) && epochs.CancelGeneration(4) != 1) return Fail("a new lobby kept the old shelf");
             Console.WriteLine("PASS");
             return 0;
         }

@@ -80,6 +80,11 @@ namespace CEGACompany
             if (VoicePolicy.VoicePlayback.Prepare(quietTone, 8000, 1f, true, false, false, true).Reason != "source_missing") return Fail("missing source played");
             string line = VoicePolicy.VoicePlayback.Line(host, "voice-match");
             if (line.IndexOf("referenceVerified=false") < 0 || line.IndexOf("encoder_input") < 0) return Fail("encoder input looked verified");
+            VoicePolicy.Speech.Reset();
+            VoicePolicy.Speech.Touch("Slime");
+            VoicePolicy.Speech.Expose("Slime");
+            VoicePolicy.Speech.Deny("no_sample");
+            if (VoicePolicy.Speech.Count("Slime", "present") != 1 || VoicePolicy.Speech.Count("Slime", "exposed") != 1 || VoicePolicy.Speech.Count("Slime", "denySample") != 1 || VoicePolicy.Speech.Count("Slime", "completed") != 0) return Fail("slime exposure required a successful play");
             Console.WriteLine("PASS");
             return 0;
         }

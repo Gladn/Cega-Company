@@ -70,13 +70,13 @@ Known ставится только если обязательные поля �
 
 ### RV-HORROR-01 — Галлюцинация
 Связанные ID: STAB-01, LOGRUN-04, RT-06
-Implementation: PARTIAL (шаги из `footstepSFX`, бег — отдельная серия, визуал копирует mesh без сети и физики; категория без mesh не стартует; `MoodSampler.Service` один раз читает страх и безумие и тем же снимком кормит планировщик; default-структура не считается Ready); fixture: PASS (`Uncanny.Tests.ps1`: 0.9 и 80 → intensity 0.825, уровень 4; окно с пропусками не склеивает rise); telemetry: PARTIAL (`Horror.IntensityWindow` с рядом и покрытием, `Fear.SourceStatus`, `Horror.GateWindow`, `Horror.RoundSummary` через outbox → API → SQLite → ZIP); runtime: WAITING_GAMEPLAY_LOGS
+Implementation: PARTIAL (шаги из `footstepSFX`, бег — отдельная серия, визуал копирует mesh без сети и физики; категория без mesh не стартует; `MoodSampler.Service` один раз читает страх и безумие и тем же снимком кормит планировщик; default-структура не считается Ready; разрыв длиннее 64 слотов сначала закрывает открытое окно); fixture: PASS (`Uncanny.Tests.ps1`: 0.9 и 80 → intensity 0.825, уровень 4; окно с пропусками не склеивает rise; t=0/1/80 даёт 3 captured и 78 missed; раунд A max 0.8, орбита 0.95 ни в один итог, раунд B max 0.4); telemetry: PARTIAL (`Horror.IntensityWindow` с рядом, `bundle` и `clock`, `Fear.SourceStatus`, `Horror.GateWindow`, `Horror.RoundSummary` через outbox → API → SQLite → распакованный ZIP); runtime: WAITING_GAMEPLAY_LOGS
 Ожидание: эффект только из готового кандидата. Отказ ждёт 2/5/15 с и не тратит успешный интервал 45/25/15/8. На корабле галлюцинации не включались специально.
 Ручное: увидел ли игрок фантом.
 
 ### RV-BAIT-01 — Мяуканье
 Связанные ID: GAME-08, STAB-03, RT-07
-Implementation: PARTIAL; fixture: PASS; telemetry: MISSING для PlayStarted приманки; runtime: WAITING_GAMEPLAY_LOGS
+Implementation: PARTIAL (клип мяуканья читается и у кота вне сцены, и из статического поля типа, но это не доказательство слышимости); fixture: PASS; telemetry: MISSING для PlayStarted приманки; runtime: WAITING_GAMEPLAY_LOGS
 Ожидание: звук от живого врага, в том числе без котов на луне, с паузой между фразами.
 Ручное: слышал ли клиент.
 

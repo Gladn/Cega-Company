@@ -234,9 +234,10 @@ namespace CEGACompany
         void Update()
         {
             long realMs = (long)(Time.realtimeSinceStartup * 1000f);
+            bool roundEnded = ObserveRound(Time.time);
             bool report = ReportMood(Time.realtimeSinceStartup);
             if (MoodSampler.ShouldRead(horrorEnabled.Value, report))
-                PublishSample(realMs, StartOfRound.Instance, StartOfRound.Instance == null ? null : StartOfRound.Instance.localPlayerController, report, false);
+                PublishSample(realMs, StartOfRound.Instance, StartOfRound.Instance == null ? null : StartOfRound.Instance.localPlayerController, report, roundEnded);
             bool horror = horrorEnabled.Value;
             bool bait = baitEnabled.Value;
             bool memory = memoryEnabled.Value;
@@ -293,7 +294,19 @@ namespace CEGACompany
                 }
                 AudioLeaseBook.ServiceResult serviced = leases.Service(now, leasePlaying, leasePresent);
                 if (serviced.Completed > 0 || serviced.Expired > 0 || serviced.Cancelled > 0)
-                    Logger.LogInfo("CEGA outcome: Horror.Started op=horror-lease stage=done plannedPulses=" + serviced.Planned.ToString() + " actualPulses=" + serviced.Actual.ToString() + " completed=" + serviced.Completed.ToString() + " cancelled=" + serviced.Cancelled.ToString() + " expired=" + serviced.Expired.ToString() + " poolCapacity=" + voices.Length.ToString() + " held=" + serviced.Held.ToString() + " free=" + serviced.Free.ToString());
+                {
+                    int playing = 0;
+                    int missing = 0;
+                    int disabled = 0;
+                    for (int i = 0; i < voices.Length; i++)
+                    {
+                        if (voices[i] == null) { missing++; continue; }
+                        if (voices[i].isPlaying) playing++;
+                        if (!voices[i].enabled || !voices[i].gameObject.activeInHierarchy) disabled++;
+                    }
+                    int pending = pendingSource != null ? 1 : 0;
+                    Logger.LogInfo("CEGA outcome: Horror.Started op=horror-lease stage=done plannedPulses=" + serviced.Planned.ToString() + " actualPulses=" + serviced.Actual.ToString() + " completed=" + serviced.Completed.ToString() + " cancelled=" + serviced.Cancelled.ToString() + " expired=" + serviced.Expired.ToString() + " poolCapacity=" + voices.Length.ToString() + " held=" + serviced.Held.ToString() + " free=" + serviced.Free.ToString() + " physical=" + (voices.Length - missing).ToString() + " playing=" + playing.ToString() + " missing=" + missing.ToString() + " disabled=" + disabled.ToString() + " poolPending=" + pending.ToString());
+                }
             }
             ExpirePhantom(now);
             if (now < nextTick) return;
@@ -313,29 +326,33 @@ namespace CEGACompany
             UncannyStats.Profiles = book.Used;
         }
 
-        void Tick(float now, bool horror, bool bait, bool memory)
+        bool ObserveRound(float now)
         {
             StartOfRound round = StartOfRound.Instance;
             bool landed = round != null && round.shipHasLanded;
+            bool ended = !landed && wasLanded;
             if (landed && !wasLanded)
             {
                 landedAt = now;
                 for (int i = 0; i < baitSlots.Length; i++) baitSlots[i].Live = false;
                 catCount = 0;
+                roundGeneration++;
             }
-            if (!landed && wasLanded)
+            if (ended)
             {
                 book.ClearRoutes();
                 audioGeneration++;
+                if (leases != null) leases.CancelStale(audioGeneration);
                 StopLocal(true);
             }
-            if (landed && !wasLanded) roundGeneration++;
-            bool roundEnded = !landed && wasLanded;
             wasLanded = landed;
+            return ended;
+        }
+
+        void Tick(float now, bool horror, bool bait, bool memory)
+        {
+            StartOfRound round = StartOfRound.Instance;
             PlayerControllerB local = round == null ? null : round.localPlayerController;
-            bool report = ReportMood(now);
-            if (roundEnded && MoodSampler.ShouldRead(horror, report))
-                PublishSample((long)(Time.realtimeSinceStartup * 1000f), round, local, report, true);
             if (local == null || local.isPlayerDead || !local.isPlayerControlled)
             {
                 StopLocal(false);
@@ -768,6 +785,14 @@ namespace CEGACompany
                 if (name == null || name.Name != "FearOverhauled") continue;
                 Type type = loaded[i].GetType("FearOverhauled.FearOverhauledMod");
                 mood.FearModPresent = type != null;
+                Type patch = loaded[i].GetType("FearOverhauled.Patches.PlayerControllerBPatch");
+                MethodInfo post = patch == null ? null : patch.GetMethod("PostUpdate", BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+                mood.FearPatchReady = post != null;
+                bool effects = loaded[i].GetType("FearOverhauled.FearOverhauledMod+StressedProperties") != null
+                    && loaded[i].GetType("FearOverhauled.FearOverhauledMod+ScaredProperties") != null
+                    && loaded[i].GetType("FearOverhauled.FearOverhauledMod+HorrifiedProperties") != null
+                    && loaded[i].GetType("FearOverhauled.FearOverhauledMod+PanicAttackProperties") != null;
+                mood.FearEffects = effects ? "speed_sprint_climb_stamina" : "unknown";
                 if (type != null) fearModLooked = true;
                 return;
             }
@@ -790,6 +815,7 @@ namespace CEGACompany
 
         void PublishSample(long nowMs, StartOfRound round, PlayerControllerB local, bool report, bool flush)
         {
+            mood.SetConsent(report);
             if (!flush && mood.OriginMs >= 0 && (nowMs - mood.OriginMs) / 1000 <= mood.LastSlot) return;
             LookMood();
             HorrorScale.MoodReading fear = ReadFear(round, local);
@@ -798,6 +824,7 @@ namespace CEGACompany
             MoodSample sample = new MoodSample();
             sample.SampleTime = nowMs / 1000f;
             sample.RoundGeneration = roundGeneration;
+            sample.PlayerId = local == null ? -1 : unchecked((int)local.playerClientId);
             sample.Landed = round != null && round.shipHasLanded && local != null && !local.isPlayerDead;
             sample.FearStatus = fear.Status;
             sample.FearValid = fear.Valid;
@@ -922,6 +949,7 @@ namespace CEGACompany
             Assembly[] loaded = AppDomain.CurrentDomain.GetAssemblies();
             for (int i = 0; i < loaded.Length && type == null; i++) type = loaded[i].GetType("NeedyCats.NeedyCatProp");
             if (type == null) return;
+            ReadStaticClips(type);
             UnityEngine.Object[] found = Resources.FindObjectsOfTypeAll(type);
             catsLooked = true;
             FieldInfo noise = type.GetField("noiseSFX", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
@@ -939,6 +967,26 @@ namespace CEGACompany
                 cats[catCount] = cat.transform;
                 catCount++;
                 ReadCatClips(cat, noise, flee, loud);
+            }
+        }
+
+        void ReadStaticClips(Type type)
+        {
+            if (meowClip != null && alarmClip != null) return;
+            FieldInfo[] fields = type.GetFields(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+            for (int i = 0; i < fields.Length; i++)
+            {
+                if (meowClip != null && alarmClip != null) return;
+                if (fields[i].FieldType == typeof(AudioClip))
+                {
+                    AudioClip clip = fields[i].GetValue(null) as AudioClip;
+                    if (clip != null && meowClip == null) meowClip = clip;
+                }
+                else if (fields[i].FieldType == typeof(AudioClip[]))
+                {
+                    AudioClip[] clips = fields[i].GetValue(null) as AudioClip[];
+                    if (clips != null && clips.Length > 0 && clips[0] != null && meowClip == null) meowClip = clips[0];
+                }
             }
         }
 
@@ -1470,15 +1518,27 @@ namespace CEGACompany
             if (leases == null || voices == null) return;
             for (int i = 0; i < voices.Length; i++)
             {
-                if (!leases.Held(i) || voices[i] == null) continue;
+                if (!leases.Held(i) || voices[i] == null || leases.Generation[i] != audioGeneration) continue;
                 bool expired = leases.Deadline[i] > 0f && Time.time > leases.Deadline[i] && voices[i] != pulseSource && voices[i] != pendingSource;
-                if (expired) leases.ReleaseIdle(i);
+                if (expired) leases.ReleaseIdle(i, audioGeneration);
             }
         }
 
+        int rigRepairs;
+        float nextRigRepair;
+
         void RepairVoices()
         {
-            if (rig == null || voices == null) return;
+            if (voices == null) return;
+            if (rig == null)
+            {
+                if (rigRepairs >= 3 || Time.time < nextRigRepair) return;
+                nextRigRepair = Time.time + 5f;
+                rigRepairs++;
+                audioGeneration++;
+                BuildRig();
+                return;
+            }
             for (int i = 0; i < voices.Length; i++)
             {
                 if (voices[i] != null) continue;
@@ -1493,7 +1553,7 @@ namespace CEGACompany
                 source.maxDistance = 18f;
                 source.dopplerLevel = 0f;
                 voices[i] = source;
-                if (leases != null) leases.ReleaseIdle(i);
+                if (leases != null && leases.Generation[i] == audioGeneration) leases.ReleaseIdle(i, audioGeneration);
             }
         }
 
