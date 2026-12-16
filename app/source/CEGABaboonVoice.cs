@@ -144,7 +144,7 @@ namespace CEGACompany
             if (now >= nextReport)
             {
                 nextReport = now + 30f;
-                if (log != null) log.LogInfo("CEGA outcome: Baboon.VoiceWindow op=baboon-window stage=aggregate attempts=" + pathRequests.ToString() + " pack=" + minds.Count.ToString());
+                if (log != null) log.LogInfo("CEGA outcome: Baboon.VoiceWindow op=baboon-window stage=aggregate attempts=" + pathRequests.ToString() + " pack=" + minds.Count.ToString() + " gate=voice");
             }
         }
 

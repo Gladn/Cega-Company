@@ -21,6 +21,7 @@ namespace CEGACompany
         }
 
         readonly List<Item> items = new List<Item>();
+        readonly List<string> terminals = new List<string>();
 
         internal int Count { get { return items.Count; } }
 
@@ -30,7 +31,7 @@ namespace CEGACompany
             {
                 int count = 0;
                 for (int i = 0; i < items.Count; i++)
-                    if (items[i].Terminal == null) count += items[i].Parts.Length - items[i].Next;
+                    if (items[i].Terminal == null) count += items[i].Parts.Length;
                 return count;
             }
         }
@@ -46,53 +47,53 @@ namespace CEGACompany
                 bytes += parts[i].Length;
             }
             if (PendingChunks + parts.Length > MaxChunks) { reason = "queue_full"; return false; }
-            if (PendingBytes() + bytes > MaxBytes) { reason = "byte_budget"; return false; }
+            if (ReservedBytes() + bytes > MaxBytes) { reason = "byte_budget"; return false; }
             Item item = new Item();
             item.Peer = peer;
             item.Generation = generation;
             item.Op = op;
             item.Playback = playback;
             item.Parts = parts;
-            item.Deadline = now > 0f ? now + 8f : 0f;
+            item.Deadline = now + 8f;
             items.Add(item);
             return true;
         }
 
         internal int Pump(int budget, float now, Func<Item, byte[], bool> send)
         {
-            int sent = 0;
+            int attempts = 0;
             int index = 0;
-            while (sent < budget && index < items.Count)
+            while (attempts < budget && index < items.Count)
             {
                 Item item = items[index];
                 if (item.Terminal != null) { index++; continue; }
-                if (item.Deadline > 0f && now > item.Deadline)
+                if (now > item.Deadline)
                 {
-                    item.Terminal = "expired";
+                    Finish(item, "expired");
                     index++;
                     continue;
                 }
                 if (item.Next >= item.Parts.Length)
                 {
-                    item.Terminal = "sent";
+                    Finish(item, "sent");
                     index++;
                     continue;
                 }
                 bool ok = false;
                 try { ok = send(item, item.Parts[item.Next]); }
                 catch (Exception) { ok = false; }
+                attempts++;
                 if (!ok)
                 {
-                    item.Terminal = "failed";
+                    Finish(item, "failed");
                     index++;
                     continue;
                 }
                 item.Next++;
-                sent++;
-                if (item.Next >= item.Parts.Length) item.Terminal = "sent";
+                if (item.Next >= item.Parts.Length) Finish(item, "sent");
             }
             items.RemoveAll(delegate(Item item) { return item.Terminal != null; });
-            return sent;
+            return attempts;
         }
 
         internal int CancelPeer(ulong peer)
@@ -116,21 +117,41 @@ namespace CEGACompany
             for (int i = items.Count - 1; i >= 0; i--)
             {
                 if (items[i].Terminal != null || !match(items[i])) continue;
-                items[i].Terminal = "cancelled";
+                Finish(items[i], "cancelled");
                 items.RemoveAt(i);
                 count++;
             }
             return count;
         }
 
-        int PendingBytes()
+        internal string[] TakeTerminals()
+        {
+            string[] copy = terminals.ToArray();
+            terminals.Clear();
+            return copy;
+        }
+
+        internal int TerminalCount(string outcome)
+        {
+            int count = 0;
+            for (int i = 0; i < terminals.Count; i++) if (terminals[i].StartsWith(outcome + " ", StringComparison.Ordinal)) count++;
+            return count;
+        }
+
+        void Finish(Item item, string outcome)
+        {
+            item.Terminal = outcome;
+            terminals.Add(outcome + " " + item.Op.ToString() + " " + item.Peer.ToString());
+        }
+
+        int ReservedBytes()
         {
             int bytes = 0;
             for (int i = 0; i < items.Count; i++)
             {
                 Item item = items[i];
                 if (item.Terminal != null) continue;
-                for (int part = item.Next; part < item.Parts.Length; part++) bytes += item.Parts[part].Length;
+                for (int part = 0; part < item.Parts.Length; part++) bytes += item.Parts[part].Length;
             }
             return bytes;
         }

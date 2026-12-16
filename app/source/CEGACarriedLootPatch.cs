@@ -111,7 +111,7 @@ namespace CEGACompany
 
         static void ApplyShared(MaskedPlayerEnemy enemy, Carry carry)
         {
-            if (enemy.NetworkObjectId == 0UL) return;
+            if (enemy.NetworkObjectId == 0UL) { NoteVisual(enemy, carry, "network_unassigned"); return; }
             if (!seenCarry.Contains(enemy.NetworkObjectId))
             {
                 if (carry.Visual != null) UnityEngine.Object.Destroy(carry.Visual);

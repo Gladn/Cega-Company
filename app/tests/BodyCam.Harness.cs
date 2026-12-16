@@ -43,6 +43,11 @@ static class BodyCamHarness
         Assert(!recovery.Allow(10000f, false, 1), "Exhaustion does not restart after 30 seconds");
         Assert(recovery.Allow(10000f, true, 1), "A manual switch is not delayed");
         Assert(recovery.Allow(0f, false, 2), "A new feed generation starts a new series");
+        BodyCamFeed.FeedFacts mismatch = new BodyCamFeed.FeedFacts();
+        mismatch.TextureCreated = true;
+        mismatch.SlotInRange = true;
+        mismatch.MaterialPresent = true;
+        Assert(BodyCamFeed.TextureStage(mismatch) == "ready" && BodyCamFeed.BindingStage(mismatch) == "texture_mismatch" && !BodyCamFeed.Technical(mismatch), "A foreign texture is not a healthy feed");
         Console.WriteLine("PASS: body cam stays on another player and keeps a mimic's suit in frame.");
     }
 }

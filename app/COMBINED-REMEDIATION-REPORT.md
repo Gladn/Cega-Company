@@ -146,3 +146,46 @@
 ## Что остаётся до игрового архива
 
 Журнал должен показать version 2 и один `op` на всех фрагментах, `Mimic.VoiceQueued` только для допущенных peer, `Horror.Started` с `pulses` для шагов и бега, `Horror.Rejected reason=unsupported_asset` для визуала без mesh, `BodyCam.RecoveryExhausted` один раз на серию. Пока такого архива нет, runtime не закрывается.
+
+## Дополнение перед первой сессией
+
+База аудита `5500a71`. Игра не запускалась. Релиз и deployment не выполнялись. Предыдущая матрица части E выше сохранена.
+
+Локальные команды этого прохода, exit 0: `VoiceCodec.Tests.ps1` без Steam, `VoiceTransfer.Tests.ps1`, `VoicePolicy.Tests.ps1`, `Uncanny.Tests.ps1`, `BodyCam.Tests.ps1`, `Diagnostics.Tests.ps1`, `node --test test/remediation-roundtrip.test.js`, сборки Mimic, Uncanny, BodyCam, Diagnostics, Baboon. CI на новом дереве ещё не запускался, поэтому G0 не получает GO.
+
+| ID | Implementation | Fixture | Telemetry | Runtime | Доказательство |
+|---|---|---|---|---|---|
+| PG-CI-01 | CODE_FIXED | PASS | — | WAITING_GAMEPLAY_LOGS | `VoiceCodec.Tests.ps1` компилирует только `CEGAVoiceWire.cs`. `Reject` на 32 байтах не `null`. |
+| PG-DEPLOY-01 | CODE_FIXED | NOT_RUN в Actions | — | — | `publish` и `deploy` требуют `workflow_dispatch` и `inputs.deploy` на main. Прошлый автоматический deploy run `49714299195` был и этим коммитом не откатывается. |
+| AUD113-01 | CODE_FIXED | PASS | PARTIAL | WAITING_GAMEPLAY_LOGS | `ReadFirst` и `Unpack` вызывают `VoiceWire.Reject` до чтения за концом. Odd PCM и legacy kind=3 отклоняются. |
+| AUD113-02 | CODE_FIXED | PASS | PARTIAL | WAITING_GAMEPLAY_LOGS | Резерв считает весь буфер до terminal. Пакет на `MaxBytes` не пускает следующий. Четыре неудачных send из шести оставляют два в очереди. Deadline ставится и при `now=0`. |
+| AUD113-03 | PARTIAL | PASS счётчиков terminal | PARTIAL | WAITING_GAMEPLAY_LOGS | `TakeTerminals` отдаёт sent/failed/expired/cancelled. `VoiceSync.Pump` пишет отдельное событие. Fanout expected/admitted фикстурой трёх peer не покрыт. |
+| AUD113-04 | NOT_PROVEN | NOT_RUN replay | PARTIAL | WAITING_GAMEPLAY_LOGS | Повторная доставка и tombstone не добавлялись. |
+| AUD113-05 | PARTIAL | NOT_RUN на `CreatureVoiceState` | PARTIAL | WAITING_GAMEPLAY_LOGS | `Take` больше не ставит бит для не-bool. Фикстура по-прежнему кормит маску в `VoicePolicy.Read`. |
+| AUD113-06 | NOT_PROVEN | NOT_RUN | PARTIAL | WAITING_GAMEPLAY_LOGS | Окна exposure по молчащим видам не добавлены. |
+| AUD113-07 | PARTIAL | PASS `FeedFacts` | PARTIAL | WAITING_GAMEPLAY_LOGS | `texture_mismatch` даёт TextureStatus ready и BindingResult failed. `Technical` при этом false. `Recover` вызывает те же методы. |
+| AUD113-08 | NOT_PROVEN | прежний RecoverySeries PASS | PARTIAL | WAITING_GAMEPLAY_LOGS | `KeepFeedInFacility` по-прежнему вне серии. |
+| AUD113-09 | PARTIAL | NOT_RUN счётчика импульсов | PARTIAL | WAITING_GAMEPLAY_LOGS | Выключение horror и `OnDestroy` вызывают `ReleasePulses`. Отдельного lease-объекта на двойное мяуканье нет. |
+| AUD113-10 | PARTIAL | NOT_RUN учёта Destroy | PARTIAL | WAITING_GAMEPLAY_LOGS | Свои материалы пишутся в `ownedMaterials` и уничтожаются при замене, выключении и `OnDestroy`. Phantom уничтожается вместе с ними. |
+| AUD113-11 | PARTIAL | PASS `PrivateLayer` | PARTIAL | WAITING_GAMEPLAY_LOGS | Без слоя, который есть у локальной камеры и отсутствует у другой, `ShowCopy` возвращает false и пишет `isolation_unverified`. |
+| AUD113-12 | PARTIAL | PASS `ResourceReady` | PARTIAL | WAITING_GAMEPLAY_LOGS | Маска игрока требует mesh, renderer и materials. Поиск предметов раз в 5 с остаётся. |
+| AUD113-13 | PARTIAL | PASS `MoodRead` | PARTIAL | WAITING_GAMEPLAY_LOGS | Правило instance/finite есть. `LookMood` по-прежнему не повторяет поиск instance, если поле уже найдено. |
+| PG-OBS-01 | PARTIAL | PASS parser и один ZIP | PARTIAL | WAITING_GAMEPLAY_LOGS | Числа `attempts` и `pack` пишутся без кавычек. Повторный `op` отклоняется. Node-тест по-прежнему сам собирает один batch, это не вызов C# outbox. |
+| PG-OBS-02 | PARTIAL | NOT_RUN | PARTIAL | WAITING_GAMEPLAY_LOGS | `Baboon.VoiceWindow` добавил `gate=voice`. Цепочка mood/path/movement не расширялась. |
+| PG-OBS-03 | PARTIAL | NOT_RUN | PARTIAL | WAITING_GAMEPLAY_LOGS | Ранний `NetworkObjectId == 0` теперь вызывает `NoteVisual(..., network_unassigned)`. |
+| PG-OBS-04 | NOT_PROVEN | прежний host0 PASS | PARTIAL | WAITING_GAMEPLAY_LOGS | Новой цепочки профиля нет. `action` по-прежнему проходит парсер. |
+| PG-OBS-05 | NOT_PROVEN | NOT_RUN | PARTIAL | WAITING_GAMEPLAY_LOGS | Уникальный op приманки и сеть peer не переписывались. |
+| PG-OBS-06 | NOT_PROVEN | NOT_RUN | PARTIAL | WAITING_GAMEPLAY_LOGS | Новых счётчиков кадра и навмеша нет. |
+
+## GO / NO-GO
+
+| Барьер | Итог | Почему |
+|---|---|---|
+| G0 | NO-GO | Локальный codec-тест и условие deploy исправлены. Три workflow на итоговом SHA ещё не зелёные: дерево не в CI. |
+| G1 | NO-GO | Границы пакета, резерв буфера и лимит неудачных send проходят. Повторная доставка и смена объекта не доказаны. |
+| G2 | NO-GO | Не-bool больше не выглядит известным состоянием. Планировщик двух мобов и exposure молчащих видов не собраны в ZIP. |
+| G3 | NO-GO | Текстура и привязка разделяются. Обход recovery через watchdog и поздняя готовность приёмника не сведены в один dispatcher. |
+| G4 | NO-GO | Импульсы и свои материалы снимаются, визуал без отдельного слоя не включается. Каталог 16 ресурсов и шкалы Fear/Insanity не подтверждены. |
+| G5 | NO-GO | Парсер и один серверный ZIP проходят. По архиву ещё нельзя разложить отказ бабуина, лута, приманки и камеры по стадиям. |
+
+Следующий шаг после коммита — дождаться verify без deploy. Игровой архив имеет смысл после GO по G0–G5, не вместо недостающих producer-цепочек.

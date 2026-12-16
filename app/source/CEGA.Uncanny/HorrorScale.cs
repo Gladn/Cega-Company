@@ -186,6 +186,31 @@ namespace CEGACompany
             return 0f;
         }
 
+        public static int PrivateLayer(int localMask, int otherMask)
+        {
+            for (int layer = 16; layer < 32; layer++)
+            {
+                int bit = 1 << layer;
+                if ((localMask & bit) == 0) continue;
+                if ((otherMask & bit) != 0) continue;
+                return layer;
+            }
+            return -1;
+        }
+
+        public static bool ResourceReady(bool mesh, bool renderer, bool material)
+        {
+            return mesh && renderer && material;
+        }
+
+        public static string MoodRead(bool member, bool instance, bool finite)
+        {
+            if (!member) return "member_missing";
+            if (!instance) return "instance_waiting";
+            if (!finite) return "invalid_value";
+            return "ready";
+        }
+
         public static float FailureWait(int failures)
         {
             if (failures <= 1) return 2f;

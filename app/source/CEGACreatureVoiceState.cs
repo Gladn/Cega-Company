@@ -53,13 +53,9 @@ namespace CEGACompany
         {
             FieldInfo info = Member(type, name);
             if (info == null) return 0;
+            if (info.FieldType != typeof(bool)) return 0;
             object value = info.GetValue(enemy);
-            if (info.FieldType == typeof(bool))
-            {
-                if (value is bool && (bool)value) flags |= bit;
-                return bit;
-            }
-            if (value != null) flags |= bit;
+            if (value is bool && (bool)value) flags |= bit;
             return bit;
         }
 

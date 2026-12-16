@@ -127,6 +127,7 @@ namespace CEGACompany
             StringBuilder json = new StringBuilder();
             json.Append('{');
             bool any = false;
+            List<string> seen = new List<string>();
             if (space >= 0)
             {
                 string[] parts = rest.Substring(space + 1).Split(' ');
@@ -138,9 +139,13 @@ namespace CEGACompany
                     string value = parts[i].Substring(eq + 1);
                     if (string.Equals(key, "op", StringComparison.Ordinal)) key = "operationId";
                     if (string.Equals(key, "act", StringComparison.Ordinal)) key = "action";
+                    if (seen.Contains(key)) return false;
+                    seen.Add(key);
                     if (!AllowedField(key) || !SafeToken(value)) continue;
                     if (any) json.Append(',');
-                    json.Append('"').Append(key).Append("\":\"").Append(value).Append('"');
+                    json.Append('"').Append(key).Append("\":");
+                    if (IsWholeNumber(key, value)) json.Append(value);
+                    else json.Append('"').Append(value).Append('"');
                     any = true;
                 }
             }
@@ -163,7 +168,9 @@ namespace CEGACompany
                 || name == "Uncanny.HallucinationRejected" || name == "Uncanny.HallucinationStarted"
                 || name == "Uncanny.AdapterStatus" || name == "Voice.TransferRejected"
                 || name == "CreatureVoice.AdapterStatus" || name == "Horror.Rejected" || name == "Horror.Started"
-                || name == "BodyCam.RecoveryExhausted" || name == "Baboon.MovementResult" || name == "Carry.VisualReady";
+                || name == "BodyCam.RecoveryExhausted" || name == "Baboon.MovementResult" || name == "Carry.VisualReady"
+                || name == "Voice.TransferCompleted" || name == "Voice.TransferFailed" || name == "Voice.TransferExpired" || name == "Voice.TransferCancelled"
+                || name == "Horror.Ended" || name == "Baboon.PaceResult" || name == "BodyCam.RecoveryFailed" || name == "BodyCam.RecoveryCompleted";
         }
 
         static bool AllowedField(string key)
@@ -173,6 +180,14 @@ namespace CEGACompany
                 || key == "slot" || key == "texture" || key == "sound" || key == "level"
                 || key == "gate" || key == "attempts" || key == "complete" || key == "chunks"
                 || key == "action" || key == "enemyType" || key == "version" || key == "pulses" || key == "sourceKind";
+        }
+
+        static bool IsWholeNumber(string key, string value)
+        {
+            if (key != "attempts" && key != "pulses" && key != "chunks" && key != "peers" && key != "price" && key != "pack") return false;
+            if (string.IsNullOrEmpty(value)) return false;
+            for (int i = 0; i < value.Length; i++) if (value[i] < '0' || value[i] > '9') return false;
+            return true;
         }
 
         static bool SafeToken(string value)

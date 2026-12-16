@@ -68,6 +68,11 @@ static class UncannyHarness
         Assert(maskedPick == HorrorEvents.Footsteps, "Unavailable visuals stay out of the draw");
         Assert(HorrorEvents.SequenceCount(HorrorEvents.Run) == 5 && HorrorEvents.SequenceGap(HorrorEvents.Run) < HorrorEvents.SequenceGap(HorrorEvents.Footsteps), "Run is a faster sequence");
         Assert(HorrorEvents.FailureWait(3) == 15f && HorrorEvents.Gap(4) == 8f, "Failure backoff is separate from the success gap");
+        Assert(HorrorEvents.PrivateLayer(1 << 20, 1 << 21) == 20, "A private layer stays off the other camera");
+        Assert(HorrorEvents.PrivateLayer(1 << 20, 1 << 20) < 0, "A shared layer is not isolation");
+        Assert(!HorrorEvents.ResourceReady(true, false, true), "A mesh without a renderer is not ready");
+        Assert(HorrorEvents.MoodRead(true, false, true) == "instance_waiting", "A field without an instance is not a reading");
+        Assert(HorrorEvents.MoodRead(true, true, false) == "invalid_value", "NaN is not a zero fear reading");
         Assert(HorrorScale.Normalize(float.NaN, 0f, 1f, true) < 0f, "NaN is not a zero reading");
         Assert(HorrorEvents.Allows(0.70f, HorrorEvents.Employee, true, true), "Employee at 70%");
         Assert(!HorrorEvents.Allows(0.70f, HorrorEvents.Vanish, true, true), "Vanish waits for 80%");

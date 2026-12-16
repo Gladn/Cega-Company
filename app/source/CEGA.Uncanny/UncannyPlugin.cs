@@ -35,6 +35,7 @@ namespace CEGACompany
         AudioSource[] voices;
         GameObject rig;
         GameObject phantom;
+        Material[] ownedMaterials;
         int phantomKind = -1;
         float phantomUntil;
         float phantomBorn;
@@ -171,7 +172,25 @@ namespace CEGACompany
                 handled = null;
             }
             if (harmony != null) harmony.UnpatchSelf();
+            ReleasePulses();
+            ReleaseOwnedMaterials();
+            if (phantom != null) Destroy(phantom);
+            phantom = null;
             if (rig != null) Destroy(rig);
+        }
+
+        void ReleasePulses()
+        {
+            pulseLeft = 0;
+            pulseSource = null;
+            pulseClip = null;
+        }
+
+        void ReleaseOwnedMaterials()
+        {
+            if (ownedMaterials == null) return;
+            for (int i = 0; i < ownedMaterials.Length; i++) if (ownedMaterials[i] != null) Destroy(ownedMaterials[i]);
+            ownedMaterials = null;
         }
 
         void Update()
@@ -179,7 +198,12 @@ namespace CEGACompany
             bool horror = horrorEnabled.Value;
             bool bait = baitEnabled.Value;
             bool memory = memoryEnabled.Value;
-            if (!horror && !bait && !memory) return;
+            if (!horror) ReleasePulses();
+            if (!horror && !bait && !memory)
+            {
+                ReleaseOwnedMaterials();
+                return;
+            }
             float now = Time.time;
             if (pulseLeft > 0 && pulseSource != null && now >= nextPulseAt)
             {
@@ -801,7 +825,7 @@ namespace CEGACompany
             ready[HorrorEvents.Ladder] = ladderClip != null;
             ready[HorrorEvents.Crowbar] = crowbarClip != null;
             ready[HorrorEvents.Breath] = breathClip != null;
-            bool playerReady = playerMesh != null && playerMesh.sharedMesh != null;
+            bool playerReady = HorrorEvents.ResourceReady(playerMesh != null && playerMesh.sharedMesh != null, playerMesh != null && playerMesh.GetComponent<MeshRenderer>() != null, playerMesh != null && playerMesh.GetComponent<MeshRenderer>() != null && playerMesh.GetComponent<MeshRenderer>().sharedMaterials != null);
             ready[HorrorEvents.Shadow] = playerReady;
             ready[HorrorEvents.Silhouette] = playerReady;
             ready[HorrorEvents.Employee] = playerReady;
@@ -827,6 +851,15 @@ namespace CEGACompany
             MeshRenderer renderer = phantom.GetComponent<MeshRenderer>();
             if (renderer == null) renderer = phantom.AddComponent<MeshRenderer>();
             filter.sharedMesh = source.sharedMesh;
+            int layer = -1;
+            Camera view = Camera.main;
+            Camera other = StartOfRound.Instance != null && StartOfRound.Instance.spectateCamera != null ? StartOfRound.Instance.spectateCamera : null;
+            if (view != null) layer = HorrorEvents.PrivateLayer(view.cullingMask, other == null ? 0 : other.cullingMask);
+            if (layer < 0)
+            {
+                Logger.LogInfo("CEGA outcome: Horror.Rejected op=horror-" + id.ToString() + " stage=failed reason=isolation_unverified");
+                return false;
+            }
             Material[] sourceMaterials = sourceRenderer.sharedMaterials;
             Material[] copy = new Material[sourceMaterials == null ? 0 : sourceMaterials.Length];
             for (int i = 0; i < copy.Length; i++)
@@ -836,7 +869,10 @@ namespace CEGACompany
                 if ((id == HorrorEvents.Shadow || id == HorrorEvents.Silhouette) && copy[i].HasProperty("_Color"))
                     copy[i].color = new Color(0.02f, 0.02f, 0.02f, 0.85f);
             }
-            renderer.materials = copy;
+            ReleaseOwnedMaterials();
+            ownedMaterials = copy;
+            renderer.sharedMaterials = copy;
+            phantom.layer = layer;
             phantom.transform.position = spot;
             phantom.transform.localScale = id == HorrorEvents.Item ? Vector3.one * 0.6f : Vector3.one;
             phantom.SetActive(true);

@@ -49,5 +49,35 @@ namespace CEGACompany
         {
             return (packet[20] & 255) | ((packet[21] & 255) << 8) | ((packet[22] & 255) << 16) | ((packet[23] & 255) << 24);
         }
+
+        internal static string Reject(byte[] packet)
+        {
+            if (packet == null || packet.Length < 4) return "malformed_header";
+            int kind = packet[1];
+            if (packet[0] == 1 && kind == 3) return "protocol_incompatible";
+            if (kind == 1) return packet[0] == 1 ? null : "protocol_incompatible";
+            if (kind == 2)
+            {
+                if (packet[0] != 1 || packet.Length < 20) return "malformed_header";
+                if (packet[2] != 0) return PcmTail(packet, 20);
+                return null;
+            }
+            if (kind != 3 || packet[0] != 2 || packet.Length < 24) return "malformed_header";
+            if (packet[2] != 0) return PcmTail(packet, 24);
+            if (packet.Length < 33) return "malformed_header";
+            int nameLength = packet[32];
+            if (nameLength <= 0 || nameLength > 80) return "malformed_header";
+            int pcm = 33 + nameLength + 16;
+            if (pcm > packet.Length) return "malformed_header";
+            return PcmTail(packet, pcm);
+        }
+
+        static string PcmTail(byte[] packet, int pcm)
+        {
+            int bytes = packet.Length - pcm;
+            if (bytes < 0) return "malformed_header";
+            if ((bytes & 1) != 0) return "malformed_size";
+            return null;
+        }
     }
 }

@@ -259,10 +259,12 @@ namespace CEGACompany
                 if (powered != null) powered.Invoke(cam, new object[] { true });
                 CheckMainMonitor(cam, feed);
                 string bind = DescribeFeed(cam, feed);
-                bool textureReady = bind == "ready";
-                Cam("BodyCam.TextureStatus", textureReady ? "ready" : "failed", textureReady ? "present" : bind);
-                Cam("BodyCam.BindingResult", textureReady ? "applied" : "failed", bind);
-                if (textureReady)
+                BodyCamFeed.FeedFacts facts = FactsFrom(bind);
+                string textureStage = BodyCamFeed.TextureStage(facts);
+                string bindingStage = BodyCamFeed.BindingStage(facts);
+                Cam("BodyCam.TextureStatus", textureStage == "ready" ? "ready" : "failed", textureStage);
+                Cam("BodyCam.BindingResult", bindingStage == "ready" ? "applied" : "failed", bindingStage);
+                if (BodyCamFeed.Technical(facts))
                 {
                     series.Succeed();
                     failedRecovers = 0;
@@ -353,6 +355,30 @@ namespace CEGACompany
         static void Cam(string type, string stage, string reason)
         {
             if (telemetry != null) telemetry.LogInfo("CEGA outcome: " + type + " op=cam-" + recoverOp.ToString() + " stage=" + stage + " reason=" + reason);
+        }
+
+        static BodyCamFeed.FeedFacts FactsFrom(string bind)
+        {
+            BodyCamFeed.FeedFacts facts = new BodyCamFeed.FeedFacts();
+            if (bind == "ready")
+            {
+                facts.TextureCreated = true;
+                facts.TextureMatches = true;
+                facts.SlotInRange = true;
+                facts.MaterialPresent = true;
+                facts.TargetMatches = true;
+            }
+            else if (bind == "texture_mismatch")
+            {
+                facts.TextureCreated = true;
+                facts.SlotInRange = true;
+                facts.MaterialPresent = true;
+            }
+            else if (bind == "slot_out_of_range" || bind == "material_missing")
+            {
+                facts.TextureCreated = true;
+            }
+            return facts;
         }
 
         static string DescribeFeed(Behaviour cam, FeedTarget feed)

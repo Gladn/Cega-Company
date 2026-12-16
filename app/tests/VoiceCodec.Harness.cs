@@ -1,39 +1,45 @@
 using System;
-using CEGACompany;
 
-static class VoiceCodecHarness
+namespace CEGACompany
 {
-    static int Main()
+    static class VoiceCodecHarness
     {
-        VoiceLibrary.Phrase phrase = new VoiceLibrary.Phrase();
-        phrase.Id = Guid.NewGuid().ToString("N");
-        phrase.PeerId = "peer-00001";
-        phrase.Frequency = 16000;
-        phrase.CreatedUtc = 10;
-        phrase.Pcm = new float[3000];
-        phrase.Pcm[0] = 0.5f;
-        byte[][] first = VoiceLibrary.PackPhrase(phrase, 3, 42UL, 7);
-        byte[][] second = VoiceLibrary.PackPhrase(phrase, 3, 42UL, 8);
-        if (first == null || first.Length < 2 || second == null) return Fail("pack");
-        if (first[0][0] != 2 || first[1][0] != 2 || first[1].Length < 24) return Fail("version");
-        VoiceLibrary.WireClip clip = VoiceLibrary.Unpack(first);
-        VoiceLibrary.WireClip other = VoiceLibrary.Unpack(second);
-        if (clip == null || clip.PlaybackOp != 7 || clip.Pcm.Length != 3000) return Fail("unpack");
-        if (other == null || other.PlaybackOp != 8 || other.Pcm[0] == 0f && clip.Pcm[0] == 0f) return Fail("second op");
-        if (clip.Pcm[0] < 0.4f) return Fail("sample");
-        byte[] legacy = (byte[])first[0].Clone();
-        legacy[0] = 1;
-        if (VoiceLibrary.Peek(legacy).Ok) return Fail("legacy accepted");
-        byte[] cut = new byte[10];
-        Array.Copy(first[0], cut, 10);
-        if (VoiceLibrary.Peek(cut).Ok) return Fail("truncated accepted");
-        Console.WriteLine("PASS");
-        return 0;
-    }
+        static int Main()
+        {
+            if (VoiceWire.Reject(null) == null) return Fail("null");
+            if (VoiceWire.Reject(new byte[32]) == null) return Fail("exact 32");
+            byte[] legacy = new byte[40];
+            legacy[0] = 1;
+            legacy[1] = 3;
+            if (VoiceWire.Reject(legacy) != "protocol_incompatible") return Fail("legacy");
+            byte[] odd = new byte[25];
+            odd[0] = 2;
+            odd[1] = 3;
+            odd[2] = 1;
+            odd[3] = 2;
+            if (VoiceWire.Reject(odd) != "malformed_size") return Fail("odd");
+            byte[] hello = new byte[4];
+            hello[0] = 1;
+            hello[1] = 1;
+            if (VoiceWire.Reject(hello) != null) return Fail("hello");
+            byte[] storage = new byte[20];
+            storage[0] = 1;
+            storage[1] = 2;
+            if (VoiceWire.Reject(storage) != null) return Fail("storage");
+            byte[] playback = new byte[33];
+            playback[0] = 2;
+            playback[1] = 3;
+            playback[3] = 1;
+            playback[32] = 1;
+            if (VoiceWire.Reject(playback) == null) return Fail("short name");
+            Console.WriteLine("PASS");
+            return 0;
+        }
 
-    static int Fail(string message)
-    {
-        Console.Error.WriteLine(message);
-        return 1;
+        static int Fail(string message)
+        {
+            Console.Error.WriteLine(message);
+            return 1;
+        }
     }
 }

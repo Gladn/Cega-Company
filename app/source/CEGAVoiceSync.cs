@@ -208,11 +208,17 @@ namespace CEGACompany
         {
             outbound.Pump(4, Time.unscaledTime, delegate(VoiceTransferQueue.Item item, byte[] payload)
             {
-                bool ok = Send(manager, item.Peer, payload);
-                if (!ok && item.Playback) NoteVoice("Voice.TransferRejected", "transport_failed", item.Op);
-                if (ok && item.Playback && item.Next + 1 >= item.Parts.Length) NoteVoice("Mimic.VoiceSent", "sent", item.Op);
-                return ok;
+                return Send(manager, item.Peer, payload);
             });
+            string[] done = outbound.TakeTerminals();
+            for (int n = 0; n < done.Length; n++)
+            {
+                string[] part = done[n].Split(' ');
+                int doneOp = 0;
+                if (part.Length > 1) int.TryParse(part[1], out doneOp);
+                string doneName = part[0] == "sent" ? "Voice.TransferCompleted" : part[0] == "failed" ? "Voice.TransferFailed" : part[0] == "expired" ? "Voice.TransferExpired" : "Voice.TransferCancelled";
+                NoteVoice(doneName, part[0], doneOp);
+            }
         }
 
         private static bool Send(NetworkManager manager, ulong clientId, byte[] payload)

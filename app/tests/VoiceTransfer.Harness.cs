@@ -23,7 +23,17 @@ namespace CEGACompany
             if (queue.CancelAll() != 1 || queue.PendingChunks != 0) return Fail("cancel all");
             if (!queue.Admit(5, 3, 11, true, one, 10f, out reason)) return Fail("retry");
             sent = queue.Pump(4, 10f, delegate(VoiceTransferQueue.Item item, byte[] payload) { return false; });
-            if (sent != 0 || queue.Count != 0) return Fail("failed stayed");
+            if (queue.Count != 0 || queue.TerminalCount("failed") != 1) return Fail("failed stayed");
+            VoiceTransferQueue held = new VoiceTransferQueue();
+            byte[][] whole = new byte[][] { new byte[VoiceTransferQueue.MaxBytes] };
+            if (!held.Admit(1, 1, 1, true, whole, 0f, out reason)) return Fail("full admit");
+            if (held.Admit(1, 1, 2, true, one, 0f, out reason) || reason != "byte_budget") return Fail("reserved");
+            if (held.Pump(1, 0f, delegate(VoiceTransferQueue.Item item, byte[] payload) { return true; }) != 1) return Fail("release");
+            if (!held.Admit(1, 1, 3, true, one, 0f, out reason)) return Fail("after release");
+            VoiceTransferQueue burst = new VoiceTransferQueue();
+            for (int n = 0; n < 6; n++) if (!burst.Admit((ulong)n, 1, n, true, one, 1f, out reason)) return Fail("burst");
+            int tries = burst.Pump(4, 1f, delegate(VoiceTransferQueue.Item item, byte[] payload) { return false; });
+            if (tries != 4 || burst.Count != 2 || burst.TerminalCount("failed") != 4) return Fail("attempt cap");
             Console.WriteLine("PASS");
             return 0;
         }

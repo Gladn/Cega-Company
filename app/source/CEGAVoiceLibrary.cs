@@ -606,7 +606,8 @@ namespace CEGACompany
 
         internal static WireClip Unpack(byte[][] chunks)
         {
-            if (chunks == null || chunks.Length == 0 || chunks[0] == null) return null;
+            if (chunks == null || chunks.Length == 0 || chunks[0] == null || chunks[0].Length < 4) return null;
+            if (VoiceWire.Reject(chunks[0]) != null) return null;
             int count = chunks[0][3];
             if (count != chunks.Length) return null;
             WireClip clip = ReadFirst(chunks[0]);
@@ -831,7 +832,7 @@ namespace CEGACompany
 
         private static WireClip ReadFirst(byte[] packet)
         {
-            if (!VoiceWire.Compatible(packet) || packet[2] != 0) return null;
+            if (VoiceWire.Reject(packet) != null || packet[2] != 0) return null;
             int kind = packet[1];
             if (kind != 2 && kind != 3) return null;
             int cursor = kind == 3 ? 24 : 20;
@@ -840,10 +841,11 @@ namespace CEGACompany
             if (kind == 3)
             {
                 clip.PlaybackOp = VoiceWire.ReadOp(packet);
-                if (packet.Length < cursor + 8) return null;
+                if (packet.Length < cursor + 9) return null;
                 clip.ObjectId = unchecked((ulong)ReadLong(packet, cursor));
                 cursor += 8;
             }
+            if (cursor >= packet.Length) return null;
             int nameLength = packet[cursor];
             cursor++;
             if (nameLength <= 0 || packet.Length < cursor + nameLength + 16) return null;

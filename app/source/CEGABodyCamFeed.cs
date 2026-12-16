@@ -59,6 +59,33 @@ namespace CEGACompany
             return targeted;
         }
 
+        public struct FeedFacts
+        {
+            public bool TextureCreated;
+            public bool TextureMatches;
+            public bool SlotInRange;
+            public bool MaterialPresent;
+            public bool TargetMatches;
+        }
+
+        public static string TextureStage(FeedFacts facts)
+        {
+            return facts.TextureCreated ? "ready" : "texture_not_created";
+        }
+
+        public static string BindingStage(FeedFacts facts)
+        {
+            if (!facts.SlotInRange) return "slot_out_of_range";
+            if (!facts.MaterialPresent) return "material_missing";
+            if (!facts.TextureMatches) return "texture_mismatch";
+            return "ready";
+        }
+
+        public static bool Technical(FeedFacts facts)
+        {
+            return facts.TextureCreated && facts.TextureMatches && facts.SlotInRange && facts.MaterialPresent && facts.TargetMatches;
+        }
+
         public static bool IsFaceBone(string name)
         {
             if (string.IsNullOrEmpty(name)) return false;

@@ -20,6 +20,8 @@ static class DiagnosticsHarness
         if (DiagnosticsText.Outcome("CEGA outcome: Bad<Name op=x", out eventType, out detail)) Fail("unsafe outcome");
         if (DiagnosticsText.Outcome("CEGA outcome: Mimic.VoiceSelected op=76561198000000000 stage=selected", out eventType, out detail) && detail.IndexOf("7656") >= 0) Fail("steam id kept");
         if (!DiagnosticsText.Outcome("CEGA outcome: Mimic.MemoryApplied op=mem-1 stage=applied act=pause", out eventType, out detail) || detail.IndexOf("\"action\":\"pause\"") < 0) Fail("action alias");
+        if (!DiagnosticsText.Outcome("CEGA outcome: Baboon.VoiceWindow op=baboon-window stage=aggregate attempts=2 pack=1", out eventType, out detail) || detail.IndexOf("\"attempts\":2") < 0) Fail("numeric attempts");
+        if (DiagnosticsText.Outcome("CEGA outcome: Mimic.VoiceSelected op=voice-1 op=voice-2 stage=selected", out eventType, out detail)) Fail("duplicate op");
         if (DiagnosticsText.Clean("https://example/x?token=secret&x=1").Contains("secret")) Fail("url secret");
         if (!DiagnosticsText.Keep("DiagnosticSession", 4) || DiagnosticsText.Keep("Off", 2)) Fail("mode filter");
         string cleaned = DiagnosticsText.Clean(@"C:\Users\Alex\secret Bearer abcdefghijklmnop");
