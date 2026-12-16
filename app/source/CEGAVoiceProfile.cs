@@ -148,15 +148,17 @@ namespace CEGACompany
             AfterAttempt();
             VoicePolicy.Speech.See();
             if (Time.time >= nextVoiceReport) PublishSpeech();
-            if (Time.time < nextVoice) { VoicePolicy.Speech.Deny("cooldown"); return false; }
             EnemyAI enemy = enemyField.GetValue(__instance) as EnemyAI;
             if (enemy == null) return false;
+            string enemyType = enemy.GetType().Name;
+            VoicePolicy.Speech.NotePresent(enemyType, enemy.GetInstanceID());
+            VoicePolicy.Speech.Callback(enemyType);
+            if (Time.time < nextVoice) { VoicePolicy.Speech.Deny(enemyType, "cooldown"); return false; }
             VoiceSlot slot = voiceSlots.GetValue(enemy, delegate(EnemyAI key) { seenCreatures++; return new VoiceSlot(); });
             bool profilesOn = profilesEnabled == null || profilesEnabled.Value;
-            string speechProfile = VoicePolicy.Profile(enemy.GetType().Name);
-            VoicePolicy.Speech.Touch(speechProfile);
+            string speechProfile = VoicePolicy.Profile(enemyType);
             VoicePolicy.Speech.Expose(speechProfile);
-            if (profilesOn && Time.time < slot.NextAttempt) { admission.Release(enemy.GetInstanceID()); VoicePolicy.Speech.Deny("cooldown_local"); return false; }
+            if (profilesOn && Time.time < slot.NextAttempt) { admission.Release(enemy.GetInstanceID()); VoicePolicy.Speech.Deny(enemyType, "cooldown_local"); return false; }
             VoicePolicy.Speech.Mark(speechProfile, "due");
             if (profilesOn)
             {
@@ -170,23 +172,22 @@ namespace CEGACompany
                     slot.NextAttempt = Time.time + VoicePolicy.RetrySeconds(speechProfile == "Silent" ? "silent" : "state_unknown");
                     string block = baitUnknown ? "bait_state_unknown" : baitActive ? "bait_active" : speechProfile == "Silent" ? "silent" : (gate.Known ? "state_blocked" : "ai_state_unknown");
                     NoteBlocked(speechProfile, block);
-                    VoicePolicy.Speech.Deny(block);
+                    VoicePolicy.Speech.Deny(enemyType, block);
                     admission.Release(enemy.GetInstanceID());
                     return false;
                 }
                 VoicePolicy.Speech.Mark(speechProfile, "eligible");
             }
-            if (enemy is MaskedPlayerEnemy && RemoteClient()) { admission.Release(enemy.GetInstanceID()); VoicePolicy.Speech.Deny("wrong_authority"); return false; }
+            if (enemy is MaskedPlayerEnemy && RemoteClient()) { admission.Release(enemy.GetInstanceID()); VoicePolicy.Speech.Deny(enemyType, "wrong_authority"); return false; }
             StartOfRound round = StartOfRound.Instance;
-            if (round == null || round.localPlayerController == null) { admission.Release(enemy.GetInstanceID()); VoicePolicy.Speech.Deny("no_player"); return false; }
-            if (!InVoiceRange(enemy, round)) { admission.Release(enemy.GetInstanceID()); Arm(enemy, "out_of_range"); VoicePolicy.Speech.Deny("out_of_range"); return false; }
+            if (round == null || round.localPlayerController == null) { admission.Release(enemy.GetInstanceID()); VoicePolicy.Speech.Deny(enemyType, "no_player"); return false; }
+            if (!InVoiceRange(enemy, round)) { admission.Release(enemy.GetInstanceID()); Arm(enemy, "out_of_range"); VoicePolicy.Speech.Deny(enemyType, "out_of_range"); return false; }
             bool living = enemy != null && !enemy.isEnemyDead;
             int lobbyGeneration = VoiceLibrary.LobbyGeneration;
             int roundEpoch = VoiceLibrary.SharedEpoch;
             if (lobbyGeneration <= 0) lobbyGeneration = 1;
             if (!living) admission.Release(enemy.GetInstanceID());
-            if (!admission.Admit(enemy.GetInstanceID(), lobbyGeneration, roundEpoch, (long)(Time.realtimeSinceStartup * 1000f), living)) { Arm(enemy, "fairness"); VoicePolicy.Speech.Deny("fairness"); admission.Release(enemy.GetInstanceID()); return false; }
-            VoicePolicy.Speech.Mark(speechProfile, "submitted");
+            if (!admission.Admit(enemy.GetInstanceID(), lobbyGeneration, roundEpoch, (long)(Time.realtimeSinceStartup * 1000f), living)) { Arm(enemy, "fairness"); VoicePolicy.Speech.Deny(enemyType, "fairness"); return false; }
             VoicePolicy.Speech.Allow();
             EnsureVoice(__instance, enemy); attempting = enemy; return true;
         }
@@ -223,6 +224,7 @@ namespace CEGACompany
             VoicePolicy.SpeechWindow speech = VoicePolicy.Speech;
             log.LogInfo("CEGA outcome: CreatureVoice.Window op=voice-window stage=aggregate attempts=" + speech.Started.ToString() + " pack=" + seenCreatures.ToString() + " reason=" + speech.Last + " gate=" + speech.Denied.ToString());
             for (int i = 0; i < 7; i++) log.LogInfo(speech.ProfileLine(i));
+            for (int i = 0; i < 4; i++) log.LogInfo(speech.TypeLine(i));
             speech.Reset();
         }
 
@@ -335,7 +337,7 @@ namespace CEGACompany
                 {
                     Arm(attempting, block);
                     admission.Release(attempting.GetInstanceID());
-                    VoicePolicy.Speech.Deny(block);
+                    VoicePolicy.Speech.Deny(attempting.GetType().Name, block);
                 }
                 pendingBroadcast = null;
                 pendingOp = 0;
@@ -359,14 +361,16 @@ namespace CEGACompany
                 if (attempting != null)
                 {
                     admission.Release(attempting.GetInstanceID());
-                    VoicePolicy.Speech.Deny(plan.Reason);
+                    VoicePolicy.Speech.Deny(attempting.GetType().Name, plan.Reason);
                 }
                 Arm(attempting, plan.Reason);
                 NotePlay(plan);
                 return;
             }
             ConfigureEmitter(source);
+            if (attempting != null) VoicePolicy.Speech.Select(VoicePolicy.Profile(attempting.GetType().Name));
             source.PlayOneShot(played, scale);
+            if (attempting != null) VoicePolicy.Speech.Mark(VoicePolicy.Profile(attempting.GetType().Name), "submitted");
             NoteSuccess(attempting);
             NotePlay(plan);
             if (attempting != null) VoicePolicy.Speech.Start(VoicePolicy.Profile(attempting.GetType().Name));
@@ -583,6 +587,11 @@ namespace CEGACompany
             VoicePolicy.VoicePlayback.Analyze(data, clip.channels, clip.frequency, out peak, out rms, out activity);
             activeSeconds = clip.samples / (float)clip.frequency;
             peaks[id] = peak;
+            if (heard.Count >= 32)
+            {
+                heard.Clear();
+                peaks.Clear();
+            }
             heard[id] = new HeardSample { Peak = peak, Rms = rms, Activity = activity };
             return activity != "invalid";
         }

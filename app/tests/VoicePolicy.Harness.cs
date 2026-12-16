@@ -83,8 +83,15 @@ namespace CEGACompany
             VoicePolicy.Speech.Reset();
             VoicePolicy.Speech.Touch("Slime");
             VoicePolicy.Speech.Expose("Slime");
-            VoicePolicy.Speech.Deny("no_sample");
-            if (VoicePolicy.Speech.Count("Slime", "present") != 1 || VoicePolicy.Speech.Count("Slime", "exposed") != 1 || VoicePolicy.Speech.Count("Slime", "denySample") != 1 || VoicePolicy.Speech.Count("Slime", "completed") != 0) return Fail("slime exposure required a successful play");
+            if (VoicePolicy.Speech.Count("Slime", "present") != 0 || VoicePolicy.Speech.Count("Slime", "callbacks") != 1 || VoicePolicy.Speech.Count("Slime", "componentReady") != 0) return Fail("a profile name was treated as a slime component");
+            VoicePolicy.Speech.NotePresent("BlobAI", 4);
+            VoicePolicy.Speech.NotePresent("BlobAI", 4);
+            VoicePolicy.Speech.NotePresent("FlowermanAI", 8);
+            VoicePolicy.Speech.Callback("BlobAI");
+            VoicePolicy.Speech.Deny("FlowermanAI", "no_sample");
+            VoicePolicy.Speech.Start("Slime");
+            if (VoicePolicy.Speech.Count("Slime", "present") != 1 || VoicePolicy.Speech.Count("Stealth", "present") != 1 || VoicePolicy.Speech.Count("Slime", "denySample") != 0 || VoicePolicy.Speech.Count("Stealth", "denySample") != 1) return Fail("a denial was charged to the previous creature");
+            if (VoicePolicy.Speech.Count("Slime", "completed") != 0 || VoicePolicy.Speech.Count("Slime", "completionUnobserved") != 1 || VoicePolicy.Speech.CountEnemy("BlobAI", "present") != 1 || VoicePolicy.Speech.CountEnemy("BlobAI", "callbacks") != 1) return Fail("speech stages counted a start as completion");
             Console.WriteLine("PASS");
             return 0;
         }

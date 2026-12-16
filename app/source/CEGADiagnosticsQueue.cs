@@ -232,7 +232,13 @@ namespace CEGACompany
                 || key == "denyFairness" || key == "denyRange" || key == "denySample" || key == "denyClip" || key == "denyInactive" || key == "denyAuthority"
                 || key == "member" || key == "owner" || key == "patch" || key == "effects" || key == "rangeMin" || key == "rangeMax"
                 || key == "captured" || key == "missed" || key == "samplingCoverage" || key == "sourceCoverage" || key == "totalCoverage"
-                || key == "windows" || key == "segmentId" || key == "roundGeneration" || key == "allowedMs" || key == "blockedMs";
+                || key == "windows" || key == "segmentId" || key == "roundGeneration" || key == "allowedMs" || key == "blockedMs"
+                || key == "observedUnknownMs" || key == "aloneMs" || key == "threatMs" || key == "chasedMs" || key == "damageMs"
+                || key == "gateBaseMs" || key == "cooldownMs" || key == "candidateMs" || key == "executorMs"
+                || key == "physicalPresent" || key == "physicalReady" || key == "physicalAvailable"
+                || key == "callbacks" || key == "componentReady" || key == "completionUnobserved"
+                || key == "package" || key == "memberResolved" || key == "patchInstalled" || key == "patchObserved"
+                || key == "effectConfigured" || key == "effectObserved" || key == "attribution" || key == "enemyType";
         }
 
         static bool AllowedGroup(string name)
@@ -244,7 +250,11 @@ namespace CEGACompany
         {
             return key == "segmentId" || key == "roundGeneration"
                 || key == "level0Ms" || key == "level1Ms" || key == "level2Ms" || key == "level3Ms" || key == "level4Ms"
-                || key == "levelUnavailableMs" || key == "unknownMs"
+                || key == "levelUnavailableMs" || key == "unknownMs" || key == "observedUnknownMs"
+                || key == "aloneMs" || key == "threatMs" || key == "chasedMs" || key == "damageMs"
+                || key == "gateBaseMs" || key == "cooldownMs" || key == "candidateMs" || key == "executorMs"
+                || key == "physicalPresent" || key == "physicalReady" || key == "physicalAvailable"
+                || key == "callbacks" || key == "componentReady" || key == "completionUnobserved"
                 || key == "landedMs" || key == "orbitMs" || key == "deadMs" || key == "insideMs" || key == "shipMs"
                 || key == "bothMs" || key == "fearOnlyMs" || key == "insanityOnlyMs" || key == "allowedMs" || key == "blockedMs";
         }
@@ -307,7 +317,11 @@ namespace CEGACompany
                 && key != "intensityValid" && key != "bothValid"
                 && key != "windows" && key != "segmentId" && key != "roundGeneration"
                 && key != "level0Ms" && key != "level1Ms" && key != "level2Ms" && key != "level3Ms" && key != "level4Ms"
-                && key != "levelUnavailableMs" && key != "unknownMs"
+                && key != "levelUnavailableMs" && key != "unknownMs" && key != "observedUnknownMs"
+                && key != "aloneMs" && key != "threatMs" && key != "chasedMs" && key != "damageMs"
+                && key != "gateBaseMs" && key != "cooldownMs" && key != "candidateMs" && key != "executorMs"
+                && key != "physicalPresent" && key != "physicalReady" && key != "physicalAvailable"
+                && key != "callbacks" && key != "componentReady" && key != "completionUnobserved"
                 && key != "landedMs" && key != "orbitMs" && key != "deadMs" && key != "insideMs" && key != "shipMs"
                 && key != "bothMs" && key != "fearOnlyMs" && key != "insanityOnlyMs"
                 && key != "allowedMs" && key != "blockedMs"

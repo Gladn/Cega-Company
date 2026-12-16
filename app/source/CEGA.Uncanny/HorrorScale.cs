@@ -108,7 +108,8 @@ namespace CEGACompany
         public static string InsanityLine(MoodReading reading)
         {
             string status = reading.Status.ToString();
-            string line = "CEGA outcome: Insanity.SourceStatus op=insanity-read stage=" + status + " reason=" + status + " sourceKind=insanity_static member=Insanity owner=InsanityManager rangeMin=0 rangeMax=100 scaleVerified=false readStatus=" + status;
+            string line = "CEGA outcome: Insanity.SourceStatus op=insanity-read stage=" + status + " reason=" + status + " sourceKind=insanity_static member=Insanity owner=InsanityManager rangeMin=0 rangeMax=100 scaleVerified=false readStatus=" + status
+                + " writer=AddInsanity decay=InsanityDecayOutdoor rate=InsanityRateInFacility attribution=observed_context";
             if (reading.Valid) line += " insanityRaw=" + Num(reading.Raw) + " insanityNormalized=" + Num5(reading.Normalized);
             return line;
         }
@@ -222,6 +223,14 @@ namespace CEGACompany
         public bool FearValid;
         public bool InsanityValid;
         public int PlayerId;
+        public bool LifeKnown;
+        public bool RoundLanded;
+        public bool PlayerAlive;
+        public bool PlayerControlled;
+        public bool Spectating;
+        public bool ThreatActive;
+        public bool Chased;
+        public bool RecentDamage;
     }
 
     public struct MoodSeries
@@ -302,7 +311,13 @@ namespace CEGACompany
         public string FearSourceKind = "vanilla_fear";
         public bool FearModPresent;
         public bool FearPatchReady;
-        public string FearEffects = "unknown";
+        public string FearEffects = "unconfirmed";
+        public bool FearPackagePresent;
+        public bool FearMemberResolved;
+        public bool FearPatchInstalled;
+        public bool FearPatchObserved;
+        public bool FearEffectConfigured;
+        public bool FearEffectObserved;
         public long PublishedId;
         public long SegmentId;
         public long SegmentOriginMs = -1;
@@ -327,12 +342,26 @@ namespace CEGACompany
         MoodSeries openInsanityNorm;
         MoodSeries roundIntensity;
         long openPrevSlot = long.MinValue;
+        long roundPrevSlot = long.MinValue;
+        int roundPlayer = int.MinValue;
+        bool roundWasLanded;
+        string roundToken = "";
+        long lastHoldMs = -1;
+        int heldLevel = -2;
+        string heldGate = "";
+        bool heldLanded, heldOrbit, heldDead, heldInside, heldShip, heldBoth, heldFearOnly, heldInsanityOnly;
+        bool heldAlone, heldThreat, heldChased, heldDamage;
+        int heldNearbyPlayers, heldNearbyEnemies;
+        int observedUnknownMs, aloneMs, threatMs, chasedMs, damageMs, gateBaseMs, cooldownMs, candidateMs, executorMs;
         long openLo = -1;
         long openHi = -1;
         long boundaryMs;
         int segmentGeneration = int.MinValue;
         int segmentPlayer = int.MinValue;
         bool segmentLanded;
+        bool segmentAlive;
+        bool segmentControlled;
+        bool segmentSpectating;
         bool segmentStarted;
         bool segmentRoundSent;
         bool consent = true;
@@ -380,9 +409,32 @@ namespace CEGACompany
                 return;
             }
             if (consent == report) return;
-            if (!report) DiscardDiagnostics();
+            if (!report)
+            {
+                DiscardDiagnostics();
+                lastHoldMs = -1;
+                heldLevel = -2;
+                heldGate = "";
+            }
             else BeginNextSegment(LastSampleMs < 0 ? 0 : LastSampleMs, true);
             consent = report;
+        }
+
+        public int NoteLife(long nowMs, bool roundLanded, bool alive, bool controlled, bool spectating, int generation, int playerId)
+        {
+            if (OriginMs < 0) return 0;
+            boundaryMs = nowMs;
+            ObserveClock(nowMs);
+            MoodSample sample = new MoodSample();
+            sample.LifeKnown = true;
+            sample.RoundLanded = roundLanded;
+            sample.PlayerAlive = alive;
+            sample.PlayerControlled = controlled;
+            sample.Spectating = spectating;
+            sample.RoundGeneration = generation;
+            sample.PlayerId = playerId;
+            sample.Landed = roundLanded;
+            return RefreshLife(sample, true, null, 0);
         }
 
         public int Service(long nowMs, bool allowed, MoodSample sample, bool haveSample, string[] lines, bool flush)
@@ -396,6 +448,9 @@ namespace CEGACompany
             int emptyWindows = 0;
             if (!consent)
             {
+                lastHoldMs = nowMs;
+                heldLevel = -2;
+                heldGate = "";
                 if (slot > LastSlot) LastSlot = slot;
                 if (!haveSample)
                 {
@@ -410,9 +465,10 @@ namespace CEGACompany
                 HasLatest = true;
                 return 0;
             }
+            ObserveClock(nowMs);
             if (slot <= LastSlot)
             {
-                if (!flush) return 0;
+                if (!flush) return RefreshLife(sample, haveSample, lines, 0);
                 if (OpenCaptured == 0 && OpenMissed == 0)
                 {
                     if (segmentRoundSent) return 0;
@@ -431,19 +487,31 @@ namespace CEGACompany
                 LastSlot = slot;
                 return WriteRound(lines, 0);
             }
-            bool changed = haveSample && segmentStarted && (sample.RoundGeneration != segmentGeneration || sample.Landed != segmentLanded || sample.PlayerId != segmentPlayer);
+            bool roundNow = haveSample && (sample.LifeKnown ? sample.RoundLanded : sample.Landed);
+            bool aliveNow = haveSample && (sample.LifeKnown ? sample.PlayerAlive : sample.Landed);
+            bool roundChanged = haveSample && segmentStarted && (sample.RoundGeneration != segmentGeneration || roundNow != segmentLanded || (!sample.LifeKnown && sample.PlayerId != segmentPlayer));
+            bool playerChanged = haveSample && segmentStarted && sample.LifeKnown && !roundChanged && (sample.PlayerId != segmentPlayer || aliveNow != segmentAlive || sample.PlayerControlled != segmentControlled || sample.Spectating != segmentSpectating);
             bool flushUsed = false;
-            if (changed)
+            if (roundChanged || playerChanged)
             {
                 if (OpenCaptured > 0 || OpenMissed > 0)
                 {
-                    emitRound = segmentLanded;
+                    emitRound = roundChanged && segmentLanded;
                     count = CloseWindow(lines, count, ref emptyWindows, false);
                     emitRound = false;
                 }
-                else if (segmentLanded && !segmentRoundSent)
+                else if (roundChanged && segmentLanded && !segmentRoundSent)
                     count = WriteRound(lines, count);
-                BeginNextSegment(nowMs, true);
+                BeginNextSegment(nowMs, roundChanged);
+                if (playerChanged)
+                {
+                    RoundFear.BreakChain();
+                    RoundInsanity.BreakChain();
+                    roundIntensity.BreakChain();
+                    roundPrevSlot = long.MinValue;
+                    HasLatest = false;
+                    Gameplay = HorrorScale.IntensityResult.Unavailable();
+                }
                 flushUsed = flush;
             }
             count = Account(slot, lines, count, ref emptyWindows);
@@ -465,15 +533,18 @@ namespace CEGACompany
             if (EmitLines && haveSample) count = AppendStatus(sample, lines, count);
             if (EmitLines && haveSample && prior >= 0 && sample.IntensityLevel >= 0 && sample.IntensityLevel != prior)
                 count = AppendLevels(prior, sample.IntensityLevel, lines, count);
-            NoteHold(sample, haveSample);
+            NoteLabels(sample, haveSample);
             if (haveSample)
             {
                 segmentGeneration = sample.RoundGeneration;
-                segmentLanded = sample.Landed;
+                segmentLanded = sample.LifeKnown ? sample.RoundLanded : sample.Landed;
+                segmentAlive = sample.LifeKnown ? sample.PlayerAlive : sample.Landed;
+                segmentControlled = sample.PlayerControlled;
+                segmentSpectating = sample.Spectating;
                 segmentPlayer = sample.PlayerId;
                 segmentStarted = true;
                 if (SegmentOriginMs < 0) SegmentOriginMs = nowMs;
-                if (sample.Landed) segmentRoundSent = false;
+                if (segmentLanded) segmentRoundSent = false;
             }
             if (flush && !flushUsed)
             {
@@ -581,24 +652,100 @@ namespace CEGACompany
             return (int)sum;
         }
 
-        void NoteHold(MoodSample sample, bool haveSample)
+        void ObserveClock(long nowMs)
+        {
+            if (lastHoldMs < 0) { lastHoldMs = nowMs; return; }
+            long delta = nowMs - lastHoldMs;
+            if (delta < 0) delta = 0;
+            lastHoldMs = nowMs;
+            long known = delta > 2000L ? 2000L : delta;
+            long stale = delta - known;
+            if (stale > 0) observedUnknownMs = Saturate(observedUnknownMs, stale);
+            if (known <= 0) return;
+            if (heldLevel < -1) observedUnknownMs = Saturate(observedUnknownMs, known);
+            else if (heldLevel < 0) levelUnavailableMs = Saturate(levelUnavailableMs, known);
+            else if (heldLevel == 0) levelMs0 = Saturate(levelMs0, known);
+            else if (heldLevel == 1) levelMs1 = Saturate(levelMs1, known);
+            else if (heldLevel == 2) levelMs2 = Saturate(levelMs2, known);
+            else if (heldLevel == 3) levelMs3 = Saturate(levelMs3, known);
+            else levelMs4 = Saturate(levelMs4, known);
+            if (heldLanded) landedMs = Saturate(landedMs, known);
+            if (heldOrbit) orbitMs = Saturate(orbitMs, known);
+            if (heldDead) deadMs = Saturate(deadMs, known);
+            if (heldInside) insideMs = Saturate(insideMs, known);
+            if (heldShip) shipMs = Saturate(shipMs, known);
+            if (heldBoth) bothMs = Saturate(bothMs, known);
+            else if (heldFearOnly) fearOnlyMs = Saturate(fearOnlyMs, known);
+            else if (heldInsanityOnly) insanityOnlyMs = Saturate(insanityOnlyMs, known);
+            if (heldAlone) aloneMs = Saturate(aloneMs, known);
+            if (heldThreat) threatMs = Saturate(threatMs, known);
+            if (heldChased) chasedMs = Saturate(chasedMs, known);
+            if (heldDamage) damageMs = Saturate(damageMs, known);
+            if (heldGate == "Allowed" || heldGate == "started") AllowedTime += known / 1000f;
+            else if (heldGate.Length > 0) BlockedTime += known / 1000f;
+            if (heldGate == "cooldown") cooldownMs = Saturate(cooldownMs, known);
+            else if (heldGate == "no_candidate") candidateMs = Saturate(candidateMs, known);
+            else if (heldGate == "executor_unavailable") executorMs = Saturate(executorMs, known);
+            else if (heldGate == "LandingGrace" || heldGate == "landing_grace" || heldGate == "ShipBlocked" || heldGate == "on_ship" || heldGate == "UnderAttack" || heldGate == "under_attack" || heldGate == "RecentDamage" || heldGate == "recent_damage")
+                gateBaseMs = Saturate(gateBaseMs, known);
+        }
+
+        void NoteLabels(MoodSample sample, bool haveSample)
         {
             int level = haveSample ? sample.IntensityLevel : -1;
-            if (level <= 0 && (!haveSample || sample.Intensity < 0f)) levelUnavailableMs = Saturate(levelUnavailableMs, 1000);
-            else if (level <= 0) levelMs0 = Saturate(levelMs0, 1000);
-            else if (level == 1) levelMs1 = Saturate(levelMs1, 1000);
-            else if (level == 2) levelMs2 = Saturate(levelMs2, 1000);
-            else if (level == 3) levelMs3 = Saturate(levelMs3, 1000);
-            else levelMs4 = Saturate(levelMs4, 1000);
-            if (!haveSample || string.IsNullOrEmpty(sample.Context)) return;
-            if (sample.Context.IndexOf("landed") >= 0) landedMs = Saturate(landedMs, 1000);
-            if (sample.Context.IndexOf("orbit") >= 0) orbitMs = Saturate(orbitMs, 1000);
-            if (sample.Context.IndexOf("dead") >= 0) deadMs = Saturate(deadMs, 1000);
-            if (sample.Context.IndexOf("inside") >= 0) insideMs = Saturate(insideMs, 1000);
-            if (sample.Context.IndexOf("ship") >= 0) shipMs = Saturate(shipMs, 1000);
-            if (sample.FearValid && sample.InsanityValid) bothMs = Saturate(bothMs, 1000);
-            else if (sample.FearValid) fearOnlyMs = Saturate(fearOnlyMs, 1000);
-            else if (sample.InsanityValid) insanityOnlyMs = Saturate(insanityOnlyMs, 1000);
+            if (!haveSample || sample.Intensity < 0f) level = -1;
+            heldLevel = level;
+            heldLanded = haveSample && sample.Context != null && sample.Context.IndexOf("landed") >= 0;
+            heldOrbit = haveSample && sample.Context != null && sample.Context.IndexOf("orbit") >= 0;
+            heldDead = haveSample && sample.Context != null && sample.Context.IndexOf("dead") >= 0;
+            heldInside = haveSample && sample.Context != null && sample.Context.IndexOf("inside") >= 0;
+            heldShip = haveSample && sample.Context != null && sample.Context.IndexOf("ship") >= 0;
+            heldBoth = haveSample && sample.FearValid && sample.InsanityValid;
+            heldFearOnly = haveSample && sample.FearValid && !sample.InsanityValid;
+            heldInsanityOnly = haveSample && sample.InsanityValid && !sample.FearValid;
+            heldAlone = haveSample && sample.NearbyPlayers <= 0;
+            heldThreat = haveSample && sample.ThreatActive;
+            heldChased = haveSample && sample.Chased;
+            heldDamage = haveSample && sample.RecentDamage;
+            heldNearbyPlayers = haveSample ? sample.NearbyPlayers : 0;
+            heldNearbyEnemies = haveSample ? sample.NearbyEnemies : 0;
+        }
+
+        int RefreshLife(MoodSample sample, bool haveSample, string[] lines, int count)
+        {
+            if (!haveSample || !segmentStarted) return count;
+            bool roundNow = sample.LifeKnown ? sample.RoundLanded : sample.Landed;
+            bool aliveNow = sample.LifeKnown ? sample.PlayerAlive : sample.Landed;
+            bool roundChanged = sample.RoundGeneration != segmentGeneration || roundNow != segmentLanded || (!sample.LifeKnown && sample.PlayerId != segmentPlayer);
+            bool playerChanged = sample.LifeKnown && !roundChanged && (sample.PlayerId != segmentPlayer || aliveNow != segmentAlive || sample.PlayerControlled != segmentControlled || sample.Spectating != segmentSpectating);
+            if (!roundChanged && !playerChanged) return count;
+            int emptyWindows = 0;
+            if (OpenCaptured > 0 || OpenMissed > 0)
+            {
+                emitRound = roundChanged && segmentLanded;
+                count = CloseWindow(lines, count, ref emptyWindows, false);
+                emitRound = false;
+            }
+            else if (roundChanged && segmentLanded && !segmentRoundSent)
+                count = WriteRound(lines, count);
+            BeginNextSegment(boundaryMs, roundChanged);
+            if (playerChanged)
+            {
+                RoundFear.BreakChain();
+                RoundInsanity.BreakChain();
+                roundIntensity.BreakChain();
+                roundPrevSlot = long.MinValue;
+                HasLatest = false;
+                Gameplay = HorrorScale.IntensityResult.Unavailable();
+            }
+            segmentGeneration = sample.RoundGeneration;
+            segmentLanded = roundNow;
+            segmentAlive = aliveNow;
+            segmentControlled = sample.PlayerControlled;
+            segmentSpectating = sample.Spectating;
+            segmentPlayer = sample.PlayerId;
+            segmentStarted = true;
+            return count;
         }
 
         void Adopt(MoodSample sample, bool haveSample, long slot)
@@ -618,21 +765,25 @@ namespace CEGACompany
             Latest = sample;
             HasLatest = true;
             string fearToken = sample.FearStatus.ToString();
+            bool inRound = sample.LifeKnown ? sample.RoundLanded : sample.Landed;
             bool adjacent = openPrevSlot != long.MinValue && slot == openPrevSlot + 1;
             bool fearAdjacent = adjacent && (lastFearToken.Length == 0 || lastFearToken == fearToken);
-            if (!sample.Landed && segmentLanded) fearAdjacent = false;
+            if (!inRound && segmentLanded) fearAdjacent = false;
+            bool roundContinuous = roundPrevSlot != long.MinValue && slot == roundPrevSlot + 1 && sample.FearValid && sample.PlayerId == roundPlayer && fearToken == roundToken && inRound && roundWasLanded;
             openFear.Add(sample.FearValid, sample.FearRaw, fearAdjacent);
             Fear.Add(sample.FearValid, sample.FearRaw, fearAdjacent);
             openFearNorm.Add(sample.FearValid, sample.FearNormalized, fearAdjacent);
-            openInsanity.Add(sample.InsanityValid, sample.InsanityRaw, adjacent && sample.Landed == segmentLanded);
-            Insanity.Add(sample.InsanityValid, sample.InsanityRaw, adjacent && sample.Landed == segmentLanded);
-            openInsanityNorm.Add(sample.InsanityValid, sample.InsanityNormalized, adjacent && sample.Landed == segmentLanded);
-            openIntensity.Add(sample.Intensity >= 0f, sample.Intensity < 0f ? 0f : sample.Intensity, adjacent && sample.Landed == segmentLanded);
-            if (!sample.Landed)
+            openInsanity.Add(sample.InsanityValid, sample.InsanityRaw, adjacent && inRound == segmentLanded);
+            Insanity.Add(sample.InsanityValid, sample.InsanityRaw, adjacent && inRound == segmentLanded);
+            openInsanityNorm.Add(sample.InsanityValid, sample.InsanityNormalized, adjacent && inRound == segmentLanded);
+            openIntensity.Add(sample.Intensity >= 0f, sample.Intensity < 0f ? 0f : sample.Intensity, adjacent && inRound == segmentLanded);
+            if (!inRound || !sample.FearValid)
             {
                 RoundFear.BreakChain();
                 RoundInsanity.BreakChain();
                 roundIntensity.BreakChain();
+                roundPrevSlot = slot;
+                roundWasLanded = inRound;
             }
             else if (sample.RoundGeneration > 0)
             {
@@ -642,10 +793,15 @@ namespace CEGACompany
                     RoundInsanity = new MoodSeries();
                     roundIntensity = new MoodSeries();
                     RoundSeen = sample.RoundGeneration;
+                    roundContinuous = false;
                 }
-                RoundFear.Add(sample.FearValid, sample.FearRaw, fearAdjacent);
-                RoundInsanity.Add(sample.InsanityValid, sample.InsanityRaw, fearAdjacent);
-                roundIntensity.Add(sample.Intensity >= 0f, sample.Intensity < 0f ? 0f : sample.Intensity, fearAdjacent);
+                RoundFear.Add(sample.FearValid, sample.FearRaw, roundContinuous);
+                RoundInsanity.Add(sample.InsanityValid, sample.InsanityRaw, roundContinuous);
+                roundIntensity.Add(sample.Intensity >= 0f, sample.Intensity < 0f ? 0f : sample.Intensity, roundContinuous);
+                roundPrevSlot = slot;
+                roundPlayer = sample.PlayerId;
+                roundToken = fearToken;
+                roundWasLanded = true;
             }
             lastFearToken = fearToken;
             openPrevSlot = slot;
@@ -658,6 +814,10 @@ namespace CEGACompany
             RoundFear = new MoodSeries();
             RoundInsanity = new MoodSeries();
             roundIntensity = new MoodSeries();
+            roundPrevSlot = long.MinValue;
+            roundPlayer = int.MinValue;
+            roundWasLanded = false;
+            roundToken = "";
             segmentStarted = false;
             segmentRoundSent = true;
         }
@@ -696,8 +856,9 @@ namespace CEGACompany
             GateUnavailable = GateBelow = GateCandidate = GateStarted = GateAllowed = 0;
             AllowedTime = 0f;
             BlockedTime = 0f;
-            levelMs0 = levelMs1 = levelMs2 = levelMs3 = levelMs4 = levelUnavailableMs = unknownMs = 0;
+            levelMs0 = levelMs1 = levelMs2 = levelMs3 = levelMs4 = levelUnavailableMs = unknownMs = observedUnknownMs = 0;
             landedMs = orbitMs = deadMs = insideMs = shipMs = bothMs = fearOnlyMs = insanityOnlyMs = 0;
+            aloneMs = threatMs = chasedMs = damageMs = gateBaseMs = cooldownMs = candidateMs = executorMs = 0;
             openFear.ClearAggregates();
             openFear.BreakChain();
             openInsanity.ClearAggregates();
@@ -776,10 +937,13 @@ namespace CEGACompany
                 + " bundle.fearTotalCoverage=" + fearTotal + " bundle.insanityTotalCoverage=" + insanityTotal + " bundle.intensityCoverage=" + intensityCoverage;
             line += " clock.segmentId=" + SegmentId.ToString() + " clock.roundGeneration=" + (segmentGeneration < 0 ? 0 : segmentGeneration).ToString()
                 + " clock.level0Ms=" + levelMs0.ToString() + " clock.level1Ms=" + levelMs1.ToString() + " clock.level2Ms=" + levelMs2.ToString() + " clock.level3Ms=" + levelMs3.ToString() + " clock.level4Ms=" + levelMs4.ToString()
-                + " clock.levelUnavailableMs=" + levelUnavailableMs.ToString() + " clock.unknownMs=" + unknownMs.ToString()
+                + " clock.levelUnavailableMs=" + levelUnavailableMs.ToString() + " clock.unknownMs=" + unknownMs.ToString() + " clock.observedUnknownMs=" + observedUnknownMs.ToString()
                 + " clock.landedMs=" + landedMs.ToString() + " clock.orbitMs=" + orbitMs.ToString() + " clock.deadMs=" + deadMs.ToString()
                 + " clock.insideMs=" + insideMs.ToString() + " clock.shipMs=" + shipMs.ToString()
                 + " clock.bothMs=" + bothMs.ToString() + " clock.fearOnlyMs=" + fearOnlyMs.ToString() + " clock.insanityOnlyMs=" + insanityOnlyMs.ToString()
+                + " clock.aloneMs=" + aloneMs.ToString() + " clock.threatMs=" + threatMs.ToString() + " clock.chasedMs=" + chasedMs.ToString() + " clock.damageMs=" + damageMs.ToString()
+                + " clock.nearbyPlayers=" + heldNearbyPlayers.ToString() + " clock.nearbyEnemies=" + heldNearbyEnemies.ToString()
+                + " clock.gateBaseMs=" + gateBaseMs.ToString() + " clock.cooldownMs=" + cooldownMs.ToString() + " clock.candidateMs=" + candidateMs.ToString() + " clock.executorMs=" + executorMs.ToString()
                 + " clock.allowedMs=" + ((int)Math.Round(AllowedTime * 1000f)).ToString() + " clock.blockedMs=" + ((int)Math.Round(BlockedTime * 1000f)).ToString();
             return line;
         }
@@ -820,10 +984,8 @@ namespace CEGACompany
 
         public void AddGate(string reason, float seconds)
         {
-            if (seconds < 0f) seconds = 0f;
-            if (seconds > 2f) seconds = 2f;
-            if (reason == "Allowed" || reason == "started") AllowedTime += seconds;
-            else BlockedTime += seconds;
+            heldGate = reason ?? "";
+            if (reason == "no_candidate") { GateCandidate++; return; }
             if (reason == "LandingGrace" || reason == "landing_grace") GateLanding++;
             else if (reason == "ShipBlocked" || reason == "on_ship") GateShip++;
             else if (reason == "UnderAttack" || reason == "under_attack") GateAttack++;
@@ -838,12 +1000,20 @@ namespace CEGACompany
 
         int AppendStatus(MoodSample sample, string[] lines, int count)
         {
+            if (lines == null) return count;
             string fearStatus = sample.FearStatus.ToString();
             string insanityStatus = sample.InsanityStatus.ToString();
             if (fearStatus != LastFearStatus && count < lines.Length)
             {
                 LastFearStatus = fearStatus;
-                lines[count++] = HorrorScale.FearLine(FearReading, FearSourceKind, FearModPresent, FearPatchReady, FearEffects);
+                lines[count++] = HorrorScale.FearLine(FearReading, FearSourceKind, FearModPresent, FearPatchInstalled, FearEffectObserved ? FearEffects : "unconfirmed")
+                    + " package=" + (FearPackagePresent ? "present" : "absent")
+                    + " memberResolved=" + (FearMemberResolved ? "true" : "false")
+                    + " patchInstalled=" + (FearPatchInstalled ? "true" : "false")
+                    + " patchObserved=" + (FearPatchObserved ? "true" : "false")
+                    + " effectConfigured=" + (FearEffectConfigured ? "true" : "false")
+                    + " effectObserved=" + (FearEffectObserved ? "true" : "false")
+                    + " attribution=observed_context";
             }
             if (insanityStatus != LastInsanityStatus && count < lines.Length)
             {
@@ -855,6 +1025,7 @@ namespace CEGACompany
 
         static int AppendLevels(int from, int to, string[] lines, int count)
         {
+            if (lines == null) return count;
             int step = to > from ? 1 : -1;
             for (int level = from; level != to; level += step)
             {

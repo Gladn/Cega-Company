@@ -138,8 +138,24 @@ namespace CEGACompany
             }
         }
 
+        float nextSpecies;
+
         private void Update()
         {
+            if (Time.unscaledTime >= nextSpecies)
+            {
+                nextSpecies = Time.unscaledTime + 2f;
+                EnemyAI[] found = FindObjectsOfType<EnemyAI>();
+                if (found != null)
+                {
+                    for (int i = 0; i < found.Length; i++)
+                    {
+                        EnemyAI enemy = found[i];
+                        if (enemy == null || enemy.isEnemyDead) continue;
+                        VoicePolicy.Speech.NotePresent(enemy.GetType().Name, enemy.GetInstanceID());
+                    }
+                }
+            }
             StartOfRound round = StartOfRound.Instance;
             var comms = round == null ? null : round.voiceChatModule;
             bool accept = VoiceProfile.LibraryEnabled && round != null && round.localPlayerController != null &&

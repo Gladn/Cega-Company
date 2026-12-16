@@ -174,6 +174,7 @@ namespace CEGACompany
 
         void OnDestroy()
         {
+            mood.SetConsent(false);
             if (current == this) current = null;
             StopLocal(true);
             if (pauseOwned && pausedAgent != null) pausedAgent.isStopped = false;
@@ -236,7 +237,8 @@ namespace CEGACompany
             long realMs = (long)(Time.realtimeSinceStartup * 1000f);
             bool roundEnded = ObserveRound(Time.time);
             bool report = ReportMood(Time.realtimeSinceStartup);
-            if (MoodSampler.ShouldRead(horrorEnabled.Value, report))
+            mood.SetConsent(report);
+            if (MoodSampler.ShouldRead(horrorEnabled.Value, report) || roundEnded)
                 PublishSample(realMs, StartOfRound.Instance, StartOfRound.Instance == null ? null : StartOfRound.Instance.localPlayerController, report, roundEnded);
             bool horror = horrorEnabled.Value;
             bool bait = baitEnabled.Value;
@@ -298,14 +300,20 @@ namespace CEGACompany
                     int playing = 0;
                     int missing = 0;
                     int disabled = 0;
+                    int ready = 0;
+                    int available = 0;
                     for (int i = 0; i < voices.Length; i++)
                     {
                         if (voices[i] == null) { missing++; continue; }
+                        bool on = voices[i].enabled && voices[i].gameObject.activeInHierarchy;
                         if (voices[i].isPlaying) playing++;
-                        if (!voices[i].enabled || !voices[i].gameObject.activeInHierarchy) disabled++;
+                        if (!on) disabled++;
+                        if (on) ready++;
+                        if (on && !voices[i].isPlaying && (leases == null || !leases.Held(i))) available++;
                     }
                     int pending = pendingSource != null ? 1 : 0;
-                    Logger.LogInfo("CEGA outcome: Horror.Started op=horror-lease stage=done plannedPulses=" + serviced.Planned.ToString() + " actualPulses=" + serviced.Actual.ToString() + " completed=" + serviced.Completed.ToString() + " cancelled=" + serviced.Cancelled.ToString() + " expired=" + serviced.Expired.ToString() + " poolCapacity=" + voices.Length.ToString() + " held=" + serviced.Held.ToString() + " free=" + serviced.Free.ToString() + " physical=" + (voices.Length - missing).ToString() + " playing=" + playing.ToString() + " missing=" + missing.ToString() + " disabled=" + disabled.ToString() + " poolPending=" + pending.ToString());
+                    int present = voices.Length - missing;
+                    Logger.LogInfo("CEGA outcome: Horror.Started op=horror-lease stage=done plannedPulses=" + serviced.Planned.ToString() + " actualPulses=" + serviced.Actual.ToString() + " completed=" + serviced.Completed.ToString() + " cancelled=" + serviced.Cancelled.ToString() + " expired=" + serviced.Expired.ToString() + " poolCapacity=" + voices.Length.ToString() + " held=" + serviced.Held.ToString() + " free=" + serviced.Free.ToString() + " physicalPresent=" + present.ToString() + " physicalReady=" + ready.ToString() + " physicalAvailable=" + available.ToString() + " physical=" + present.ToString() + " playing=" + playing.ToString() + " missing=" + missing.ToString() + " disabled=" + disabled.ToString() + " poolPending=" + pending.ToString());
                 }
             }
             ExpirePhantom(now);
@@ -380,7 +388,7 @@ namespace CEGACompany
             if (gate == HorrorGateReason.Allowed && !intensity.Available) gateReason = "source_unavailable";
             else if (gate == HorrorGateReason.Allowed && intensity.Level <= 0) gateReason = "below_threshold";
             else if (gate == HorrorGateReason.Allowed && (now < nextHorrorRetry || now - nextHorror < HorrorEvents.Gap(intensity.Level))) gateReason = "cooldown";
-            mood.AddGate(gateReason, 0.5f);
+            mood.AddGate(gateReason, 0f);
             if (gate != HorrorGateReason.Allowed)
             {
                 UncannyStats.RecordGate(gate);
@@ -410,6 +418,7 @@ namespace CEGACompany
             {
                 horrorFailures++;
                 nextHorrorRetry = now + HorrorEvents.FailureWait(horrorFailures);
+                mood.AddGate("executor_unavailable", 0f);
                 return;
             }
             horrorFailures = 0;
@@ -784,18 +793,39 @@ namespace CEGACompany
                 AssemblyName name = loaded[i].GetName();
                 if (name == null || name.Name != "FearOverhauled") continue;
                 Type type = loaded[i].GetType("FearOverhauled.FearOverhauledMod");
+                mood.FearPackagePresent = true;
                 mood.FearModPresent = type != null;
+                FieldInfo fearField = typeof(StartOfRound).GetField("fearLevel", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                mood.FearMemberResolved = fearField != null && fearField.FieldType == typeof(float);
                 Type patch = loaded[i].GetType("FearOverhauled.Patches.PlayerControllerBPatch");
                 MethodInfo post = patch == null ? null : patch.GetMethod("PostUpdate", BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
-                mood.FearPatchReady = post != null;
-                bool effects = loaded[i].GetType("FearOverhauled.FearOverhauledMod+StressedProperties") != null
-                    && loaded[i].GetType("FearOverhauled.FearOverhauledMod+ScaredProperties") != null
-                    && loaded[i].GetType("FearOverhauled.FearOverhauledMod+HorrifiedProperties") != null
-                    && loaded[i].GetType("FearOverhauled.FearOverhauledMod+PanicAttackProperties") != null;
-                mood.FearEffects = effects ? "speed_sprint_climb_stamina" : "unknown";
+                mood.FearPatchInstalled = PatchInstalled(post);
+                mood.FearPatchReady = mood.FearPatchInstalled;
+                mood.FearPatchObserved = false;
+                mood.FearEffectConfigured = false;
+                mood.FearEffectObserved = false;
+                mood.FearEffects = "unconfirmed";
                 if (type != null) fearModLooked = true;
                 return;
             }
+        }
+
+        static bool PatchInstalled(MethodInfo post)
+        {
+            if (post == null) return false;
+            try
+            {
+                MethodInfo update = typeof(PlayerControllerB).GetMethod("Update", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                if (update == null) return false;
+                Patches patches = Harmony.GetPatchInfo(update);
+                if (patches == null || patches.Postfixes == null) return false;
+                foreach (Patch item in patches.Postfixes)
+                {
+                    if (item != null && item.PatchMethod == post) return true;
+                }
+            }
+            catch (Exception) { }
+            return false;
         }
 
         HorrorScale.MoodReading ReadFear(StartOfRound round, PlayerControllerB local)
@@ -816,7 +846,16 @@ namespace CEGACompany
         void PublishSample(long nowMs, StartOfRound round, PlayerControllerB local, bool report, bool flush)
         {
             mood.SetConsent(report);
-            if (!flush && mood.OriginMs >= 0 && (nowMs - mood.OriginMs) / 1000 <= mood.LastSlot) return;
+            bool roundLanded = round != null && round.shipHasLanded;
+            bool alive = local != null && !local.isPlayerDead;
+            bool controlled = local != null && local.isPlayerControlled;
+            bool spectating = local != null && local.isPlayerDead;
+            int playerId = local == null ? -1 : unchecked((int)local.playerClientId);
+            if (!flush && mood.OriginMs >= 0 && (nowMs - mood.OriginMs) / 1000 <= mood.LastSlot)
+            {
+                mood.NoteLife(nowMs, roundLanded, alive, controlled, spectating, roundGeneration, playerId);
+                return;
+            }
             LookMood();
             HorrorScale.MoodReading fear = ReadFear(round, local);
             HorrorScale.MoodReading insanity = ReadInsanity();
@@ -824,8 +863,13 @@ namespace CEGACompany
             MoodSample sample = new MoodSample();
             sample.SampleTime = nowMs / 1000f;
             sample.RoundGeneration = roundGeneration;
-            sample.PlayerId = local == null ? -1 : unchecked((int)local.playerClientId);
-            sample.Landed = round != null && round.shipHasLanded && local != null && !local.isPlayerDead;
+            sample.PlayerId = playerId;
+            sample.LifeKnown = true;
+            sample.RoundLanded = roundLanded;
+            sample.PlayerAlive = alive;
+            sample.PlayerControlled = controlled;
+            sample.Spectating = spectating;
+            sample.Landed = roundLanded;
             sample.FearStatus = fear.Status;
             sample.FearValid = fear.Valid;
             sample.FearRaw = fear.Valid ? fear.Raw : 0f;
@@ -839,6 +883,9 @@ namespace CEGACompany
             sample.Context = MoodContext(round, local);
             sample.NearbyPlayers = NearbyPlayers(round, local);
             sample.NearbyEnemies = NearbyEnemies(local);
+            sample.ThreatActive = sample.NearbyEnemies > 0;
+            sample.Chased = Chased(local);
+            sample.RecentDamage = TookDamage(local);
             int count = mood.Service(nowMs, true, sample, true, moodLines, flush);
             if (!report) return;
             for (int i = 0; i < count; i++) if (moodLines[i] != null) Logger.LogInfo(moodLines[i]);
@@ -892,10 +939,34 @@ namespace CEGACompany
             for (int i = 0; i < manager.SpawnedEnemies.Count; i++)
             {
                 EnemyAI enemy = manager.SpawnedEnemies[i];
-                if (enemy == null) continue;
+                if (enemy == null || enemy.isEnemyDead) continue;
                 if (Vector3.Distance(enemy.transform.position, local.transform.position) < 20f) count++;
             }
             return count > 15 ? 15 : count;
+        }
+
+        bool Chased(PlayerControllerB local)
+        {
+            RoundManager manager = RoundManager.Instance;
+            if (local == null || manager == null || manager.SpawnedEnemies == null) return false;
+            for (int i = 0; i < manager.SpawnedEnemies.Count; i++)
+            {
+                EnemyAI enemy = manager.SpawnedEnemies[i];
+                if (enemy == null || enemy.isEnemyDead || enemy.targetPlayer != local) continue;
+                if (Vector3.Distance(enemy.transform.position, local.transform.position) < 20f) return true;
+            }
+            return false;
+        }
+
+        int lastHealth = -1;
+        float damageUntil;
+
+        bool TookDamage(PlayerControllerB local)
+        {
+            if (local == null) return false;
+            if (lastHealth >= 0 && local.health < lastHealth) damageUntil = Time.realtimeSinceStartup + 3f;
+            lastHealth = local.health;
+            return Time.realtimeSinceStartup <= damageUntil;
         }
 
         HorrorScale.IntensityResult ReadIntensity(StartOfRound round, PlayerControllerB local)
@@ -972,22 +1043,24 @@ namespace CEGACompany
 
         void ReadStaticClips(Type type)
         {
-            if (meowClip != null && alarmClip != null) return;
-            FieldInfo[] fields = type.GetFields(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
-            for (int i = 0; i < fields.Length; i++)
+            if (type == null || (meowClip != null && alarmClip != null)) return;
+            FieldInfo noise = type.GetField("noiseSFX", BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            FieldInfo flee = type.GetField("fleeSFX", BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            if (noise != null && noise.IsStatic) TakeNamed(noise.GetValue(null), true);
+            if (flee != null && flee.IsStatic) TakeNamed(flee.GetValue(null), false);
+        }
+
+        void TakeNamed(object value, bool meow)
+        {
+            AudioClip clip = value as AudioClip;
+            if (clip == null)
             {
-                if (meowClip != null && alarmClip != null) return;
-                if (fields[i].FieldType == typeof(AudioClip))
-                {
-                    AudioClip clip = fields[i].GetValue(null) as AudioClip;
-                    if (clip != null && meowClip == null) meowClip = clip;
-                }
-                else if (fields[i].FieldType == typeof(AudioClip[]))
-                {
-                    AudioClip[] clips = fields[i].GetValue(null) as AudioClip[];
-                    if (clips != null && clips.Length > 0 && clips[0] != null && meowClip == null) meowClip = clips[0];
-                }
+                AudioClip[] clips = value as AudioClip[];
+                if (clips != null && clips.Length > 0) clip = clips[0];
             }
+            if (clip == null) return;
+            if (meow && meowClip == null) meowClip = clip;
+            if (!meow && alarmClip == null) alarmClip = clip;
         }
 
         void ReadCatClips(MonoBehaviour cat, FieldInfo noise, FieldInfo flee, FieldInfo loud)
@@ -1536,6 +1609,14 @@ namespace CEGACompany
                 nextRigRepair = Time.time + 5f;
                 rigRepairs++;
                 audioGeneration++;
+                if (leases != null) leases.Cancel(true);
+                if (voices != null)
+                {
+                    for (int i = 0; i < voices.Length; i++)
+                    {
+                        if (voices[i] != null) voices[i].Stop();
+                    }
+                }
                 BuildRig();
                 return;
             }

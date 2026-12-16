@@ -301,3 +301,22 @@ v1.113 собрана из `13a8782` и опубликована. Три workflo
 | G5 | INCOMPLETE | Окно страха, вложенные `bundle`/`clock` и `Voice.PlayResult` доходят до распакованного ZIP. Не каждый пакет REV3 имеет свой producer. |
 
 Игры требуют график страха, слышимость, картинка, мяуканье и поведение мимика. Decoded proximity route Dissonance не сопоставлен, поэтому MatchPlayer не объявлен 1:1.
+
+## REMAIN-01–09 после `ff0dd661`
+
+Три workflow `ff0dd661` завершились успешно: Gameplay `49755031447`, Diagnostics `49755031414`, Installer `49755030997` (verify, не deploy). Это не закрывает REV3. Игра не запускалась. Релиз не публиковался. Формула 75/25 не менялась.
+
+| Группа | Пункты | Состояние |
+|---|---|---|
+| Закрыто фикстурой | REMAIN-01, REMAIN-02, REMAIN-03, REMAIN-05, REMAIN-06 | Длительность — дельта монотонных мс, хвост длиннее 2 с в `observedUnknownMs`, `no_candidate` не попадает в `allowedMs`. Смерть закрывает player segment и не пишет `RoundSummary`; тот же секундный слот не измеряется повторно, `HasLatest` сбрасывается. Граница окна не рвёт round rise: t=14→15 даёт +0.6 для fear, insanity и intensity; пропуск слота даёт rise 0. `SetConsent(false)` выбрасывает агрегаты и счётчики ворот; повторное включение их не публикует. `ReportsMood` гасится в `OnDestroy`. `Touch("Slime")` не увеличивает present и не доказывает компонент. |
+| Частично | REMAIN-04, REMAIN-07, REMAIN-08 | `patchInstalled` проверяется через `Harmony.GetPatchInfo`, а не по наличию `MethodInfo`. Классы `StressedProperties` и соседние не дают `effects=active`. DLL Insanity 1.113 содержит `Insanity`, `AddInsanity`, `InsanityDecayOutdoor`, `InsanityRateInFacility`; `scaleVerified=false`. Контекст Nearby/Alone/Threat/Chased/Damage — `observed_context`, не доказанная причина шкалы. Отказ fairness больше не удаляет живого ожидающего. Кеш PCM ограничен 32 записями и не привязан к уничтожению клипа. Dissonance, тихая речь по VAD, donor fallback и совпадение хоста с клиентом не закрыты. Мяуканье читается только из `noiseSFX` и `fleeSFX`. Пул пишет `physicalPresent`, `physicalReady`, `physicalAvailable`. Замена rig отменяет старые lease. Слышимость не доказана. |
+| Не начато | REMAIN-09 | Render observation BodyCam, личности мимиков, native decision adapter и обман, исполнители приседания и взгляда, полная имитация привычек, десять аудиокатегорий как исполнители, шесть визуальных категорий, S1 NavMesh/Dusk/prefab/TMP, D2. `PersonalityAssigned personality=unverified reason=adapter_missing` остаётся диагностикой отсутствующего адаптера. |
+
+| Барьер | Статус | Доказательство |
+|---|---|---|
+| G0 | NO-GO | Зелёные workflow относятся к `ff0dd661`. У этого коммита своих трёх workflow ещё нет. Публикация не выполняется. |
+| G1 | INCOMPLETE | Длительности, сегмент игрока и round chain закрыты фикстурой. Эффекты страха и шкала безумия не наблюдались. Личности и S1 не начаты. |
+| G2 | INCOMPLETE | Ожидание fairness сохраняется. Маршрут Dissonance не сопоставлен. |
+| G3 | NO-GO | Картинка и слышимость мяуканья не подтверждены. Отказ 1.113 сохранён. |
+| G4 | NO-GO | Личности и обман не реализованы. |
+| G5 | INCOMPLETE | Новые поля длительности входят в `clock` и проходят разбор ZIP для прежнего окна. Не каждый пакет REV3 имеет producer. |

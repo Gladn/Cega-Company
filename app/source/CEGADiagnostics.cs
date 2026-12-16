@@ -37,6 +37,7 @@ namespace CEGACompany
         internal static ContextShot Published;
         public static bool ReportsMood;
         ConfigEntry<string> diagnosticMode;
+        ConfigEntry<bool> uploadEnabled;
         static readonly object UnityGate = new object();
         static string unityMessage;
         static string unityStack;
@@ -61,7 +62,9 @@ namespace CEGACompany
             outbox.ProductVersion = DiagnosticPreference.ReadInstalledVersion(Application.dataPath);
             listener = new DiagnosticsListener(outbox, mode.Value);
             diagnosticMode = mode;
-            ReportsMood = mode.Value != "Off";
+            uploadEnabled = upload;
+            DiagnosticConsent.Publish(true, upload.Value, mode.Value);
+            ReportsMood = DiagnosticConsent.Active;
             BepInEx.Logging.Logger.Listeners.Add(listener);
             Application.logMessageReceivedThreaded += OnUnityLog;
             unityHooked = true;
@@ -142,7 +145,12 @@ namespace CEGACompany
 
         private void Update()
         {
-            if (diagnosticMode != null) ReportsMood = listener != null && diagnosticMode.Value != "Off";
+            if (diagnosticMode != null)
+            {
+                bool uploadOn = uploadEnabled == null || uploadEnabled.Value;
+                DiagnosticConsent.Publish(listener != null, uploadOn, diagnosticMode.Value);
+                ReportsMood = DiagnosticConsent.Active;
+            }
             if (!running) return;
             frames.Add(Time.unscaledDeltaTime);
             if (Time.unscaledTime < nextContext) return;
@@ -248,7 +256,7 @@ namespace CEGACompany
                 {
                     if (outbox.Flush() == null) break;
                 }
-                if (stopped || !DiagnosticsText.CanUpload(endpoint)) return false;
+                if (stopped || !DiagnosticConsent.Active || !DiagnosticsText.CanUpload(endpoint)) return false;
                 if (!SendFiles(outbox.QueuedFiles(), uploadToken, "/api/v1/diagnostics/batches")) return false;
                 return SendFiles(outbox.ReportFiles(), uploadToken, "/api/v1/diagnostics/reports");
             }
@@ -319,6 +327,8 @@ namespace CEGACompany
 
         private void OnDestroy()
         {
+            ReportsMood = false;
+            DiagnosticConsent.Publish(false, false, "Off");
             running = false;
             if (wake != null) wake.Set();
             if (unityHooked) Application.logMessageReceivedThreaded -= OnUnityLog;
@@ -442,6 +452,18 @@ namespace CEGACompany
         }
     }
 
+    static class DiagnosticConsent
+    {
+        internal static volatile bool Active;
+        internal static string Mode = "Off";
+
+        internal static void Publish(bool reports, bool upload, string mode)
+        {
+            Mode = string.IsNullOrEmpty(mode) ? "Off" : mode;
+            Active = reports && upload && Mode != "Off";
+        }
+    }
+
     sealed class DiagnosticsListener : ILogListener
     {
         readonly DiagnosticsOutbox outbox;
@@ -466,7 +488,8 @@ namespace CEGACompany
                 if (error != null && error.InnerException != null && !string.IsNullOrEmpty(error.InnerException.StackTrace))
                     stack = (stack ?? "") + "\ninner " + error.InnerException.GetType().Name + "\n" + error.InnerException.StackTrace;
                 if (string.IsNullOrEmpty(stack)) stack = DiagnosticsPlugin.MatchingUnityStack(message);
-                if (!DiagnosticsText.Want(mode, (int)eventArgs.Level, message)) return;
+                if (!DiagnosticConsent.Active) return;
+                if (!DiagnosticsText.Want(DiagnosticConsent.Mode, (int)eventArgs.Level, message)) return;
                 string outcomeType;
                 string outcomeDetail;
                 bool outcome = DiagnosticsText.Outcome(message, out outcomeType, out outcomeDetail);

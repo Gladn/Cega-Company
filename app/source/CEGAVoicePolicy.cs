@@ -23,7 +23,7 @@ namespace CEGACompany
             if (typeName == "BlobAI") return "Slime";
             if (Contains(typeName, "Masked")) return "Impersonator";
             if (Contains(typeName, "Flowerman") || Contains(typeName, "Bracken") || Contains(typeName, "DressGirl") || Contains(typeName, "Centipede")) return "Stealth";
-            if (Contains(typeName, "HoarderBug") || Contains(typeName, "Baboon")) return "Social";
+            if (Contains(typeName, "HoarderBug") || Contains(typeName, "HoardingBug") || Contains(typeName, "Baboon")) return "Social";
             if (typeName == "PufferAI" || typeName == "ClaySurgeonAI" || typeName == "BushWolfAI") return "Neutral";
             if (Contains(typeName, "Crawler") || Contains(typeName, "ForestGiant") || Contains(typeName, "Nutcracker")) return "Aggressive";
             if (Contains(typeName, "ButlerBees") || Contains(typeName, "RedLocust") || Contains(typeName, "DocileLocust") || Contains(typeName, "Doublewing") || Contains(typeName, "FlowerSnake") || Contains(typeName, "SandWorm") || Contains(typeName, "GiantKiwi") || Contains(typeName, "Hydrogere")) return "Silent";
@@ -44,7 +44,16 @@ namespace CEGACompany
             public int Exposed;
             static readonly string[] ProfileNames = { "Impersonator", "Social", "Neutral", "Aggressive", "Stealth", "Slime", "Silent" };
             readonly int[] presentCount = new int[7];
+            readonly int[] callbackCount = new int[7];
+            readonly int[] readyCount = new int[7];
+            readonly int[] unobservedCount = new int[7];
             readonly int[] exposedCount = new int[7];
+            static readonly string[] EnemyNames = { "BlobAI", "FlowermanAI", "HoardingBugAI", "MaskedPlayerEnemy" };
+            readonly int[] enemyPresent = new int[4];
+            readonly int[] enemyReady = new int[4];
+            readonly int[] enemyCallbacks = new int[4];
+            readonly int[] seenId = new int[64];
+            int seenCount;
             readonly int[] eligibleCount = new int[7];
             readonly int[] dueCount = new int[7];
             readonly int[] selectedCount = new int[7];
@@ -69,9 +78,43 @@ namespace CEGACompany
             {
                 int index = Index(profile);
                 if (index < 0) return;
-                lastProfile = ProfileNames[index];
-                presentCount[index]++;
-                Last = lastProfile;
+                callbackCount[index]++;
+                Last = ProfileNames[index];
+            }
+
+            public void NotePresent(string typeName, int id)
+            {
+                if (id == 0 || string.IsNullOrEmpty(typeName)) return;
+                for (int i = 0; i < seenCount; i++) if (seenId[i] == id) return;
+                if (seenCount >= seenId.Length) return;
+                seenId[seenCount++] = id;
+                int profile = Index(VoicePolicy.Profile(typeName));
+                if (profile >= 0)
+                {
+                    presentCount[profile]++;
+                    readyCount[profile]++;
+                }
+                int enemy = EnemyIndex(typeName);
+                if (enemy >= 0)
+                {
+                    enemyPresent[enemy]++;
+                    enemyReady[enemy]++;
+                }
+            }
+
+            public void NoteReady(string typeName)
+            {
+                int profile = Index(VoicePolicy.Profile(typeName));
+                if (profile >= 0) readyCount[profile]++;
+                int enemy = EnemyIndex(typeName);
+                if (enemy >= 0) enemyReady[enemy]++;
+            }
+
+            int EnemyIndex(string typeName)
+            {
+                if (typeName == "HoarderBugAI") typeName = "HoardingBugAI";
+                for (int i = 0; i < EnemyNames.Length; i++) if (EnemyNames[i] == typeName) return i;
+                return -1;
             }
 
             public void Mark(string profile, string kind)
@@ -89,6 +132,9 @@ namespace CEGACompany
                 int index = Index(profile);
                 if (index < 0) return 0;
                 if (kind == "present") return presentCount[index];
+                if (kind == "callbacks") return callbackCount[index];
+                if (kind == "componentReady") return readyCount[index];
+                if (kind == "completionUnobserved") return unobservedCount[index];
                 if (kind == "exposed") return exposedCount[index];
                 if (kind == "eligible") return eligibleCount[index];
                 if (kind == "due") return dueCount[index];
@@ -104,7 +150,9 @@ namespace CEGACompany
             {
                 if (index < 0 || index >= ProfileNames.Length) return "";
                 return "CEGA outcome: CreatureVoice.Window op=voice-type-" + ProfileNames[index] + " stage=aggregate profile=" + ProfileNames[index]
-                    + " present=" + presentCount[index].ToString() + " exposed=" + exposedCount[index].ToString()
+                    + " present=" + presentCount[index].ToString() + " callbacks=" + callbackCount[index].ToString()
+                    + " componentReady=" + readyCount[index].ToString() + " completionUnobserved=" + unobservedCount[index].ToString()
+                    + " exposed=" + exposedCount[index].ToString()
                     + " eligible=" + eligibleCount[index].ToString() + " due=" + dueCount[index].ToString()
                     + " selected=" + selectedCount[index].ToString() + " submitted=" + submittedCount[index].ToString()
                     + " completed=" + completedCount[index].ToString() + " denied=" + deniedCount[index].ToString()
@@ -121,11 +169,46 @@ namespace CEGACompany
                 if (index >= 0) { exposedCount[index]++; lastProfile = ProfileNames[index]; }
                 Last = profile ?? "none";
             }
+            public string TypeLine(int index)
+            {
+                if (index < 0 || index >= EnemyNames.Length) return "";
+                return "CEGA outcome: CreatureVoice.Window op=voice-enemy-" + EnemyNames[index] + " stage=aggregate enemyType=" + EnemyNames[index]
+                    + " present=" + enemyPresent[index].ToString() + " componentReady=" + enemyReady[index].ToString()
+                    + " callbacks=" + enemyCallbacks[index].ToString() + " reason=" + EnemyNames[index];
+            }
+
+            public int CountEnemy(string typeName, string kind)
+            {
+                int index = EnemyIndex(typeName);
+                if (index < 0) return 0;
+                if (kind == "present") return enemyPresent[index];
+                if (kind == "componentReady") return enemyReady[index];
+                if (kind == "callbacks") return enemyCallbacks[index];
+                return 0;
+            }
+
             public void Deny(string reason)
+            {
+                Deny("", reason);
+            }
+
+            public void Callback(string typeName)
+            {
+                Touch(VoicePolicy.Profile(typeName));
+                int enemy = EnemyIndex(typeName);
+                if (enemy >= 0) enemyCallbacks[enemy]++;
+            }
+
+            public void Deny(string typeName, string reason)
             {
                 Denied++;
                 Last = reason ?? "none";
-                int index = Index(lastProfile);
+                int index = -1;
+                if (!string.IsNullOrEmpty(typeName))
+                {
+                    string profile = Index(typeName) >= 0 ? typeName : VoicePolicy.Profile(typeName);
+                    index = Index(profile);
+                }
                 if (index < 0) return;
                 deniedCount[index]++;
                 if (reason == "fairness") denyFair[index]++;
@@ -147,15 +230,17 @@ namespace CEGACompany
             {
                 Started++;
                 int index = Index(profile);
-                if (index >= 0) completedCount[index]++;
+                if (index >= 0) unobservedCount[index]++;
                 Last = profile ?? "none";
             }
             public void Reset()
             {
                 Present = 0; Due = 0; Allowed = 0; Denied = 0; Selected = 0; Started = 0; Exposed = 0;
+                seenCount = 0;
+                for (int i = 0; i < enemyPresent.Length; i++) enemyPresent[i] = enemyReady[i] = enemyCallbacks[i] = 0;
                 for (int i = 0; i < presentCount.Length; i++)
                 {
-                    presentCount[i] = exposedCount[i] = eligibleCount[i] = dueCount[i] = 0;
+                    presentCount[i] = callbackCount[i] = readyCount[i] = unobservedCount[i] = exposedCount[i] = eligibleCount[i] = dueCount[i] = 0;
                     selectedCount[i] = submittedCount[i] = completedCount[i] = deniedCount[i] = 0;
                     denyFair[i] = denyRange[i] = denySample[i] = denyClip[i] = denyInactive[i] = denyAuthority[i] = 0;
                 }
