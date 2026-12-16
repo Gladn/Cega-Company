@@ -187,6 +187,20 @@ namespace CEGACompany
             return false;
         }
 
+        public static bool PosesReady;
+
+        public static MemoryPhase Decide(bool dead, bool stunned, bool special, bool playerAct, bool hasTarget, bool moving, string personality)
+        {
+            if (dead) return MemoryPhase.Dead;
+            if (stunned) return MemoryPhase.Stunned;
+            if (special) return MemoryPhase.Special;
+            if (playerAct) return MemoryPhase.PlayerAct;
+            if (hasTarget && moving && personality == "Aggressive") return MemoryPhase.Attack;
+            if (hasTarget && !moving) return MemoryPhase.Imitate;
+            if (hasTarget) return MemoryPhase.Chase;
+            return MemoryPhase.Search;
+        }
+
         public static MemoryAct Choose(MemoryProfile profile, ulong appearanceDonor, ulong behaviourDonor, MemoryPhase phase, bool enabled, bool routes, float now, int roll)
         {
             if (!enabled || profile == null) return MemoryAct.None;
@@ -196,9 +210,9 @@ namespace CEGACompany
             int unit = roll % 100;
             if (unit < 0) unit += 100;
             if (profile.Stops > profile.Walks && unit < 35) return MemoryAct.Pause;
-            if (profile.Crouches > profile.Walks && unit < 55) return MemoryAct.Crouch;
+            if (profile.Crouches > profile.Walks && unit < 55 && PosesReady) return MemoryAct.Crouch;
             if (routes && profile.Points > 0 && unit < 80) return MemoryAct.Toward;
-            if (unit < 92) return MemoryAct.Glance;
+            if (unit < 92 && PosesReady) return MemoryAct.Glance;
             return MemoryAct.None;
         }
 

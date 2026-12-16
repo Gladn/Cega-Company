@@ -83,6 +83,37 @@ namespace CEGACompany
             }
         }
 
+        public static string FearLine(MoodReading reading)
+        {
+            string status = reading.Status.ToString();
+            return "CEGA outcome: Fear.SourceStatus op=fear-read stage=" + status + " reason=" + status + " sourceKind=vanilla_fear scaleVerified=false readStatus=" + status;
+        }
+
+        public static string InsanityLine(MoodReading reading)
+        {
+            string status = reading.Status.ToString();
+            return "CEGA outcome: Insanity.SourceStatus op=insanity-read stage=" + status + " reason=" + status + " sourceKind=insanity scaleVerified=false readStatus=" + status;
+        }
+
+        public static string IntensityLine(IntensityResult result, int samples, int unavailable, int below)
+        {
+            if (samples < 0) samples = 0;
+            if (unavailable < 0) unavailable = 0;
+            if (below < 0) below = 0;
+            return "CEGA outcome: Horror.IntensityWindow op=horror-intensity stage=" + result.Reason + " reason=" + result.Reason + " sampleCount=" + samples.ToString() + " unavailableCount=" + unavailable.ToString() + " belowCount=" + below.ToString();
+        }
+
+        public static string SlotState(bool present, bool active, bool enabled, bool playing, bool held, bool pending, bool expired)
+        {
+            if (!present) return "Missing";
+            if (expired) return "Releasing";
+            if (pending) return "WaitingPulse";
+            if (playing && held) return "Playing";
+            if (held) return "Reserved";
+            if (!active || !enabled) return "WaitingReady";
+            return "Free";
+        }
+
         public static float Blend(float insanity, float fear)
         {
             bool hasInsanity = insanity >= 0f;

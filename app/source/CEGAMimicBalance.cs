@@ -112,7 +112,9 @@ namespace CEGACompany
             if (float.IsNaN(next) || float.IsInfinity(next) || next <= Time.time) return;
             EnemyAI enemy = aiField.GetValue(__instance) as EnemyAI;
             if (enemy == null) return;
-            nextVoiceField.SetValue(__instance, Time.time + VoiceProfile.Delay(enemy));
+            float retry = VoiceProfile.TakeRearm(enemy);
+            float wait = VoicePolicy.Earlier(VoiceProfile.Delay(enemy), retry);
+            nextVoiceField.SetValue(__instance, Time.time + wait);
         }
 
         private static void PrepareMaskedSpawns(RoundManager __instance)

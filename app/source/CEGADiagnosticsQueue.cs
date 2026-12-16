@@ -145,7 +145,7 @@ namespace CEGACompany
                     if (!AllowedField(key) || !SafeToken(value)) continue;
                     if (any) json.Append(',');
                     json.Append('"').Append(key).Append("\":");
-                    if (IsWholeNumber(key, value)) json.Append(value);
+                    if (IsBool(key, value) || IsDecimal(key, value) || IsWholeNumber(key, value)) json.Append(value);
                     else json.Append('"').Append(value).Append('"');
                     if (key == "operationId") wroteOp = true;
                     any = true;
@@ -171,7 +171,9 @@ namespace CEGACompany
                 || name == "Uncanny.HallucinationRejected" || name == "Uncanny.HallucinationStarted"
                 || name == "Uncanny.AdapterStatus" || name == "Voice.TransferRejected"
                 || name == "CreatureVoice.AdapterStatus" || name == "Horror.Rejected" || name == "Horror.Started"
-                || name == "Fear.SourceStatus" || name == "Voice.PlayResult" || name == "BodyCam.CullingStatus" || name == "CreatureVoice.Config"
+                || name == "Fear.SourceStatus" || name == "Insanity.SourceStatus" || name == "Horror.IntensityWindow"
+                || name == "Voice.PlayResult" || name == "BodyCam.CullingStatus" || name == "BodyCam.RenderStatus" || name == "CreatureVoice.Config"
+                || name == "AudioPool.Window" || name == "Mimic.PersonalityAssigned" || name == "Mimic.BehaviorChanged"
                 || name == "BodyCam.RecoveryExhausted" || name == "Baboon.MovementResult" || name == "Carry.VisualReady"
                 || name == "Voice.TransferCompleted" || name == "Voice.TransferFailed" || name == "Voice.TransferExpired" || name == "Voice.TransferCancelled"
                 || name == "Horror.Ended" || name == "Baboon.PaceResult" || name == "BodyCam.RecoveryFailed" || name == "BodyCam.RecoveryCompleted"
@@ -188,7 +190,32 @@ namespace CEGACompany
                 || key == "plannedPulses" || key == "actualPulses" || key == "completed" || key == "cancelled"
                 || key == "expired" || key == "poolCapacity" || key == "held" || key == "free"
                 || key == "packetEpoch" || key == "currentEpoch"
-                || key == "requestedBoostDb" || key == "appliedBoostDb" || key == "referenceVerified";
+                || key == "requestedBoostDb" || key == "appliedBoostDb" || key == "referenceVerified" || key == "headroomLimited"
+                || key == "inputPeak" || key == "activeRms" || key == "sourceKind" || key == "readStatus" || key == "scaleVerified"
+                || key == "sampleCount" || key == "unavailableCount" || key == "belowCount" || key == "personality";
+        }
+
+        static bool IsBool(string key, string value)
+        {
+            if (key != "referenceVerified" && key != "headroomLimited" && key != "scaleVerified") return false;
+            return value == "true" || value == "false";
+        }
+
+        static bool IsDecimal(string key, string value)
+        {
+            if (key != "requestedBoostDb" && key != "appliedBoostDb" && key != "inputPeak" && key != "activeRms") return false;
+            int dot = -1;
+            for (int i = 0; i < value.Length; i++)
+            {
+                char c = value[i];
+                if (c == '.')
+                {
+                    if (dot >= 0 || i == 0 || i + 1 == value.Length) return false;
+                    dot = i;
+                }
+                else if (c < '0' || c > '9') return false;
+            }
+            return dot > 0;
         }
 
         static bool IsWholeNumber(string key, string value)
@@ -197,7 +224,8 @@ namespace CEGACompany
                 && key != "plannedPulses" && key != "actualPulses" && key != "completed" && key != "cancelled"
                 && key != "expired" && key != "poolCapacity" && key != "held" && key != "free"
                 && key != "packetEpoch" && key != "currentEpoch"
-                && key != "requestedBoostDb" && key != "appliedBoostDb") return false;
+                && key != "requestedBoostDb" && key != "appliedBoostDb"
+                && key != "sampleCount" && key != "unavailableCount" && key != "belowCount") return false;
             if (string.IsNullOrEmpty(value) || (value.Length > 1 && value[0] == '0')) return false;
             for (int i = 0; i < value.Length; i++) if (value[i] < '0' || value[i] > '9') return false;
             return true;

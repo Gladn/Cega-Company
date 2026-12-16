@@ -59,8 +59,47 @@ namespace CEGACompany
         {
             if (reason == "silent") return 300f;
             if (reason == "out_of_range" || reason == "no_player") return 8f;
-            if (reason == "no_sample") return 5f;
+            if (reason == "no_sample" || reason == "donor_mismatch" || reason == "invalid_clip") return 5f;
+            if (reason == "fairness") return 1f;
             return 8f;
+        }
+
+        internal static float Earlier(float nativeDue, float retryDue)
+        {
+            if (retryDue <= 0f || float.IsNaN(retryDue)) return nativeDue;
+            if (nativeDue <= 0f || float.IsNaN(nativeDue)) return retryDue;
+            return nativeDue < retryDue ? nativeDue : retryDue;
+        }
+
+        internal static int Pick(int[] ids, float[] due, int count, float now, int lastId)
+        {
+            int best = -1;
+            int fallback = -1;
+            float bestDue = float.MaxValue;
+            float fallbackDue = float.MaxValue;
+            if (ids == null || due == null) return -1;
+            if (count > ids.Length) count = ids.Length;
+            for (int i = 0; i < count; i++)
+            {
+                if (due[i] > now) continue;
+                if (due[i] <= fallbackDue) { fallbackDue = due[i]; fallback = i; }
+                if (ids[i] != lastId && due[i] <= bestDue) { bestDue = due[i]; best = i; }
+            }
+            return best >= 0 ? best : fallback;
+        }
+
+        internal static string ChooseSample(bool libraryReady, bool originalValid, bool donorMatches, bool customSound)
+        {
+            if (customSound) return "custom";
+            if (libraryReady) return "library";
+            if (originalValid && donorMatches) return "transient";
+            if (originalValid) return "donor_mismatch";
+            return "no_sample";
+        }
+
+        internal static bool SpendsGap(string reason)
+        {
+            return reason == "match" || reason == "headroom_limited" || reason == "legacy";
         }
 
         internal static class VoiceMatch
@@ -204,6 +243,102 @@ namespace CEGACompany
         static bool Contains(string typeName, string token)
         {
             return typeName.IndexOf(token, StringComparison.Ordinal) >= 0;
+        }
+
+        internal static class VoicePlayback
+        {
+            internal struct Plan
+            {
+                public bool Start;
+                public float Gain;
+                public float Volume;
+                public float Pitch;
+                public float RequestedBoostDb;
+                public float AppliedBoostDb;
+                public float Peak;
+                public float ActiveRms;
+                public bool HeadroomLimited;
+                public bool ValidSpeech;
+                public string Reason;
+                public string ReferenceStage;
+            }
+
+            internal static Plan Prepare(float[] pcm, int rate, float boostDb, bool mimic, bool legacy, bool sourcePresent, bool sourceActive)
+            {
+                float peak;
+                float rms;
+                float active;
+                Measure(pcm, rate, out peak, out rms, out active);
+                return FromMeasures(peak, rms, active, boostDb, mimic, legacy, sourcePresent, sourceActive, pcm != null && rate >= 8000);
+            }
+
+            internal static Plan FromMeasures(float peak, float rms, float activeSeconds, float boostDb, bool mimic, bool legacy, bool sourcePresent, bool sourceActive, bool formatOk)
+            {
+                Plan plan = new Plan();
+                plan.Volume = 1f;
+                plan.Pitch = 1f;
+                plan.Gain = 1f;
+                plan.ReferenceStage = "encoder_input";
+                plan.RequestedBoostDb = mimic ? VoiceMatch.ClampBoostDb(boostDb) : 0f;
+                plan.Peak = peak;
+                plan.ActiveRms = rms;
+                if (!sourcePresent) { plan.Reason = "source_missing"; return plan; }
+                if (!sourceActive) { plan.Reason = "source_inactive"; return plan; }
+                if (!formatOk || float.IsNaN(peak) || float.IsInfinity(peak)) { plan.Reason = "invalid_clip"; return plan; }
+                plan.ValidSpeech = activeSeconds >= 0.35f && peak > 0.0001f && peak <= 1f && rms > 0f;
+                if (!plan.ValidSpeech) { plan.Reason = "no_activity"; return plan; }
+                if (legacy) { plan.Start = true; plan.Reason = "legacy"; return plan; }
+                VoiceMatch.Result scaled = VoiceMatch.Scale(peak, plan.RequestedBoostDb, mimic, true);
+                if (scaled.Applied <= 0f) { plan.Reason = scaled.Reason; return plan; }
+                plan.Gain = scaled.Applied;
+                plan.AppliedBoostDb = scaled.Applied <= 0f ? 0f : (float)(20.0 * Math.Log10(scaled.Applied));
+                plan.HeadroomLimited = scaled.HeadroomLimited;
+                plan.Start = true;
+                plan.Reason = scaled.Reason;
+                return plan;
+            }
+
+            internal static string Line(Plan plan, string operation)
+            {
+                return "CEGA outcome: Voice.PlayResult op=" + operation
+                    + " stage=" + (plan.Start ? "started" : "rejected")
+                    + " reason=" + plan.Reason
+                    + " requestedBoostDb=" + Num(plan.RequestedBoostDb)
+                    + " appliedBoostDb=" + Num(plan.AppliedBoostDb)
+                    + " inputPeak=" + Num(plan.Peak)
+                    + " activeRms=" + Num(plan.ActiveRms)
+                    + " referenceVerified=false headroomLimited=" + (plan.HeadroomLimited ? "true" : "false")
+                    + " sourceKind=" + plan.ReferenceStage;
+            }
+
+            internal static string Num(float value)
+            {
+                if (float.IsNaN(value) || float.IsInfinity(value) || value < 0f) value = 0f;
+                int scaled = (int)Math.Round(value * 100f);
+                int whole = scaled / 100;
+                int frac = scaled % 100;
+                return whole.ToString() + "." + (frac < 10 ? "0" : "") + frac.ToString();
+            }
+
+            static void Measure(float[] pcm, int rate, out float peak, out float rms, out float activeSeconds)
+            {
+                peak = 0f;
+                rms = 0f;
+                activeSeconds = 0f;
+                if (pcm == null || rate < 8000) return;
+                double energy = 0d;
+                int active = 0;
+                for (int i = 0; i < pcm.Length; i++)
+                {
+                    float sample = pcm[i];
+                    if (float.IsNaN(sample) || float.IsInfinity(sample)) { peak = float.NaN; return; }
+                    float abs = sample < 0f ? -sample : sample;
+                    if (abs > peak) peak = abs;
+                    if (abs >= 0.01f) { energy += sample * (double)sample; active++; }
+                }
+                if (active > 0) rms = (float)Math.Sqrt(energy / active);
+                activeSeconds = active / (float)rate;
+            }
         }
     }
 }

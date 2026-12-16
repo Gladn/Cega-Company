@@ -102,7 +102,15 @@ test('a typed outcome survives the local API, SQLite and ZIP', async () => {
       const played = saved.events.map(readDetail).find((detail) => detail && detail.operationId === 'voice-match')
       assert.equal(played.requestedBoostDb, 1)
       assert.equal(played.appliedBoostDb, 1)
-      assert.equal(played.referenceVerified, 'false')
+      assert.equal(played.inputPeak, 0.2)
+      assert.equal(played.referenceVerified, false)
+      assert.equal(played.headroomLimited, false)
+      const fear = saved.events.map(readDetail).find((detail) => detail && detail.operationId === 'fear-read')
+      assert.equal(fear.readStatus, 'Ready')
+      assert.equal(fear.scaleVerified, false)
+      const intensity = saved.events.map(readDetail).find((detail) => detail && detail.operationId === 'horror-intensity')
+      assert.equal(intensity.reason, 'intensity_unavailable')
+      assert.equal(intensity.sampleCount, 4)
     }
     const zip = await fetch(base + '/api/v1/admin/sessions/archive.zip', {
       headers: { authorization: 'Bearer ' + adminToken }

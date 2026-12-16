@@ -22,6 +22,11 @@ namespace CEGACompany
         private static FieldInfo voiceField, enemyField;
         private static ManualLogSource log;
         private static float nextVoice;
+        private static readonly Dictionary<int, float> rearms = new Dictionary<int, float>();
+        private static readonly int[] fairIds = new int[8];
+        private static readonly float[] fairDue = new float[8];
+        private static int fairFilled;
+        private static int fairLast;
         private static EnemyAI attempting;
         private static bool normalizeSample;
         private static bool archiveSample;
@@ -121,14 +126,10 @@ namespace CEGACompany
             {
                 GameObject child = new GameObject("CEGA Creature Voice"); child.transform.SetParent(enemy.transform, false);
                 AudioSource source = child.AddComponent<AudioSource>();
-                source.playOnAwake = false; source.loop = false; source.spatialBlend = 1f;
-                source.rolloffMode = AudioRolloffMode.Linear;
-                source.minDistance = 2f; source.maxDistance = VoiceRange;
-                source.dopplerLevel = 0f;
-                source.volume = 1f;
-                source.pitch = 1f;
+                ConfigureEmitter(source);
                 emitter.Source = source;
             }
+            ConfigureEmitter(emitter.Source);
             voiceField.SetValue(behaviour, emitter.Source);
         }
         private sealed class VoiceSlot
@@ -161,6 +162,7 @@ namespace CEGACompany
                 bool baitUnknown = bait < 0 && speechProfile == "Stealth";
                 if (baitUnknown || !VoicePolicy.MayStart(speechProfile, gate.Known, gate.Stalking, gate.Attacking, baitActive))
                 {
+                    Arm(enemy, speechProfile == "Silent" ? "silent" : "state_unknown");
                     slot.NextAttempt = Time.time + VoicePolicy.RetrySeconds(speechProfile == "Silent" ? "silent" : "state_unknown");
                     string block = baitUnknown ? "bait_state_unknown" : baitActive ? "bait_active" : speechProfile == "Silent" ? "silent" : (gate.Known ? "state_blocked" : "ai_state_unknown");
                     NoteBlocked(speechProfile, block);
@@ -171,7 +173,8 @@ namespace CEGACompany
             if (enemy is MaskedPlayerEnemy && RemoteClient()) { VoicePolicy.Speech.Deny("wrong_authority"); return false; }
             StartOfRound round = StartOfRound.Instance;
             if (round == null || round.localPlayerController == null) { VoicePolicy.Speech.Deny("no_player"); return false; }
-            if (!InVoiceRange(enemy, round)) { VoicePolicy.Speech.Deny("out_of_range"); return false; }
+            if (!InVoiceRange(enemy, round)) { Arm(enemy, "out_of_range"); VoicePolicy.Speech.Deny("out_of_range"); return false; }
+            if (!FairTurn(enemy.GetInstanceID())) { Arm(enemy, "fairness"); VoicePolicy.Speech.Deny("fairness"); return false; }
             VoicePolicy.Speech.Allow();
             EnsureVoice(__instance, enemy); attempting = enemy; return true;
         }
@@ -223,26 +226,38 @@ namespace CEGACompany
             if (attempting is MaskedPlayerEnemy && !RemoteClient())
             {
                 var mimic = (MaskedPlayerEnemy)attempting;
+                AudioClip original = __0;
+                bool originalValid = __result && original != null;
+                bool custom = original != null && original.name != null && original.name.IndexOf("Custom", StringComparison.OrdinalIgnoreCase) >= 0;
                 int owner = mimic.GetInstanceID();
                 voiceOp++;
                 CurrentPlaybackOp = voiceOp;
                 VoiceLibrary.Phrase phrase = PhraseForMimic(mimic, owner);
                 VoiceLibrary.WireClip shared = phrase == null ? null : SharedClip(phrase, mimic.NetworkObjectId);
-                if (shared != null && shared.Pcm != null)
-                    __0 = VoiceLibrary.ClipFromSamples(shared.Pcm, shared.Frequency, owner);
-                if (__0 != null && shared != null && shared.Pcm != null)
+                bool libraryReady = shared != null && shared.Pcm != null;
+                bool donorMatches = mimic.mimickingPlayer == null || libraryReady;
+                string choice = VoicePolicy.ChooseSample(libraryReady, originalValid, donorMatches, custom);
+                if (choice == "library")
                 {
-                    __result = fromLibrary = true;
+                    __0 = VoiceLibrary.ClipFromSamples(shared.Pcm, shared.Frequency, owner);
+                    __result = fromLibrary = __0 != null;
                     __1 = false;
+                }
+                else if (choice == "transient")
+                {
+                    __0 = original;
+                    __result = true;
                 }
                 else
                 {
-                    __result = false;
                     __0 = null;
+                    __result = false;
+                    Arm(mimic, choice == "donor_mismatch" ? "donor_mismatch" : "no_sample");
                 }
             }
             SampleTaken(__result, ref __1);
-                if (fromLibrary) normalizeSample = LegacyNormalize();
+            if (fromLibrary) normalizeSample = LegacyNormalize();
+            if (!__result && attempting != null) Arm(attempting, "no_sample");
         }
         private static void SampleTaken(bool __result, ref bool shouldDestroyAfterPlay)
         {
@@ -254,9 +269,6 @@ namespace CEGACompany
             VoiceSlot slot = voiceSlots.GetValue(attempting, delegate(EnemyAI key) { return new VoiceSlot(); });
             slot.NextAttempt = Time.time;
             slot.Attempts++;
-            float gap = sharedGap == null ? 9.09f : sharedGap.Value;
-            if (float.IsNaN(gap) || float.IsInfinity(gap)) gap = 9.09f;
-            nextVoice = Time.time + Math.Max(0f, Math.Min(60f, gap));
             if (!(attempting is MaskedPlayerEnemy)) voiceOp++;
             VoicePolicy.Speech.Select(profile);
             if (log != null && Time.time >= nextVoiceReport) PublishSpeech();
@@ -294,24 +306,24 @@ namespace CEGACompany
                     if (stored != null) played = stored;
                 }
             }
-            if (source == null || played == null) return;
-            bool matchPlayer = !LegacyNormalize();
-            float scale = 1f;
-            if (matchPlayer)
+            if (source == null || played == null || !source.gameObject.activeInHierarchy)
             {
-                float peak;
-                bool known = TryPeak(played, out peak);
-                if (known)
-                {
-                    VoicePolicy.VoiceMatch.Result matched = VoicePolicy.VoiceMatch.Scale(peak, mimicBoostDb == null ? 1f : mimicBoostDb.Value, attempting is MaskedPlayerEnemy, true);
-                    if (matched.Applied <= 0f) return;
-                    scale = matched.Applied;
-                }
+                if (attempting != null) Arm(attempting, source == null || played == null ? "invalid_clip" : "source_inactive");
+                return;
             }
-            else if (normalizeSample) scale = RecordingGain(played);
-            source.pitch = 1f;
-            source.volume = 1f;
+            float peak;
+            float rms;
+            float active;
+            bool known = TryActivity(played, out peak, out rms, out active);
+            bool mimic = attempting is MaskedPlayerEnemy;
+            VoicePolicy.VoicePlayback.Plan plan = VoicePolicy.VoicePlayback.FromMeasures(peak, rms, active, mimicBoostDb == null ? 1f : mimicBoostDb.Value, mimic, LegacyNormalize(), true, true, known);
+            float scale = plan.Gain;
+            if (plan.Reason == "legacy") scale = RecordingGain(played);
+            if (!plan.Start) { Arm(attempting, plan.Reason); NotePlay(plan); return; }
+            ConfigureEmitter(source);
             source.PlayOneShot(played, scale);
+            NoteSuccess(attempting);
+            NotePlay(plan);
             if (attempting != null) VoicePolicy.Speech.Start(VoicePolicy.Profile(attempting.GetType().Name));
             if (attempting != null)
             {
@@ -375,17 +387,85 @@ namespace CEGACompany
             AudioClip clip = VoiceLibrary.ClipFromSamples(pcm, frequency, mimic.GetInstanceID());
             if (clip == null) return "clip_creation_failed";
             AudioSource source = SharedSource(mimic);
-            if (source == null) return "source_missing";
-            if (!source.gameObject.activeInHierarchy) return "source_inactive";
+            bool active = source != null && source.gameObject.activeInHierarchy;
+            VoicePolicy.VoicePlayback.Plan plan = VoicePolicy.VoicePlayback.Prepare(pcm, frequency, mimicBoostDb == null ? 1f : mimicBoostDb.Value, true, LegacyNormalize(), source != null, active);
+            if (!plan.Start) { NotePlay(plan); return plan.Reason; }
+            float scale = plan.Reason == "legacy" ? RecordingGain(clip) : plan.Gain;
             try
             {
-                source.PlayOneShot(clip, normalizeRecordings != null && normalizeRecordings.Value ? RecordingGain(clip) : 1f);
+                ConfigureEmitter(source);
+                source.PlayOneShot(clip, scale);
             }
             catch (Exception)
             {
+                Arm(mimic, "exception");
                 return "play_call_failed";
             }
+            NoteSuccess(mimic);
+            NotePlay(plan);
             return null;
+        }
+
+        static void ConfigureEmitter(AudioSource source)
+        {
+            if (source == null) return;
+            source.playOnAwake = false;
+            source.loop = false;
+            source.spatialBlend = 1f;
+            source.rolloffMode = AudioRolloffMode.Linear;
+            source.minDistance = 2f;
+            source.maxDistance = VoiceRange;
+            source.dopplerLevel = 0f;
+            source.volume = 1f;
+            source.pitch = 1f;
+            source.outputAudioMixerGroup = null;
+        }
+
+        internal static void Arm(EnemyAI enemy, string reason)
+        {
+            if (enemy == null || string.IsNullOrEmpty(reason)) return;
+            rearms[enemy.GetInstanceID()] = VoicePolicy.RetrySeconds(reason);
+        }
+
+        internal static float TakeRearm(EnemyAI enemy)
+        {
+            if (enemy == null) return 0f;
+            float value;
+            int id = enemy.GetInstanceID();
+            if (!rearms.TryGetValue(id, out value)) return 0f;
+            rearms.Remove(id);
+            return value;
+        }
+
+        static void NoteSuccess(EnemyAI enemy)
+        {
+            if (enemy != null) rearms.Remove(enemy.GetInstanceID());
+            float gap = sharedGap == null ? 9.09f : sharedGap.Value;
+            if (float.IsNaN(gap) || float.IsInfinity(gap)) gap = 9.09f;
+            nextVoice = Time.time + Math.Max(0f, Math.Min(60f, gap));
+        }
+
+        static void NotePlay(VoicePolicy.VoicePlayback.Plan plan)
+        {
+            if (log == null) return;
+            log.LogInfo(VoicePolicy.VoicePlayback.Line(plan, "voice-" + voiceOp.ToString()));
+        }
+
+        static bool FairTurn(int id)
+        {
+            int slot = -1;
+            for (int i = 0; i < fairFilled; i++) if (fairIds[i] == id) slot = i;
+            if (slot < 0)
+            {
+                slot = fairFilled < fairIds.Length ? fairFilled : 0;
+                if (fairFilled < fairIds.Length) fairFilled++;
+                fairIds[slot] = id;
+            }
+            fairDue[slot] = 0f;
+            int pick = VoicePolicy.Pick(fairIds, fairDue, fairFilled, 1f, fairLast);
+            if (pick >= 0 && fairIds[pick] != id) return false;
+            fairLast = id;
+            return true;
         }
 
         private static AudioSource SharedSource(MaskedPlayerEnemy mimic)
@@ -396,18 +476,10 @@ namespace CEGACompany
                 GameObject child = new GameObject("CEGA Creature Voice");
                 child.transform.SetParent(mimic.transform, false);
                 AudioSource source = child.AddComponent<AudioSource>();
-                source.playOnAwake = false;
-                source.loop = false;
-                source.spatialBlend = 1f;
-                source.rolloffMode = AudioRolloffMode.Linear;
-                source.minDistance = 2f;
-                source.maxDistance = VoiceRange;
-                source.dopplerLevel = 0f;
-                source.volume = ReferenceVolume;
+                ConfigureEmitter(source);
                 emitter.Source = source;
             }
-            if (mimic.creatureVoice != null)
-                emitter.Source.outputAudioMixerGroup = mimic.creatureVoice.outputAudioMixerGroup;
+            ConfigureEmitter(emitter.Source);
             return emitter.Source;
         }
 
@@ -439,6 +511,33 @@ namespace CEGACompany
         }
 
         static readonly Dictionary<int, float> peaks = new Dictionary<int, float>();
+
+        static bool TryActivity(AudioClip clip, out float peak, out float rms, out float activeSeconds)
+        {
+            peak = 0f;
+            rms = 0f;
+            activeSeconds = 0f;
+            if (clip == null || clip.loadState != AudioDataLoadState.Loaded || clip.samples <= 0 || clip.channels < 1 || clip.frequency < 8000) return false;
+            float[] block = new float[Math.Min(clip.samples, 1024) * clip.channels];
+            double energy = 0d;
+            int active = 0;
+            for (int offset = 0; offset < clip.samples; offset += 1024)
+            {
+                if (!clip.GetData(block, offset)) return false;
+                int count = Math.Min(1024, clip.samples - offset) * clip.channels;
+                for (int index = 0; index < count; index++)
+                {
+                    float value = block[index];
+                    if (float.IsNaN(value) || float.IsInfinity(value)) return false;
+                    float abs = value < 0f ? -value : value;
+                    if (abs > peak) peak = abs;
+                    if (abs >= 0.01f) { energy += value * (double)value; active++; }
+                }
+            }
+            if (active > 0) rms = (float)Math.Sqrt(energy / active);
+            activeSeconds = active / (float)(clip.frequency * clip.channels);
+            return true;
+        }
 
         static bool TryPeak(AudioClip clip, out float peak)
         {

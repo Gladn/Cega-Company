@@ -49,8 +49,36 @@ namespace CEGACompany
             if (idle.Reason != "no_activity" || idle.Applied != 1f) return Fail("silence boosted");
             if (VoicePolicy.VoiceMatch.Scale(float.NaN, 1f, true, true).Reason != "invalid") return Fail("nan");
             if (VoicePolicy.Profile("PufferAI") != "Neutral" || VoicePolicy.Profile("BlobThing") == "Slime") return Fail("silent boundary");
+            if (VoicePolicy.Earlier(40f, 8f) != 8f || VoicePolicy.Earlier(6f, 8f) != 6f) return Fail("retry did not beat the long due");
+            int[] ids = { 1, 2, 3 };
+            float[] due = { 0f, 0f, 10f };
+            if (VoicePolicy.Pick(ids, due, 3, 1f, 1) != 1) return Fail("the same creature was chosen again");
+            if (VoicePolicy.SpendsGap("no_sample") || VoicePolicy.SpendsGap("source_missing") || !VoicePolicy.SpendsGap("match")) return Fail("a failed sample spent the gap");
+            if (VoicePolicy.ChooseSample(false, true, true, false) != "transient") return Fail("matching original was dropped");
+            if (VoicePolicy.ChooseSample(false, true, false, false) != "donor_mismatch") return Fail("foreign donor was kept");
+            if (VoicePolicy.ChooseSample(true, true, false, false) != "library") return Fail("library lost to the original");
+            float[] quietTone = Tone(0.02f, 8000);
+            float[] normalTone = Tone(0.12f, 8000);
+            VoicePolicy.VoicePlayback.Plan host = VoicePolicy.VoicePlayback.Prepare(quietTone, 8000, 0f, true, false, true, true);
+            VoicePolicy.VoicePlayback.Plan client = VoicePolicy.VoicePlayback.Prepare(quietTone, 8000, 0f, true, false, true, true);
+            VoicePolicy.VoicePlayback.Plan loud = VoicePolicy.VoicePlayback.Prepare(normalTone, 8000, 0f, false, false, true, true);
+            if (!host.Start || host.Gain != client.Gain || host.Volume != 1f || loud.Gain != 1f) return Fail("host and client diverged");
+            if (Math.Abs((0.02f * host.Gain) / (0.12f * loud.Gain) - (1f / 6f)) > 0.02f) return Fail("levels were equalized");
+            VoicePolicy.VoicePlayback.Plan clipped = VoicePolicy.VoicePlayback.Prepare(Tone(0.98f, 8000), 8000, 2f, true, false, true, true);
+            if (!clipped.HeadroomLimited || clipped.Gain * 0.98f > 1.001f) return Fail("peak was clipped");
+            if (VoicePolicy.VoicePlayback.Prepare(Tone(0f, 8000), 8000, 1f, true, false, true, true).Start) return Fail("silence started");
+            if (VoicePolicy.VoicePlayback.Prepare(quietTone, 8000, 1f, true, false, false, true).Reason != "source_missing") return Fail("missing source played");
+            string line = VoicePolicy.VoicePlayback.Line(host, "voice-match");
+            if (line.IndexOf("referenceVerified=false") < 0 || line.IndexOf("encoder_input") < 0) return Fail("encoder input looked verified");
             Console.WriteLine("PASS");
             return 0;
+        }
+
+        static float[] Tone(float amplitude, int count)
+        {
+            float[] pcm = new float[count];
+            for (int i = 0; i < pcm.Length; i++) pcm[i] = amplitude;
+            return pcm;
         }
 
         static int Fail(string message)

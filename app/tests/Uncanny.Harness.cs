@@ -39,6 +39,12 @@ static class UncannyHarness
         HorrorScale.IntensityResult unavailable = HorrorScale.IntensityResult.From(missing, missing);
         HorrorScale.IntensityResult calm = HorrorScale.IntensityResult.From(zero, zero);
         Assert(!unavailable.Available && unavailable.Reason == "intensity_unavailable" && calm.Available && calm.Reason == "below_threshold", "Unknown intensity became a low value");
+        Assert(HorrorScale.FearLine(zero).Contains("readStatus=Ready") && HorrorScale.FearLine(missing).Contains("MemberMissing"), "Fear status hid the difference");
+        Assert(HorrorScale.SlotState(false, false, false, false, false, false, false) == "Missing", "A missing source looked free");
+        Assert(HorrorScale.SlotState(true, true, true, false, true, false, false) == "Reserved", "A held slot was freed because it was not yet playing");
+        Assert(MimicMemory.Decide(false, false, false, false, true, false, "Unverified") == MemoryPhase.Imitate, "A target alone became an attack");
+        Assert(MimicMemory.Decide(false, false, false, false, true, true, "Aggressive") == MemoryPhase.Attack, "Aggressive stopped chasing");
+        Assert(HorrorScale.IntensityResult.From(HorrorScale.MoodReading.FromRange(100f, 0f, 100f), HorrorScale.MoodReading.FromRange(0f, 0f, 1f)).Value > 0.7f, "The 75/25 mix changed");
         Assert(HorrorScale.Level(0.40f) == 2 && HorrorScale.Level(0.60f) == 3 && HorrorScale.Level(0.80f) == 4, "Upper bands");
 
         HorrorMoment moment = new HorrorMoment();

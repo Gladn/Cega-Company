@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using BepInEx;
 using BepInEx.Logging;
@@ -105,9 +106,10 @@ namespace CEGACompany
             betterMonitors = compatibility == null ? null : AccessTools.Property(compatibility, "BetterMonitorsEnabled");
             MethodInfo culling = AccessTools.Method(component, "ApplyCullingOverrides");
             harmony = new Harmony("cega.company.bodycam");
-            if (culling != null) harmony.Patch(culling, prefix: new HarmonyMethod(typeof(BodyCam), "PrepareCulling"));
             try
             {
+            if (culling != null) harmony.Patch(culling, transpiler: new HarmonyMethod(typeof(BodyCam), "GuardCullingName"));
+            else if (telemetry != null) telemetry.LogInfo("CEGA outcome: BodyCam.RenderStatus op=cam-cull stage=unsupported reason=compatibility_unsupported");
             harmony.Patch(place, postfix: new HarmonyMethod(typeof(BodyCam), "UseLargeRightMonitor"));
             Type antenna = AccessTools.TypeByName("OpenBodyCams.EnableMainBodyCam");
             MethodInfo stored = antenna == null ? null : AccessTools.Method(antenna, "OnDisable");
@@ -358,6 +360,26 @@ namespace CEGACompany
         static void Cam(string type, string stage, string reason)
         {
             if (telemetry != null) telemetry.LogInfo("CEGA outcome: " + type + " op=cam-" + recoverOp.ToString() + " stage=" + stage + " reason=" + reason);
+        }
+
+        static IEnumerable<CodeInstruction> GuardCullingName(IEnumerable<CodeInstruction> instructions)
+        {
+            MethodInfo name = AccessTools.Property(typeof(UnityEngine.Object), "name").GetGetMethod();
+            MethodInfo safe = AccessTools.Method(typeof(BodyCam), "SafeName");
+            foreach (CodeInstruction instruction in instructions)
+            {
+                if (name != null && instruction.Calls(name))
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = safe;
+                }
+                yield return instruction;
+            }
+        }
+
+        static string SafeName(UnityEngine.Object target)
+        {
+            return BodyCamFeed.SafeTargetLabel(target != null);
         }
 
         static void PrepareCulling(object __instance)

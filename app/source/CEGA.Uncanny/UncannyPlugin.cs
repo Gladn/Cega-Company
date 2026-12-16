@@ -111,9 +111,13 @@ namespace CEGACompany
         readonly byte[] packet = new byte[BaitWire.Size];
         CustomMessagingManager handled;
         MethodInfo insanityValue;
-        Type fearMod;
-        FieldInfo fearLevel;
-        object fearHost;
+        string lastFearStatus = "";
+        string lastInsanityStatus = "";
+        int moodSamples;
+        int unavailableCount;
+        int belowCount;
+        float nextIntensityWindow;
+        float nextMimicNote;
         float nextMoodLook;
         AudioSource pendingSource;
         EnemyAI pendingEnemy;
@@ -350,6 +354,7 @@ namespace CEGACompany
                 return;
             }
             HorrorScale.IntensityResult intensity = ReadIntensity(round, local);
+            NoteIntensity(intensity, now);
             if (!intensity.Available) return;
             int level = intensity.Level;
             if (level <= 0) { UncannyStats.RecordGate(HorrorGateReason.NoIntensity); return; }
@@ -650,6 +655,12 @@ namespace CEGACompany
                 ulong donor = mimic.mimickingPlayer.actualClientId;
                 MemoryProfile profile = book.Find(donor);
                 MemoryPhase phase = PhaseOf(mimic);
+                if (mimic.targetPlayer != null && phase == MemoryPhase.Imitate && now >= nextMimicNote)
+                {
+                    nextMimicNote = now + 30f;
+                    Logger.LogInfo("CEGA outcome: Mimic.PersonalityAssigned op=mimic-persona stage=assigned personality=unverified reason=adapter_missing");
+                    Logger.LogInfo("CEGA outcome: Mimic.BehaviorChanged op=mimic-phase stage=Imitate personality=unverified reason=target_without_commit");
+                }
                 MemoryAct act = MimicMemory.Choose(profile, donor, donor, phase, true, routeSteering.Value, now, NextRoll());
                 if (act == MemoryAct.None) continue;
                 if (act == MemoryAct.Crouch || act == MemoryAct.Glance)
@@ -692,8 +703,7 @@ namespace CEGACompany
             if (mimic.stunNormalizedTimer > 0f || mimic.stunnedIndefinitely > 0) return MemoryPhase.Stunned;
             if (mimic.inSpecialAnimation) return MemoryPhase.Special;
             if (SceneRunning(mimic)) return MemoryPhase.PlayerAct;
-            if (mimic.targetPlayer != null) return mimic.movingTowardsTargetPlayer ? MemoryPhase.Attack : MemoryPhase.Chase;
-            return mimic.mimickingPlayer != null ? MemoryPhase.Imitate : MemoryPhase.Search;
+            return MimicMemory.Decide(false, false, false, false, mimic.targetPlayer != null, mimic.movingTowardsTargetPlayer, "Unverified");
         }
 
         HorrorMoment BuildMoment(float now, StartOfRound round, PlayerControllerB local)
@@ -746,71 +756,73 @@ namespace CEGACompany
         {
             LookMood();
             HorrorScale.MoodReading fear = ReadFear(round, local);
-            float insanity = -1f;
-            if (insanityValue != null)
+            HorrorScale.MoodReading insanity = ReadInsanity();
+            PublishMood(fear, insanity);
+            return HorrorScale.IntensityResult.From(insanity, fear);
+        }
+
+        HorrorScale.MoodReading ReadInsanity()
+        {
+            if (insanityValue == null) return HorrorScale.MoodReading.Unknown(insanityTypeSeen ? HorrorScale.MoodStatus.MemberMissing : HorrorScale.MoodStatus.PackageMissing);
+            try
             {
-                try
-                {
-                    object raw = insanityValue.Invoke(null, null);
-                    if (raw is float) insanity = HorrorScale.Normalize((float)raw, 0f, 100f, true);
-                }
-                catch (Exception)
-                {
-                    insanityValue = null;
-                    UncannyStats.AdapterErrors++;
-                    if (!loggedRead)
-                    {
-                        loggedRead = true;
-                        Logger.LogInfo("CEGA outcome: Uncanny.AdapterStatus op=horror-adapter stage=failed reason=read");
-                    }
-                }
+                object raw = insanityValue.Invoke(null, null);
+                if (!(raw is float)) return HorrorScale.MoodReading.Unknown(HorrorScale.MoodStatus.InvalidNumber);
+                return HorrorScale.MoodReading.FromRange((float)raw, 0f, 100f);
             }
-            HorrorScale.MoodReading fearReading = fear;
-            HorrorScale.MoodReading insanityReading = insanity >= 0f
-                ? HorrorScale.MoodReading.FromRange(insanity * 100f, 0f, 100f)
-                : HorrorScale.MoodReading.Unknown(HorrorScale.MoodStatus.PackageMissing);
-            return HorrorScale.IntensityResult.From(insanityReading, fearReading);
+            catch (Exception)
+            {
+                insanityValue = null;
+                UncannyStats.AdapterErrors++;
+                return HorrorScale.MoodReading.Unknown(HorrorScale.MoodStatus.ReadFailed);
+            }
+        }
+
+        bool insanityTypeSeen;
+
+        void PublishMood(HorrorScale.MoodReading fear, HorrorScale.MoodReading insanity)
+        {
+            string fearStatus = fear.Status.ToString();
+            string insanityStatus = insanity.Status.ToString();
+            if (fearStatus != lastFearStatus)
+            {
+                lastFearStatus = fearStatus;
+                Logger.LogInfo(HorrorScale.FearLine(fear));
+            }
+            if (insanityStatus != lastInsanityStatus)
+            {
+                lastInsanityStatus = insanityStatus;
+                Logger.LogInfo(HorrorScale.InsanityLine(insanity));
+            }
+        }
+
+        void NoteIntensity(HorrorScale.IntensityResult intensity, float now)
+        {
+            moodSamples++;
+            if (!intensity.Available) unavailableCount++;
+            else if (intensity.Level <= 0) belowCount++;
+            if (now < nextIntensityWindow) return;
+            nextIntensityWindow = now + 30f;
+            Logger.LogInfo(HorrorScale.IntensityLine(intensity, moodSamples, unavailableCount, belowCount));
+            moodSamples = 0;
+            unavailableCount = 0;
+            belowCount = 0;
         }
 
         void LookMood()
         {
             if (Time.time < nextMoodLook) return;
             nextMoodLook = Time.time + 5f;
-            if (fearLevel != null && !fearLevel.IsStatic && fearHost == null && fearMod != null)
-            {
-                PropertyInfo again = fearMod.GetProperty("Instance", BindingFlags.Public | BindingFlags.Static);
-                if (again != null) fearHost = again.GetValue(null, null);
-            }
-            bool fearReady = fearBind.Tick(fearLevel != null, fearLevel == null || fearLevel.IsStatic || fearHost != null, true);
-            if (fearReady && insanityValue != null) return;
-            if (!loggedAdapter)
-            {
-                loggedAdapter = true;
-                string stage = fearMod == null && insanityValue == null ? "missing" : "partial";
-                Logger.LogInfo("CEGA outcome: Uncanny.AdapterStatus op=horror-adapter stage=" + stage + " reason=discovery");
-            }
+            if (insanityValue != null) return;
             Assembly[] loaded = AppDomain.CurrentDomain.GetAssemblies();
             for (int i = 0; i < loaded.Length; i++)
             {
-                if (fearMod == null) fearMod = loaded[i].GetType("FearOverhauled.FearOverhauledMod");
-                if (fearMod != null && fearLevel == null)
-                {
-                    fearLevel = fearMod.GetField("fearLevel", BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
-                    if (fearLevel != null && !fearLevel.IsStatic)
-                    {
-                        PropertyInfo instance = fearMod.GetProperty("Instance", BindingFlags.Public | BindingFlags.Static);
-                        if (instance != null) fearHost = instance.GetValue(null, null);
-                    }
-                }
-                if (insanityValue == null)
-                {
-                    Type manager = loaded[i].GetType("InsanityMod.Managers.InsanityManager");
-                    if (manager != null)
-                    {
-                        PropertyInfo property = manager.GetProperty("Insanity", BindingFlags.Public | BindingFlags.Static);
-                        if (property != null) insanityValue = property.GetGetMethod();
-                    }
-                }
+                if (insanityValue != null) return;
+                Type manager = loaded[i].GetType("InsanityMod.Managers.InsanityManager");
+                if (manager == null) continue;
+                insanityTypeSeen = true;
+                PropertyInfo property = manager.GetProperty("Insanity", BindingFlags.Public | BindingFlags.Static);
+                if (property != null) insanityValue = property.GetGetMethod();
             }
         }
 
@@ -1358,7 +1370,10 @@ namespace CEGACompany
             if (voices == null) return null;
             for (int i = 0; i < voices.Length; i++)
             {
-                if (voices[i] != null && voices[i] != pendingSource && (leases == null || !leases.Held(i)) && !voices[i].isPlaying) return voices[i];
+                if (voices[i] == null || voices[i] == pendingSource) continue;
+                bool held = leases != null && leases.Held(i);
+                string state = HorrorScale.SlotState(true, voices[i].gameObject.activeInHierarchy, voices[i].enabled, voices[i].isPlaying, held, false, false);
+                if (state == "Free") return voices[i];
             }
             return null;
         }
@@ -1368,8 +1383,9 @@ namespace CEGACompany
             if (leases == null || voices == null) return;
             for (int i = 0; i < voices.Length; i++)
             {
-                bool playing = voices[i] != null && voices[i].isPlaying;
-                if (leases.Held(i) && !playing && voices[i] != pulseSource && voices[i] != pendingSource) leases.ReleaseIdle(i);
+                if (!leases.Held(i) || voices[i] == null) continue;
+                bool expired = leases.Deadline[i] > 0f && Time.time > leases.Deadline[i] && voices[i] != pulseSource && voices[i] != pendingSource;
+                if (expired) leases.ReleaseIdle(i);
             }
         }
 

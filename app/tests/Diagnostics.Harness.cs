@@ -132,7 +132,9 @@ static class DiagnosticsHarness
             "CEGA outcome: Carry.PriceResult op=carry-9 stage=failed reason=price_mismatch price=3",
             "CEGA outcome: Horror.Started op=horror-lease stage=done plannedPulses=4 actualPulses=4 completed=1 cancelled=0 expired=0 poolCapacity=4 held=0 free=4",
             "CEGA outcome: Mimic.VoiceRejected op=voice-7 stage=failed reason=stale_epoch packetEpoch=1 currentEpoch=2",
-            "CEGA outcome: Voice.PlayResult op=voice-match stage=match reason=match requestedBoostDb=1 appliedBoostDb=1 referenceVerified=false"
+            VoicePolicy.VoicePlayback.Line(VoicePolicy.VoicePlayback.Prepare(Tone(0.2f, 8000), 8000, 1f, true, false, true, true), "voice-match"),
+            HorrorScale.FearLine(HorrorScale.MoodReading.FromRange(0f, 0f, 1f)),
+            HorrorScale.IntensityLine(HorrorScale.IntensityResult.From(HorrorScale.MoodReading.Unknown(HorrorScale.MoodStatus.PackageMissing), HorrorScale.MoodReading.Unknown(HorrorScale.MoodStatus.MemberMissing)), 4, 4, 0)
         };
         for (int i = 0; i < lines.Length; i++)
         {
@@ -146,6 +148,13 @@ static class DiagnosticsHarness
         if (producedBatch == null || producedText.IndexOf("price_mismatch", StringComparison.Ordinal) < 0 || producedText.IndexOf("\"plannedPulses\":4", StringComparison.Ordinal) < 0 || producedText.IndexOf("\"packetEpoch\":1", StringComparison.Ordinal) < 0 || producedText.IndexOf("\"currentEpoch\":2", StringComparison.Ordinal) < 0 || producedText.IndexOf("\"requestedBoostDb\":1", StringComparison.Ordinal) < 0) Fail("producer batch");
         File.Copy(producedBatch, Path.Combine(root, "producer-batch.json"), true);
         Console.WriteLine(path);
+    }
+
+    static float[] Tone(float amplitude, int count)
+    {
+        float[] pcm = new float[count];
+        for (int i = 0; i < pcm.Length; i++) pcm[i] = amplitude;
+        return pcm;
     }
 
     static void Fail(string message)
