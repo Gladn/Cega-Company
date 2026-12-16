@@ -107,6 +107,17 @@ namespace CEGACompany
             return "CEGA outcome: Horror.IntensityWindow op=horror-intensity stage=" + result.Reason + " reason=" + result.Reason + " sampleCount=" + samples.ToString() + " unavailableCount=" + unavailable.ToString() + " belowCount=" + below.ToString();
         }
 
+        public static string Num4(double value)
+        {
+            if (double.IsNaN(value) || double.IsInfinity(value) || value < 0d) value = 0d;
+            int scaled = (int)Math.Round(value * 10000d);
+            int whole = scaled / 10000;
+            int frac = scaled % 10000;
+            string text = frac.ToString();
+            while (text.Length < 4) text = "0" + text;
+            return whole.ToString() + "." + text;
+        }
+
         public static string Num(float value)
         {
             if (float.IsNaN(value) || float.IsInfinity(value)) return "0.00";
@@ -240,6 +251,15 @@ namespace CEGACompany
         public int RoundSeen = int.MinValue;
         public float WindowStart = -1f;
         public float LastSample = -100f;
+        public long OriginMs = -1;
+        public long LastSlot = -1;
+        public long LastSampleMs = -1;
+        public int Reads;
+        public int OpenCaptured;
+        public int OpenMissed;
+        public int OpenValid;
+        public string LastCoverage = "";
+        public string LastGap = "";
         public float AllowedTime;
         public float BlockedTime;
         public int GateLanding, GateShip, GateAttack, GateDamage, GateCooldown, GateUnavailable, GateBelow, GateCandidate, GateStarted, GateAllowed;
@@ -247,6 +267,98 @@ namespace CEGACompany
         public string LastInsanityStatus = "";
 
         public bool Due(float now) { return now - LastSample >= Period - 0.001f; }
+
+        public void StartEpoch(long originMs)
+        {
+            OriginMs = originMs;
+            LastSlot = -1;
+            Reads = 0;
+            OpenCaptured = 0;
+            OpenMissed = 0;
+            OpenValid = 0;
+            WindowIndex = 0;
+            LastCoverage = "";
+            LastGap = "";
+        }
+
+        public long WindowIndex;
+
+        public int Service(long nowMs, bool allowed, MoodSample sample, bool haveSample, string[] lines)
+        {
+            if (!allowed) return 0;
+            if (OriginMs < 0) OriginMs = nowMs;
+            long slot = (nowMs - OriginMs) / 1000;
+            if (slot <= LastSlot) return 0;
+            int count = 0;
+            int emptyWindows = 0;
+            long next = LastSlot < 0 ? 0 : LastSlot + 1;
+            if (slot - next > 64)
+            {
+                long target = (slot / 15) * 15;
+                long skipped = target > next ? (target - next) / 15 : 0;
+                if (skipped > 0 && count < lines.Length)
+                {
+                    lines[count++] = "CEGA outcome: Horror.SamplingGap op=horror-gap stage=gap reason=suspend expected=" + (skipped * 15).ToString() + " missed=" + (skipped * 15).ToString() + " captured=0";
+                    LastGap = lines[count - 1];
+                }
+                next = target > next ? target : next;
+                WindowIndex = next / 15;
+                OpenCaptured = 0;
+                OpenMissed = 0;
+                OpenValid = 0;
+            }
+            while (next < slot && count < lines.Length + 4)
+            {
+                long window = next / 15;
+                if (window != WindowIndex)
+                {
+                    count = CloseWindow(lines, count, ref emptyWindows);
+                    WindowIndex = window;
+                }
+                OpenMissed++;
+                next++;
+                if (next > slot) break;
+            }
+            long sampleWindow = slot / 15;
+            if (sampleWindow != WindowIndex) count = CloseWindow(lines, count, ref emptyWindows);
+            WindowIndex = sampleWindow;
+            OpenCaptured++;
+            if (haveSample && sample.FearValid) OpenValid++;
+            Reads++;
+            LastSlot = slot;
+            LastSampleMs = nowMs;
+            HasLatest = haveSample;
+            if (haveSample) Latest = sample;
+            return count;
+        }
+
+        int CloseWindow(string[] lines, int count, ref int emptyWindows)
+        {
+            int expected = 15;
+            int captured = OpenCaptured;
+            int missed = OpenMissed;
+            if (captured + missed < expected) missed += expected - captured - missed;
+            if (missed < 0) missed = 0;
+            string line = CoverageLine(expected, captured, missed, OpenValid);
+            LastCoverage = line;
+            if (captured == 0) emptyWindows++;
+            if (!(captured == 0 && emptyWindows > 4) && count < lines.Length) lines[count++] = line;
+            OpenCaptured = 0;
+            OpenMissed = 0;
+            OpenValid = 0;
+            return count;
+        }
+
+        static string CoverageLine(int expected, int captured, int missed, int valid)
+        {
+            string sampling = expected == 0 ? "null" : HorrorScale.Num4(captured / (double)expected);
+            string source = captured == 0 ? "null" : HorrorScale.Num4(valid / (double)captured);
+            string total = expected == 0 ? "null" : HorrorScale.Num4(valid / (double)expected);
+            return "CEGA outcome: Horror.IntensityWindow op=horror-window stage=coverage reason=observed_context expectedSamples=" + expected.ToString()
+                + " captured=" + captured.ToString() + " missed=" + missed.ToString()
+                + " samplingCoverage=" + sampling + " sourceCoverage=" + source + " totalCoverage=" + total
+                + " fearValid=" + valid.ToString();
+        }
 
         public static bool ShouldRead(bool horrorOn, bool report) { return horrorOn || report; }
 

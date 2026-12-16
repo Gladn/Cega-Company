@@ -233,6 +233,10 @@ namespace CEGACompany
 
         void Update()
         {
+            long realMs = (long)(Time.realtimeSinceStartup * 1000f);
+            bool report = ReportMood(Time.realtimeSinceStartup);
+            if (MoodSampler.ShouldRead(horrorEnabled.Value, report))
+                PublishSample(realMs, StartOfRound.Instance, StartOfRound.Instance == null ? null : StartOfRound.Instance.localPlayerController, report, false);
             bool horror = horrorEnabled.Value;
             bool bait = baitEnabled.Value;
             bool memory = memoryEnabled.Value;
@@ -330,8 +334,8 @@ namespace CEGACompany
             wasLanded = landed;
             PlayerControllerB local = round == null ? null : round.localPlayerController;
             bool report = ReportMood(now);
-            if (MoodSampler.ShouldRead(horror, report) && (mood.Due(now) || roundEnded))
-                PublishSample(now, round, local, report, roundEnded);
+            if (roundEnded && MoodSampler.ShouldRead(horror, report))
+                PublishSample((long)(Time.realtimeSinceStartup * 1000f), round, local, report, true);
             if (local == null || local.isPlayerDead || !local.isPlayerControlled)
             {
                 StopLocal(false);
@@ -351,7 +355,7 @@ namespace CEGACompany
         void ConsiderHorror(float now, StartOfRound round, PlayerControllerB local)
         {
             if (local == null) return;
-            if (!mood.HasLatest) PublishSample(now, round, local, ReportMood(now), false);
+            if (!mood.HasLatest) PublishSample((long)(Time.realtimeSinceStartup * 1000f), round, local, ReportMood(now), false);
             HorrorMoment moment = BuildMoment(now, round, local);
             HorrorGateReason gate = HorrorGates.Evaluate(moment);
             HorrorScale.IntensityResult intensity = HorrorScale.IntensityResult.From(mood.InsanityReading, mood.FearReading);
@@ -764,14 +768,15 @@ namespace CEGACompany
             return HorrorScale.MoodReading.FromRange((float)raw, 0f, 1f);
         }
 
-        void PublishSample(float now, StartOfRound round, PlayerControllerB local, bool report, bool flush)
+        void PublishSample(long nowMs, StartOfRound round, PlayerControllerB local, bool report, bool flush)
         {
+            if (!flush && mood.OriginMs >= 0 && (nowMs - mood.OriginMs) / 1000 <= mood.LastSlot) return;
             LookMood();
             HorrorScale.MoodReading fear = ReadFear(round, local);
             HorrorScale.MoodReading insanity = ReadInsanity();
             HorrorScale.IntensityResult intensity = HorrorScale.IntensityResult.From(insanity, fear);
             MoodSample sample = new MoodSample();
-            sample.SampleTime = now;
+            sample.SampleTime = nowMs / 1000f;
             sample.RoundGeneration = roundGeneration;
             sample.FearStatus = fear.Status;
             sample.FearValid = fear.Valid;
@@ -786,7 +791,7 @@ namespace CEGACompany
             sample.Context = MoodContext(round, local);
             sample.NearbyPlayers = NearbyPlayers(round, local);
             sample.NearbyEnemies = NearbyEnemies(local);
-            int count = mood.Push(sample, now, flush, report, moodLines);
+            int count = mood.Service(nowMs, true, sample, true, moodLines);
             if (!report) return;
             for (int i = 0; i < count; i++) if (moodLines[i] != null) Logger.LogInfo(moodLines[i]);
         }

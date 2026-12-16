@@ -23,10 +23,7 @@ namespace CEGACompany
         private static ManualLogSource log;
         private static float nextVoice;
         private static readonly Dictionary<int, float> rearms = new Dictionary<int, float>();
-        private static readonly int[] fairIds = new int[8];
-        private static readonly float[] fairDue = new float[8];
-        private static int fairFilled;
-        private static int fairLast;
+        private static readonly VoicePolicy.VoiceAdmission admission = new VoicePolicy.VoiceAdmission();
         private static EnemyAI attempting;
         private static bool normalizeSample;
         private static bool archiveSample;
@@ -174,7 +171,7 @@ namespace CEGACompany
             StartOfRound round = StartOfRound.Instance;
             if (round == null || round.localPlayerController == null) { VoicePolicy.Speech.Deny("no_player"); return false; }
             if (!InVoiceRange(enemy, round)) { Arm(enemy, "out_of_range"); VoicePolicy.Speech.Deny("out_of_range"); return false; }
-            if (!FairTurn(enemy.GetInstanceID())) { Arm(enemy, "fairness"); VoicePolicy.Speech.Deny("fairness"); return false; }
+            if (!admission.Admit(enemy.GetInstanceID(), (long)(Time.realtimeSinceStartup * 1000f), true)) { Arm(enemy, "fairness"); VoicePolicy.Speech.Deny("fairness"); return false; }
             VoicePolicy.Speech.Allow();
             EnsureVoice(__instance, enemy); attempting = enemy; return true;
         }
@@ -451,22 +448,6 @@ namespace CEGACompany
             log.LogInfo(VoicePolicy.VoicePlayback.Line(plan, "voice-" + voiceOp.ToString()));
         }
 
-        static bool FairTurn(int id)
-        {
-            int slot = -1;
-            for (int i = 0; i < fairFilled; i++) if (fairIds[i] == id) slot = i;
-            if (slot < 0)
-            {
-                slot = fairFilled < fairIds.Length ? fairFilled : 0;
-                if (fairFilled < fairIds.Length) fairFilled++;
-                fairIds[slot] = id;
-            }
-            fairDue[slot] = 0f;
-            int pick = VoicePolicy.Pick(fairIds, fairDue, fairFilled, 1f, fairLast);
-            if (pick >= 0 && fairIds[pick] != id) return false;
-            fairLast = id;
-            return true;
-        }
 
         private static AudioSource SharedSource(MaskedPlayerEnemy mimic)
         {

@@ -286,3 +286,18 @@ v1.113 собрана из `13a8782` и опубликована. Три workflo
 Следующий коммит закрывает расхождение `PlayCreatureSample` и `PlayShared`: оба вызывают `VoicePlayback.Prepare/FromMeasures`, громкость 1, pitch 1, без шины `creatureVoice`. `referenceVerified` остаётся false, потому что точка захвата — вход кодировщика, а не декодированный proximity playback. Общая пауза перенесена в `NoteSuccess` после `PlayOneShot`. Короткий retry пишется в native due через `TakeRearm` и `Earlier`. Выбор мимика: library, transient для своего или безымянного донора, отказ для чужого. Страх больше не ищет `fearLevel` у плагина FearOverhauled. Insanity читается сырым значением 0–100. `Fear.SourceStatus`, `Insanity.SourceStatus` и `Horror.IntensityWindow` пишутся из production-методов и из тех же форматтеров в фикстуре. Имя цели в `ApplyCullingOverrides` заменяется transpiler внутри существующего rollback. Пул не считает Held-слот свободным только потому, что `isPlaying` ещё false. Цель без движения даёт фазу Imitate; Aggressive при движении остаётся Attack. Формула 75/25 не менялась.
 
 Не закрыто: живой маршрут Dissonance не сопоставлен, поэтому MatchPlayer не объявлен 1:1. Речь слизи не проверена созданием компонента Skinwalkers. Картинка BodyCam не подтверждена render callback. Каталоги десяти аудиоэффектов и шести визуалов, полный state machine пула, личности LethalIntelligence и S1 не завершены. Игра не запускалась. Релиз не публиковался.
+
+## REV3, барьеры G0–G5
+
+`CEGA_1.114_CORE_RECOVERY_FULL_REV3.md` — актуальный источник. Игра не запускалась. Релиз не публиковался. Локации не менялись.
+
+| Барьер | Статус | Доказательство |
+|---|---|---|
+| G0 | NO-GO | На этом SHA ещё нет трёх зелёных workflow. Публикация не выполняется. |
+| G1 | INCOMPLETE | `MoodSampler.Service` считает слоты времени. Вектор 0,3,6,9,12,15 даёт expected 15, captured 5, missed 10, samplingCoverage 0.3333, и эти числа доходят до ZIP. Полные MOOD-REG-02–08 и отдельный offline reader не закрыты. |
+| G2 | INCOMPLETE | `FairTurn` удалён: мёртвая заявка не блокирует живого говорящего. Постоянный уровень не считается речью, модулированная тихая фраза сохраняется. `referenceVerified` остаётся false. IL Skinwalkers и компонент слизи не доказаны. |
+| G3 | NO-GO | Картинка BodyCam и слышимость пула игрой не подтверждены. Отказ 1.113 сохранён. |
+| G4 | NO-GO | Отдельные личности мимика и визуальные исполнители не завершены. Баланс 75/25 не менялся. |
+| G5 | INCOMPLETE | Покрытие окна и `Voice.PlayResult` идут из тех же методов в ZIP. Не каждый пакет REV3 имеет свой producer. |
+
+Игры требуют график страха, слышимость, картинка, мяуканье и поведение мимика. Decoded proximity route Dissonance не сопоставлен, поэтому MatchPlayer не объявлен 1:1.

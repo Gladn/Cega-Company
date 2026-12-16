@@ -54,6 +54,13 @@ static class UncannyHarness
             for (int line = 0; line < count; line++) if (moodLines[line].IndexOf("Horror.IntensityWindow") >= 0) window = moodLines[line];
         }
         Assert(window.IndexOf("fearStart=0.10") >= 0 && window.IndexOf("fearEnd=0.80") >= 0 && window.IndexOf("fearRise=0.70") >= 0, "Fear rise was lost");
+        MoodSampler clock = new MoodSampler();
+        clock.StartEpoch(0);
+        string[] slots = new string[8];
+        MoodSample point = FearPoint(0.4f, 1, false);
+        foreach (int second in new int[] { 0, 3, 6, 9, 12, 15 }) clock.Service(second * 1000L, true, point, true, slots);
+        Assert(clock.LastCoverage.IndexOf("expectedSamples=15") >= 0 && clock.LastCoverage.IndexOf("captured=5") >= 0 && clock.LastCoverage.IndexOf("missed=10") >= 0 && clock.LastCoverage.IndexOf("samplingCoverage=0.3333") >= 0, "Coverage counted callbacks instead of time");
+        Assert(clock.Reads == 6, "A later slot copied the same reading");
         MoodSampler zeroSampler = new MoodSampler();
         zeroSampler.Push(FearPoint(0f, 1, false), 0f, false, true, moodLines);
         MoodSample missingSample = FearPoint(0f, 1, false);

@@ -132,7 +132,7 @@ static class DiagnosticsHarness
             "CEGA outcome: Carry.PriceResult op=carry-9 stage=failed reason=price_mismatch price=3",
             "CEGA outcome: Horror.Started op=horror-lease stage=done plannedPulses=4 actualPulses=4 completed=1 cancelled=0 expired=0 poolCapacity=4 held=0 free=4",
             "CEGA outcome: Mimic.VoiceRejected op=voice-7 stage=failed reason=stale_epoch packetEpoch=1 currentEpoch=2",
-            VoicePolicy.VoicePlayback.Line(VoicePolicy.VoicePlayback.Prepare(Tone(0.2f, 8000), 8000, 1f, true, false, true, true), "voice-match"),
+            VoicePolicy.VoicePlayback.Line(VoicePolicy.VoicePlayback.Prepare(Wave(0.2f, 8000), 8000, 1f, true, false, true, true), "voice-match"),
             HorrorScale.FearLine(HorrorScale.MoodReading.FromRange(0f, 0f, 1f)),
             HorrorScale.IntensityLine(HorrorScale.IntensityResult.From(HorrorScale.MoodReading.Unknown(HorrorScale.MoodStatus.PackageMissing), HorrorScale.MoodReading.Unknown(HorrorScale.MoodStatus.MemberMissing)), 4, 4, 0),
             MoodWindow()
@@ -154,24 +154,23 @@ static class DiagnosticsHarness
     static string MoodWindow()
     {
         MoodSampler sampler = new MoodSampler();
+        sampler.StartEpoch(0);
         string[] moodOut = new string[8];
-        string window = "";
-        for (int i = 0; i < 8; i++)
-        {
-            MoodSample sample = new MoodSample();
-            sample.RoundGeneration = 1;
-            sample.Context = "landed_alive";
-            sample.FearValid = true;
-            sample.FearStatus = HorrorScale.MoodStatus.Ready;
-            sample.FearRaw = 0.1f * (i + 1);
-            sample.FearNormalized = sample.FearRaw;
-            sample.InsanityStatus = HorrorScale.MoodStatus.PackageMissing;
-            sample.Intensity = sample.FearRaw;
-            sample.IntensityLevel = HorrorScale.Level(sample.FearRaw);
-            int count = sampler.Push(sample, i == 7 ? 15f : i, i == 7, true, moodOut);
-            for (int line = 0; line < count; line++) if (moodOut[line].IndexOf("Horror.IntensityWindow") >= 0) window = moodOut[line];
-        }
-        return window;
+        MoodSample sample = new MoodSample();
+        sample.RoundGeneration = 1;
+        sample.FearValid = true;
+        sample.FearStatus = HorrorScale.MoodStatus.Ready;
+        sample.FearRaw = 0.4f;
+        int[] seconds = { 0, 3, 6, 9, 12, 15 };
+        for (int i = 0; i < seconds.Length; i++) sampler.Service(seconds[i] * 1000L, true, sample, true, moodOut);
+        return sampler.LastCoverage;
+    }
+
+    static float[] Wave(float amplitude, int count)
+    {
+        float[] pcm = new float[count];
+        for (int i = 0; i < pcm.Length; i++) pcm[i] = (i & 1) == 0 ? amplitude : -amplitude;
+        return pcm;
     }
 
     static float[] Tone(float amplitude, int count)

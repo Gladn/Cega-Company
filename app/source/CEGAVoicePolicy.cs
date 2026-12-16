@@ -97,6 +97,26 @@ namespace CEGACompany
             return "no_sample";
         }
 
+        internal sealed class VoiceAdmission
+        {
+            readonly int[] tokens = new int[128];
+            readonly long[] expires = new long[128];
+            int count;
+
+            public bool Admit(int token, long nowMs, bool alive)
+            {
+                for (int i = 0; i < count; )
+                {
+                    if (expires[i] <= nowMs) { tokens[i] = tokens[count - 1]; expires[i] = expires[count - 1]; count--; continue; }
+                    i++;
+                }
+                if (!alive) return false;
+                for (int i = 0; i < count; i++) if (tokens[i] == token) { expires[i] = nowMs + 2000; return true; }
+                if (count < tokens.Length) { tokens[count] = token; expires[count] = nowMs + 2000; count++; }
+                return true;
+            }
+        }
+
         internal static bool SpendsGap(string reason)
         {
             return reason == "match" || reason == "headroom_limited" || reason == "legacy";
@@ -267,9 +287,12 @@ namespace CEGACompany
             {
                 float peak;
                 float rms;
-                float active;
-                Measure(pcm, rate, out peak, out rms, out active);
-                return FromMeasures(peak, rms, active, boostDb, mimic, legacy, sourcePresent, sourceActive, pcm != null && rate >= 8000);
+                string activity;
+                Measure(pcm, rate, out peak, out rms, out activity);
+                float seconds = pcm == null || rate < 8000 ? 0f : pcm.Length / (float)rate;
+                Plan plan = FromMeasures(peak, rms, seconds, boostDb, mimic, legacy, sourcePresent, sourceActive, pcm != null && rate >= 8000);
+                if (activity == "no_signal" || activity == "invalid") { plan.Start = false; plan.ValidSpeech = false; plan.Reason = activity == "invalid" ? "invalid_clip" : "no_activity"; plan.Gain = 1f; }
+                return plan;
             }
 
             internal static Plan FromMeasures(float peak, float rms, float activeSeconds, float boostDb, bool mimic, bool legacy, bool sourcePresent, bool sourceActive, bool formatOk)
@@ -285,7 +308,7 @@ namespace CEGACompany
                 if (!sourcePresent) { plan.Reason = "source_missing"; return plan; }
                 if (!sourceActive) { plan.Reason = "source_inactive"; return plan; }
                 if (!formatOk || float.IsNaN(peak) || float.IsInfinity(peak)) { plan.Reason = "invalid_clip"; return plan; }
-                plan.ValidSpeech = activeSeconds >= 0.35f && peak > 0.0001f && peak <= 1f && rms > 0f;
+                plan.ValidSpeech = activeSeconds >= 0.2f && peak > 0.00001f && peak <= 1f && rms > 0f;
                 if (!plan.ValidSpeech) { plan.Reason = "no_activity"; return plan; }
                 if (legacy) { plan.Start = true; plan.Reason = "legacy"; return plan; }
                 VoiceMatch.Result scaled = VoiceMatch.Scale(peak, plan.RequestedBoostDb, mimic, true);
@@ -320,24 +343,43 @@ namespace CEGACompany
                 return whole.ToString() + "." + (frac < 10 ? "0" : "") + frac.ToString();
             }
 
-            static void Measure(float[] pcm, int rate, out float peak, out float rms, out float activeSeconds)
+            static void Measure(float[] pcm, int rate, out float peak, out float rms, out string activity)
             {
                 peak = 0f;
                 rms = 0f;
-                activeSeconds = 0f;
-                if (pcm == null || rate < 8000) return;
-                double energy = 0d;
-                int active = 0;
-                for (int i = 0; i < pcm.Length; i++)
+                activity = "invalid";
+                if (pcm == null || rate < 8000 || pcm.Length < rate / 5) return;
+                int frame = rate / 50;
+                if (frame < 1) frame = 1;
+                int frames = 0;
+                int varying = 0;
+                double sum = 0d;
+                for (int offset = 0; offset + frame <= pcm.Length; offset += frame)
                 {
-                    float sample = pcm[i];
-                    if (float.IsNaN(sample) || float.IsInfinity(sample)) { peak = float.NaN; return; }
-                    float abs = sample < 0f ? -sample : sample;
-                    if (abs > peak) peak = abs;
-                    if (abs >= 0.01f) { energy += sample * (double)sample; active++; }
+                    double mean = 0d;
+                    for (int i = 0; i < frame; i++)
+                    {
+                        float sample = pcm[offset + i];
+                        if (float.IsNaN(sample) || float.IsInfinity(sample)) { peak = float.NaN; activity = "invalid"; return; }
+                        float abs = sample < 0f ? -sample : sample;
+                        if (abs > peak) peak = abs;
+                        mean += sample;
+                    }
+                    mean /= frame;
+                    double energy = 0d;
+                    for (int i = 0; i < frame; i++)
+                    {
+                        double delta = pcm[offset + i] - mean;
+                        energy += delta * delta;
+                    }
+                    double ac = Math.Sqrt(energy / frame);
+                    sum += ac;
+                    frames++;
+                    if (ac > 0.00001d) varying++;
                 }
-                if (active > 0) rms = (float)Math.Sqrt(energy / active);
-                activeSeconds = active / (float)rate;
+                if (frames == 0) return;
+                rms = (float)(sum / frames);
+                activity = peak < 0.00001f || varying == 0 ? "no_signal" : "plausible";
             }
         }
     }

@@ -172,7 +172,7 @@ namespace CEGACompany
                 || name == "Uncanny.AdapterStatus" || name == "Voice.TransferRejected"
                 || name == "CreatureVoice.AdapterStatus" || name == "Horror.Rejected" || name == "Horror.Started"
                 || name == "Fear.SourceStatus" || name == "Insanity.SourceStatus" || name == "Horror.IntensityWindow"
-                || name == "Horror.LevelChanged" || name == "Horror.GateWindow" || name == "Horror.RoundSummary"
+                || name == "Horror.LevelChanged" || name == "Horror.GateWindow" || name == "Horror.RoundSummary" || name == "Horror.SamplingGap"
                 || name == "Voice.PlayResult" || name == "BodyCam.CullingStatus" || name == "BodyCam.RenderStatus" || name == "CreatureVoice.Config"
                 || name == "AudioPool.Window" || name == "Mimic.PersonalityAssigned" || name == "Mimic.BehaviorChanged"
                 || name == "BodyCam.RecoveryExhausted" || name == "Baboon.MovementResult" || name == "Carry.VisualReady"
@@ -202,7 +202,8 @@ namespace CEGACompany
             return key == "attribution" || key == "context" || key == "expectedSamples" || key == "from"
                 || key == "landingGrace" || key == "onShip" || key == "underAttack" || key == "recentDamage"
                 || key == "cooldown" || key == "sourceUnavailable" || key == "belowThreshold" || key == "noCandidate"
-                || key == "started" || key == "allowed" || key == "nearbyPlayers" || key == "nearbyEnemies";
+                || key == "started" || key == "allowed" || key == "nearbyPlayers" || key == "nearbyEnemies"
+                || key == "captured" || key == "missed" || key == "samplingCoverage" || key == "sourceCoverage" || key == "totalCoverage";
         }
 
         static bool IsMeasureKey(string key)
@@ -212,6 +213,7 @@ namespace CEGACompany
                 || key.EndsWith("Mean", StringComparison.Ordinal) || key.EndsWith("Rise", StringComparison.Ordinal)
                 || key.EndsWith("Decay", StringComparison.Ordinal) || key.EndsWith("Coverage", StringComparison.Ordinal)
                 || key.EndsWith("Raw", StringComparison.Ordinal) || key.EndsWith("Normalized", StringComparison.Ordinal)
+                || key == "samplingCoverage" || key == "sourceCoverage" || key == "totalCoverage"
                 || key == "requestedBoostDb" || key == "appliedBoostDb" || key == "inputPeak" || key == "activeRms";
         }
 
@@ -249,7 +251,8 @@ namespace CEGACompany
                 && key != "expectedSamples" && key != "fearValid" && key != "insanityValid" && key != "from"
                 && key != "landingGrace" && key != "onShip" && key != "underAttack" && key != "recentDamage"
                 && key != "cooldown" && key != "sourceUnavailable" && key != "belowThreshold" && key != "noCandidate"
-                && key != "started" && key != "allowed" && key != "nearbyPlayers" && key != "nearbyEnemies") return false;
+                && key != "started" && key != "allowed" && key != "nearbyPlayers" && key != "nearbyEnemies"
+                && key != "captured" && key != "missed") return false;
             if (string.IsNullOrEmpty(value) || (value.Length > 1 && value[0] == '0')) return false;
             for (int i = 0; i < value.Length; i++) if (value[i] < '0' || value[i] > '9') return false;
             return true;
