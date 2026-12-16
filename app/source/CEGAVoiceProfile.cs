@@ -34,6 +34,7 @@ namespace CEGACompany
         private static readonly HashSet<string> reported = new HashSet<string>();
         private static int voiceOp;
         internal static int CurrentPlaybackOp;
+        static byte[][] pendingBroadcast;
         private static readonly Dictionary<int, string> clipUris = new Dictionary<int, string>();
         private sealed class Emitter { public AudioSource Source; }
         private sealed class MaskVisuals { public readonly List<Renderer> Renderers = new List<Renderer>(); }
@@ -171,7 +172,8 @@ namespace CEGACompany
             StartOfRound round = StartOfRound.Instance;
             if (round == null || round.localPlayerController == null) { VoicePolicy.Speech.Deny("no_player"); return false; }
             if (!InVoiceRange(enemy, round)) { Arm(enemy, "out_of_range"); VoicePolicy.Speech.Deny("out_of_range"); return false; }
-            if (!admission.Admit(enemy.GetInstanceID(), (long)(Time.realtimeSinceStartup * 1000f), true)) { Arm(enemy, "fairness"); VoicePolicy.Speech.Deny("fairness"); return false; }
+            bool living = enemy != null && !enemy.isEnemyDead;
+            if (!admission.Admit(enemy.GetInstanceID(), 1, (long)(Time.realtimeSinceStartup * 1000f), living)) { Arm(enemy, "fairness"); VoicePolicy.Speech.Deny("fairness"); return false; }
             VoicePolicy.Speech.Allow();
             EnsureVoice(__instance, enemy); attempting = enemy; return true;
         }
@@ -239,6 +241,7 @@ namespace CEGACompany
                     __0 = VoiceLibrary.ClipFromSamples(shared.Pcm, shared.Frequency, owner);
                     __result = fromLibrary = __0 != null;
                     __1 = false;
+                    if (!__result) pendingBroadcast = null;
                 }
                 else if (choice == "transient")
                 {
@@ -247,10 +250,12 @@ namespace CEGACompany
                 }
                 else
                 {
+                    pendingBroadcast = null;
                     __0 = null;
                     __result = false;
                     Arm(mimic, choice == "donor_mismatch" ? "donor_mismatch" : "no_sample");
                 }
+                if (choice == "transient") pendingBroadcast = null;
             }
             SampleTaken(__result, ref __1);
             if (fromLibrary) normalizeSample = LegacyNormalize();
@@ -303,7 +308,7 @@ namespace CEGACompany
                     if (stored != null) played = stored;
                 }
             }
-            if (source == null || played == null || !source.gameObject.activeInHierarchy)
+            if (source == null || played == null || !source.enabled || !source.gameObject.activeInHierarchy)
             {
                 if (attempting != null) Arm(attempting, source == null || played == null ? "invalid_clip" : "source_inactive");
                 return;
@@ -311,12 +316,15 @@ namespace CEGACompany
             float peak;
             float rms;
             float active;
-            bool known = TryActivity(played, out peak, out rms, out active);
+            string activity;
+            bool finite = TryActivity(played, out peak, out rms, out active, out activity);
             bool mimic = attempting is MaskedPlayerEnemy;
-            VoicePolicy.VoicePlayback.Plan plan = VoicePolicy.VoicePlayback.FromMeasures(peak, rms, active, mimicBoostDb == null ? 1f : mimicBoostDb.Value, mimic, LegacyNormalize(), true, true, known);
+            bool plausible = activity == "plausible";
+            VoicePolicy.VoicePlayback.Plan plan = VoicePolicy.VoicePlayback.FromMeasures(peak, rms, plausible ? active : 0f, mimicBoostDb == null ? 1f : mimicBoostDb.Value, mimic, LegacyNormalize(), true, plausible, finite && activity != "invalid");
+            if (!plausible) { plan.Start = false; plan.ValidSpeech = false; plan.Reason = activity == "invalid" || !finite ? "invalid_clip" : "no_activity"; }
             float scale = plan.Gain;
             if (plan.Reason == "legacy") scale = RecordingGain(played);
-            if (!plan.Start) { Arm(attempting, plan.Reason); NotePlay(plan); return; }
+            if (!plan.Start) { pendingBroadcast = null; Arm(attempting, plan.Reason); NotePlay(plan); return; }
             ConfigureEmitter(source);
             source.PlayOneShot(played, scale);
             NoteSuccess(attempting);
@@ -373,7 +381,7 @@ namespace CEGACompany
         {
             byte[][] chunks = VoiceLibrary.PackPhrase(phrase, 3, objectId, CurrentPlaybackOp, VoiceLibrary.SharedEpoch);
             VoiceLibrary.WireClip shared = VoiceLibrary.Unpack(chunks);
-            if (shared != null && VoiceLibrary.BroadcastReady != null) VoiceLibrary.BroadcastReady(chunks);
+            pendingBroadcast = shared != null ? chunks : null;
             return shared;
         }
 
@@ -384,7 +392,7 @@ namespace CEGACompany
             AudioClip clip = VoiceLibrary.ClipFromSamples(pcm, frequency, mimic.GetInstanceID());
             if (clip == null) return "clip_creation_failed";
             AudioSource source = SharedSource(mimic);
-            bool active = source != null && source.gameObject.activeInHierarchy;
+            bool active = source != null && source.enabled && source.gameObject.activeInHierarchy;
             VoicePolicy.VoicePlayback.Plan plan = VoicePolicy.VoicePlayback.Prepare(pcm, frequency, mimicBoostDb == null ? 1f : mimicBoostDb.Value, true, LegacyNormalize(), source != null, active);
             if (!plan.Start) { NotePlay(plan); return plan.Reason; }
             float scale = plan.Reason == "legacy" ? RecordingGain(clip) : plan.Gain;
@@ -436,6 +444,8 @@ namespace CEGACompany
 
         static void NoteSuccess(EnemyAI enemy)
         {
+            if (pendingBroadcast != null && VoiceLibrary.BroadcastReady != null) VoiceLibrary.BroadcastReady(pendingBroadcast);
+            pendingBroadcast = null;
             if (enemy != null) rearms.Remove(enemy.GetInstanceID());
             float gap = sharedGap == null ? 9.09f : sharedGap.Value;
             if (float.IsNaN(gap) || float.IsInfinity(gap)) gap = 9.09f;
@@ -492,32 +502,38 @@ namespace CEGACompany
         }
 
         static readonly Dictionary<int, float> peaks = new Dictionary<int, float>();
+        sealed class HeardSample
+        {
+            public float Peak;
+            public float Rms;
+            public string Activity;
+        }
+        static readonly Dictionary<int, HeardSample> heard = new Dictionary<int, HeardSample>();
 
-        static bool TryActivity(AudioClip clip, out float peak, out float rms, out float activeSeconds)
+        static bool TryActivity(AudioClip clip, out float peak, out float rms, out float activeSeconds, out string activity)
         {
             peak = 0f;
             rms = 0f;
             activeSeconds = 0f;
+            activity = "invalid";
             if (clip == null || clip.loadState != AudioDataLoadState.Loaded || clip.samples <= 0 || clip.channels < 1 || clip.frequency < 8000) return false;
-            float[] block = new float[Math.Min(clip.samples, 1024) * clip.channels];
-            double energy = 0d;
-            int active = 0;
-            for (int offset = 0; offset < clip.samples; offset += 1024)
+            int id = clip.GetInstanceID();
+            HeardSample cached;
+            if (heard.TryGetValue(id, out cached))
             {
-                if (!clip.GetData(block, offset)) return false;
-                int count = Math.Min(1024, clip.samples - offset) * clip.channels;
-                for (int index = 0; index < count; index++)
-                {
-                    float value = block[index];
-                    if (float.IsNaN(value) || float.IsInfinity(value)) return false;
-                    float abs = value < 0f ? -value : value;
-                    if (abs > peak) peak = abs;
-                    if (abs >= 0.01f) { energy += value * (double)value; active++; }
-                }
+                peak = cached.Peak;
+                rms = cached.Rms;
+                activity = cached.Activity;
+                activeSeconds = clip.samples / (float)clip.frequency;
+                return activity != "invalid";
             }
-            if (active > 0) rms = (float)Math.Sqrt(energy / active);
-            activeSeconds = active / (float)(clip.frequency * clip.channels);
-            return true;
+            float[] data = new float[clip.samples * clip.channels];
+            if (!clip.GetData(data, 0)) return false;
+            VoicePolicy.VoicePlayback.Analyze(data, clip.channels, clip.frequency, out peak, out rms, out activity);
+            activeSeconds = clip.samples / (float)clip.frequency;
+            peaks[id] = peak;
+            heard[id] = new HeardSample { Peak = peak, Rms = rms, Activity = activity };
+            return activity != "invalid";
         }
 
         static bool TryPeak(AudioClip clip, out float peak)

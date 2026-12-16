@@ -29,6 +29,7 @@ namespace CEGACompany
         private static NetworkManager boundManager;
         private static int buffered;
         private static bool announced;
+        private static int shelfCursor;
         private static bool roundKnown;
         private static bool roundLanded;
         private static int epochPublished = -1;
@@ -52,6 +53,7 @@ namespace CEGACompany
             buffered = 0;
             VoiceLibrary.EndConnection();
             announced = false;
+            shelfCursor = 0;
         }
 
         internal static void Tick()
@@ -60,6 +62,7 @@ namespace CEGACompany
             if (manager == null || !manager.IsListening || manager.CustomMessagingManager == null)
             {
                 announced = false;
+                shelfCursor = 0;
                 bags.Clear();
                 PlaybackLedger.Clear();
                 buffered = 0;
@@ -80,6 +83,9 @@ namespace CEGACompany
                 manager.OnClientConnectedCallback += OnClientJoined;
                 boundManager = manager;
                 announced = false;
+                shelfCursor = 0;
+                outbound.CancelAll();
+                PlaybackLedger.Clear();
                 roundKnown = false;
                 epochPublished = -1;
                 epochAsks = 0;
@@ -94,7 +100,12 @@ namespace CEGACompany
                 }
                 manager.CustomMessagingManager.RegisterNamedMessageHandler(MessageName, OnMessage);
                 handled = manager.CustomMessagingManager;
+                outbound.CancelAll();
+                bags.Clear();
+                buffered = 0;
+                PlaybackLedger.Clear();
                 announced = false;
+                shelfCursor = 0;
                 epochAsks = 0;
             }
             if (manager.IsServer)
@@ -112,6 +123,10 @@ namespace CEGACompany
                 {
                     roundLanded = landed;
                     VoiceLibrary.NoteEpoch(VoiceEpoch.Advance(VoiceLibrary.SharedEpoch));
+                    outbound.CancelGeneration(VoiceLibrary.SharedEpoch);
+                    PlaybackLedger.Clear();
+                    bags.Clear();
+                    buffered = 0;
                 }
                 if (epochPublished != VoiceLibrary.SharedEpoch)
                 {
@@ -125,8 +140,9 @@ namespace CEGACompany
             }
             if (!manager.IsServer && !announced && VoiceLibrary.LocalPeer != null && VoiceLibrary.LocalPeer.Length > 0)
             {
-                PublishShelf(manager);
-                announced = true;
+                int next = PublishShelf(manager, shelfCursor);
+                if (next < 0) announced = true;
+                else shelfCursor = next;
             }
             Pump(manager);
             if (bags.Count == 0) return;
@@ -215,20 +231,28 @@ namespace CEGACompany
             }
         }
 
-        private static void PublishShelf(NetworkManager manager)
+        private static int PublishShelf(NetworkManager manager, int start)
         {
-            byte[] hello = VoiceLibrary.PackHello(VoiceLibrary.LocalPeer);
-            if (hello != null) Send(manager, NetworkManager.ServerClientId, hello);
+            if (start <= 0)
+            {
+                byte[] hello = VoiceLibrary.PackHello(VoiceLibrary.LocalPeer);
+                if (hello != null) Send(manager, NetworkManager.ServerClientId, hello);
+            }
             IList<VoiceLibrary.Phrase> shelf = VoiceLibrary.Phrases;
-            for (int i = 0; i < shelf.Count; i++)
+            if (start < 0) start = 0;
+            for (int i = start; i < shelf.Count; i++)
             {
                 if (shelf[i].PeerId != VoiceLibrary.LocalPeer) continue;
                 byte[][] parts = VoiceLibrary.PackPhrase(shelf[i], 2, 0);
                 if (parts == null) continue;
                 string ignored;
                 if (!outbound.Admit(NetworkManager.ServerClientId, lobbyGeneration, 0, false, parts, Time.unscaledTime, out ignored))
+                {
                     NoteVoice("Voice.TransferRejected", ignored ?? "queue_full", 0);
+                    return i;
+                }
             }
+            return -1;
         }
 
         private static void SendOwnPhrase(VoiceLibrary.Phrase phrase)
@@ -410,7 +434,7 @@ namespace CEGACompany
             MaskedPlayerEnemy known;
                 if (knownEnemies.TryGetValue(clip.ObjectId, out known) && known != null)
             {
-                string claim = PlaybackLedger.Claim(clip.ObjectId, known.GetInstanceID(), started, Time.unscaledTime);
+                string claim = PlaybackLedger.Claim(clip.ObjectId, known.GetInstanceID(), clip.Generation, Time.unscaledTime);
                 if (claim != null) { NoteVoice("Mimic.VoiceRejected", claim, playingOp); return; }
                 NotePlay(VoiceProfile.PlayShared(known, clip.Pcm, clip.Frequency));
                 return;
@@ -427,7 +451,7 @@ namespace CEGACompany
                 knownEnemies[enemies[i].NetworkObjectId] = enemies[i];
                 if (enemies[i].NetworkObjectId == clip.ObjectId)
                 {
-                    string claim = PlaybackLedger.Claim(clip.ObjectId, enemies[i].GetInstanceID(), started, Time.unscaledTime);
+                    string claim = PlaybackLedger.Claim(clip.ObjectId, enemies[i].GetInstanceID(), clip.Generation, Time.unscaledTime);
                     if (claim != null) { NoteVoice("Mimic.VoiceRejected", claim, playingOp); return; }
                     NotePlay(VoiceProfile.PlayShared(enemies[i], clip.Pcm, clip.Frequency));
                     return;

@@ -85,9 +85,10 @@ namespace CEGACompany
             long ignoredCreated;
             int ignoredFrequency;
             if (VoiceWire.Join(new byte[][] { lied }, out ignored, out ignoredOp, out ignoredActor, out ignoredKind, out ignoredPeer, out ignoredCreated, out ignoredFrequency) != "malformed_size") return Fail("oversize pcm");
-            if (PlaybackLedger.Claim(42UL, 10, 1f, 2f) != null) return Fail("bind");
-            if (PlaybackLedger.Claim(42UL, 11, 1f, 3f) != "stale_actor") return Fail("old actor");
-            if (PlaybackLedger.Claim(42UL, 11, 3f, 3f) != null) return Fail("new actor");
+            PlaybackLedger.Clear();
+            if (PlaybackLedger.Claim(42UL, 10, 1, 2f) != null) return Fail("bind");
+            if (PlaybackLedger.Claim(42UL, 11, 1, 3f) != "stale_actor") return Fail("old actor");
+            if (PlaybackLedger.Claim(42UL, 11, 2, 3f) != null) return Fail("new actor");
             int previousEpoch = VoiceEpoch.Advance(0);
             int sharedEpoch = VoiceEpoch.Advance(previousEpoch);
             int hostEpoch = VoiceEpoch.Adopt(3, sharedEpoch);
@@ -106,6 +107,8 @@ namespace CEGACompany
             if (!EpochSync.AllowReply(replies, 9UL, sharedEpoch) || EpochSync.AllowReply(replies, 9UL, sharedEpoch)) return Fail("epoch retry cap");
             EpochSync.Forget(replies, 9UL);
             if (!EpochSync.AllowReply(replies, 9UL, sharedEpoch)) return Fail("reconnect epoch");
+            EpochReply[] one = new EpochReply[1];
+            if (!EpochSync.AllowReply(one, 4UL, 1) || !EpochSync.AllowReply(one, 4UL, 2)) return Fail("old epoch kept the only reply slot");
             int adopted = VoiceEpoch.Adopt(1, sharedEpoch);
             if (VoiceEpoch.Decide(adopted, sharedEpoch) != null) return Fail("adopted epoch");
             Console.WriteLine("PASS");

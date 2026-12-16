@@ -33,6 +33,10 @@ static class BodyCamHarness
         Assert(BodyCamFeed.ViewIndex(1, 0, 3) == 1, "A living view was replaced by the corpse.");
         Assert(BodyCamFeed.ViewIndex(-1, 0, 3) == 0, "A solo corpse lost the monitor.");
         Assert(BodyCamFeed.ViewIndex(-1, -1, 3) == -1, "An empty crew invented a view.");
+        Assert(BodyCamFeed.Inspect(true, true, true, true, false, true, true, true, false) == "texture_not_created", "An uncreated texture looked healthy.");
+        Assert(BodyCamFeed.Inspect(true, true, true, true, true, true, true, true, true) == "disabled_by_design", "A powered-off monitor was treated as a fault.");
+        Assert(!BodyCamFeed.AcceptRedirect(true, false, false, false), "Any other player was accepted after a death.");
+        Assert(BodyCamFeed.AcceptRedirect(true, false, true, false), "The local spectator was rejected.");
         Assert(BodyCamFeed.HeadX == 0.07f && BodyCamFeed.HeadY == 0f && BodyCamFeed.HeadZ == 0.125f, "Mimic camera left the player head offset.");
         Assert(BodyCamFeed.IsFaceBone("spine.004") && BodyCamFeed.IsFaceBone("Head") && BodyCamFeed.IsFaceBone("jaw") && BodyCamFeed.IsFaceBone("eye.L"), "Face bones stayed in the mimic feed.");
         Assert(!BodyCamFeed.IsFaceBone("spine.003") && !BodyCamFeed.IsFaceBone("Arm.L") && !BodyCamFeed.IsFaceBone("Suit"), "Suit or arms were treated as the face.");

@@ -41,7 +41,7 @@ INSUFFICIENT_EVIDENCE: мимика не было.
 
 ### RV-MEM-02 — Освобождение слота
 Связанные ID: REV-02, RT-03
-Implementation: CODE_FIXED; fixture: PASS (освобождение и пустой повторный профиль); telemetry: MISSING для самого факта освобождения; runtime: WAITING_GAMEPLAY_LOGS
+Implementation: PARTIAL; fixture: PASS (освобождение и пустой повторный профиль); telemetry: MISSING для самого факта освобождения; runtime: WAITING_GAMEPLAY_LOGS
 Ожидание: нет в лобби и нет мимика — слот свободен. Новое тело с тем же client id не наследует наблюдения.
 PASS: после выхода профиль не применяется к другому игроку.
 INSUFFICIENT_EVIDENCE: переподключения не было.
@@ -54,7 +54,7 @@ Implementation: CODE_FIXED для паузы, которую остановил 
 
 ### RV-CARRY-01 — Модель в руках
 Связанные ID: GAME-03, GAME-04, REV-05
-Implementation: CODE_FIXED (повтор не чаще 0,5 с, после 8 неудач предмет пропускается); fixture: PASS на правилах лута; telemetry: MISSING для визуала; runtime: WAITING_GAMEPLAY_LOGS
+Implementation: PARTIAL (повтор не чаще 0,5 с, после 8 неудач предмет пропускается); fixture: PASS на правилах лута; telemetry: MISSING для визуала; runtime: WAITING_GAMEPLAY_LOGS
 Ручное: виден ли предмет в руке у клиента.
 
 ### RV-CARRY-02 — Падение после смерти
@@ -70,13 +70,13 @@ Known ставится только если обязательные поля �
 
 ### RV-HORROR-01 — Галлюцинация
 Связанные ID: STAB-01, LOGRUN-04, RT-06
-Implementation: PARTIAL (шаги из `footstepSFX`, бег — отдельная серия, визуал копирует mesh без сети и физики; категория без mesh не стартует; шкалы страха и безумия снимаются раз в секунду отдельно от запретов хоррора); fixture: PASS выбора, серии и агрегатов страха (`Uncanny.Tests.ps1`); telemetry: PARTIAL (`Horror.IntensityWindow`, `Fear.SourceStatus`, `Horror.GateWindow`, `Horror.RoundSummary`); runtime: WAITING_GAMEPLAY_LOGS
+Implementation: PARTIAL (шаги из `footstepSFX`, бег — отдельная серия, визуал копирует mesh без сети и физики; категория без mesh не стартует; `MoodSampler.Service` один раз читает страх и безумие и тем же снимком кормит планировщик; default-структура не считается Ready); fixture: PASS (`Uncanny.Tests.ps1`: 0.9 и 80 → intensity 0.825, уровень 4; окно с пропусками не склеивает rise); telemetry: PARTIAL (`Horror.IntensityWindow` с рядом и покрытием, `Fear.SourceStatus`, `Horror.GateWindow`, `Horror.RoundSummary` через outbox → API → SQLite → ZIP); runtime: WAITING_GAMEPLAY_LOGS
 Ожидание: эффект только из готового кандидата. Отказ ждёт 2/5/15 с и не тратит успешный интервал 45/25/15/8. На корабле галлюцинации не включались специально.
 Ручное: увидел ли игрок фантом.
 
 ### RV-BAIT-01 — Мяуканье
 Связанные ID: GAME-08, STAB-03, RT-07
-Implementation: CODE_FIXED; fixture: PASS; telemetry: MISSING для PlayStarted приманки; runtime: WAITING_GAMEPLAY_LOGS
+Implementation: PARTIAL; fixture: PASS; telemetry: MISSING для PlayStarted приманки; runtime: WAITING_GAMEPLAY_LOGS
 Ожидание: звук от живого врага, в том числе без котов на луне, с паузой между фразами.
 Ручное: слышал ли клиент.
 

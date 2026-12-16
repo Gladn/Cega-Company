@@ -116,6 +116,15 @@ test('a typed outcome survives the local API, SQLite and ZIP', async () => {
       assert.equal(mood.missed, 10)
       assert.equal(mood.samplingCoverage, 0.3333)
       assert.equal(mood.totalCoverage, 0.3333)
+      assert.equal(mood.fearStart, 0.1)
+      assert.equal(mood.fearEnd, 0.9)
+      assert.equal(mood.fearMean, 0.5)
+      assert.equal(mood.fearRise, 0)
+      assert.equal(mood.insanityStart, 10)
+      assert.equal(mood.insanityEnd, 90)
+      assert.equal(mood.insanityMean, 50)
+      assert.equal(mood.intensityMean, 0.5)
+      assert.equal(mood.intensityMax, 0.9)
     }
     const zip = await fetch(base + '/api/v1/admin/sessions/archive.zip', {
       headers: { authorization: 'Bearer ' + adminToken }

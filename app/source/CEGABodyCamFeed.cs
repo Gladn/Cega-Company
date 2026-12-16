@@ -134,6 +134,25 @@ namespace CEGACompany
             return "ready";
         }
 
+        public static bool AcceptRedirect(bool desiredDead, bool sameObject, bool actualIsLocalSpectator, bool actualIsMimicOfDesired)
+        {
+            if (!desiredDead || sameObject) return false;
+            return actualIsLocalSpectator || actualIsMimicOfDesired;
+        }
+
+        public static string Inspect(bool receiverEnabled, bool objectActive, bool lensEnabled, bool texturePresent, bool textureCreated, bool rendererPresent, bool materialMatches, bool targetAccepted, bool intentionallyOff)
+        {
+            if (intentionallyOff) return "disabled_by_design";
+            if (!receiverEnabled || !objectActive) return "receiver_off";
+            if (!lensEnabled) return "camera_disabled";
+            if (!texturePresent) return "texture_missing";
+            if (!textureCreated) return "texture_not_created";
+            if (!rendererPresent) return "monitor_not_found";
+            if (!materialMatches) return "texture_mismatch";
+            if (!targetAccepted) return "target_mismatch";
+            return null;
+        }
+
         public static bool TechnicalHealthy(ObservedFeed facts)
         {
             return TechnicalReason(facts) == null;

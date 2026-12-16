@@ -50,6 +50,13 @@ namespace CEGACompany
             for (int n = 0; n < 70; n++) flood.Admit((ulong)(n + 1), 1, n, true, one, 1f, out reason);
             flood.Pump(70, 1f, delegate(VoiceTransferQueue.Item item, byte[] payload) { return false; });
             if (flood.TerminalCount("failed") > 64 || flood.DroppedTerminals == 0) return Fail("terminal cap");
+            VoiceTransferQueue urgent = new VoiceTransferQueue();
+            byte[][] shelfPart = { new byte[1] };
+            byte[][] speechPart = { new byte[1] };
+            if (!urgent.Admit(1, 1, 1, false, shelfPart, 0f, out reason) || !urgent.Admit(1, 1, 2, true, speechPart, 0f, out reason)) return Fail("priority admit");
+            int first = -1;
+            urgent.Pump(1, 0f, delegate(VoiceTransferQueue.Item item, byte[] payload) { first = item.Op; return true; });
+            if (first != 2) return Fail("shelf blocked speech");
             Console.WriteLine("PASS");
             return 0;
         }

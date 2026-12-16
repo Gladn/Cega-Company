@@ -64,10 +64,13 @@ namespace CEGACompany
         internal int Pump(int budget, float now, Func<Item, byte[], bool> send)
         {
             int attempts = 0;
-            int index = 0;
-            while (attempts < budget && index < items.Count)
+            bool wantPlayback = true;
+            while (attempts < budget)
             {
+                int index = Pick(wantPlayback);
+                if (index < 0) break;
                 Item item = items[index];
+                wantPlayback = !item.Playback;
                 if (item.Terminal != null) { index++; continue; }
                 if (now > item.Deadline)
                 {
@@ -96,6 +99,19 @@ namespace CEGACompany
             }
             items.RemoveAll(delegate(Item item) { return item.Terminal != null; });
             return attempts;
+        }
+
+        int Pick(bool playback)
+        {
+            int fallback = -1;
+            for (int i = 0; i < items.Count; i++)
+            {
+                Item item = items[i];
+                if (item.Terminal != null) continue;
+                if (item.Playback == playback) return i;
+                if (fallback < 0) fallback = i;
+            }
+            return fallback;
         }
 
         internal int CancelPeer(ulong peer)

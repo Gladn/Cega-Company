@@ -258,7 +258,9 @@ namespace CEGACompany
                     else
                     {
                         setTarget.Invoke(cam, new object[] { player });
-                        Cam("BodyCam.TargetResult", "applied", player.isPlayerDead ? "spectator" : "player");
+                        BodyCamFeed.ObservedFeed applied = ReadObserved(cam, feed, player);
+                        bool accepted = applied.TargetMatches || applied.RedirectAccepted;
+                        Cam("BodyCam.TargetResult", accepted ? "applied" : "failed", accepted ? (player.isPlayerDead ? "spectator" : "player") : "target_mismatch");
                     }
                 }
                 if (forceInvalid != null) forceInvalid.SetValue(cam, false, null);
@@ -423,7 +425,9 @@ namespace CEGACompany
             PlayerControllerB actual = currentPlayer == null ? null : currentPlayer.GetValue(cam) as PlayerControllerB;
             observed.ActualKnown = currentPlayer != null;
             observed.TargetMatches = desired != null && actual != null && ReferenceEquals(actual, desired);
-            observed.RedirectAccepted = desired != null && desired.isPlayerDead && actual != null && !ReferenceEquals(actual, desired);
+            StartOfRound round = StartOfRound.Instance;
+            bool localSpectator = desired != null && actual != null && round != null && ReferenceEquals(actual, round.localPlayerController) && !ReferenceEquals(actual, desired);
+            observed.RedirectAccepted = BodyCamFeed.AcceptRedirect(desired != null && desired.isPlayerDead, desired != null && actual != null && ReferenceEquals(actual, desired), localSpectator, false);
             object lensObject = cameraLens == null ? null : cameraLens.GetValue(cam);
             Camera lens = lensObject as Camera;
             observed.TextureCreated = lens != null && lens.targetTexture != null && lens.targetTexture.IsCreated();
@@ -579,10 +583,14 @@ namespace CEGACompany
             if (ReferenceEquals(cam, mainBodyCam.GetValue(null)) && Time.unscaledTime >= feed.NextMonitorCheck)
             {
                 feed.NextMonitorCheck = Time.unscaledTime + 0.5f;
-                if (!cam.enabled) TurnReceiverOn();
                 Camera watch = cameraLens == null ? null : cameraLens.GetValue(cam) as Camera;
                 Renderer wallWatch = (cam as Component).GetComponent<Renderer>();
-                bool broken = !cam.enabled || watch == null || watch.targetTexture == null || wallWatch == null;
+                if (wallWatch == null && monitorRenderer != null) wallWatch = monitorRenderer.GetValue(cam) as Renderer;
+                BodyCamFeed.ObservedFeed watched = ReadObserved(cam, feed, feed.Player);
+                bool materialMatches = watched.MaterialMatches && watched.TextureMatches;
+                bool targetAccepted = watched.TargetMatches || watched.RedirectAccepted;
+                string fault = BodyCamFeed.Inspect(cam.enabled, cam.gameObject.activeInHierarchy, watch != null && watch.enabled, watch != null && watch.targetTexture != null, watch != null && watch.targetTexture != null && watch.targetTexture.IsCreated(), wallWatch != null, materialMatches, targetAccepted, watched.IntentionallyOff);
+                bool broken = fault != null && fault != "disabled_by_design";
                 string fingerprint = ObserveFingerprint(cam);
                 if (repair.Admit("watchdog", false, broken, fingerprint, camGeneration, Time.unscaledTime))
                 {

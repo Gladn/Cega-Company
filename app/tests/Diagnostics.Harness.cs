@@ -155,21 +155,38 @@ static class DiagnosticsHarness
     {
         MoodSampler sampler = new MoodSampler();
         sampler.StartEpoch(0);
-        string[] moodOut = new string[8];
-        MoodSample sample = new MoodSample();
-        sample.RoundGeneration = 1;
-        sample.FearValid = true;
-        sample.FearStatus = HorrorScale.MoodStatus.Ready;
-        sample.FearRaw = 0.4f;
+        string[] moodOut = new string[24];
+        float[] fear = { 0.1f, 0.3f, 0.5f, 0.7f, 0.9f, 0.8f };
+        float[] insanity = { 10f, 30f, 50f, 70f, 90f, 80f };
         int[] seconds = { 0, 3, 6, 9, 12, 15 };
-        for (int i = 0; i < seconds.Length; i++) sampler.Service(seconds[i] * 1000L, true, sample, true, moodOut);
+        for (int i = 0; i < seconds.Length; i++)
+        {
+            MoodSample sample = new MoodSample();
+            sample.RoundGeneration = 1;
+            sample.FearValid = true;
+            sample.FearStatus = HorrorScale.MoodStatus.Ready;
+            sample.FearRaw = fear[i];
+            sample.FearNormalized = fear[i];
+            sample.InsanityValid = true;
+            sample.InsanityStatus = HorrorScale.MoodStatus.Ready;
+            sample.InsanityRaw = insanity[i];
+            sample.InsanityNormalized = insanity[i] / 100f;
+            sample.Intensity = 0.75f * sample.InsanityNormalized + 0.25f * fear[i];
+            sample.IntensityLevel = HorrorScale.Level(sample.Intensity);
+            sampler.Service(seconds[i] * 1000L, true, sample, true, moodOut, false);
+        }
         return sampler.LastCoverage;
     }
 
     static float[] Wave(float amplitude, int count)
     {
         float[] pcm = new float[count];
-        for (int i = 0; i < pcm.Length; i++) pcm[i] = (i & 1) == 0 ? amplitude : -amplitude;
+        float span = count < 2 ? 1f : count - 1;
+        for (int i = 0; i < pcm.Length; i++)
+        {
+            float envelope = 0.25f + 0.75f * (i / span);
+            pcm[i] = ((i & 1) == 0 ? amplitude : -amplitude) * envelope;
+        }
         return pcm;
     }
 

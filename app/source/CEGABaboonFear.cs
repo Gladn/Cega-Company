@@ -228,9 +228,9 @@ namespace CEGACompany
 
         internal static bool Due(float now, float nextAllowed, float movedSqr, bool entered)
         {
+            if (now < nextAllowed && !entered) return false;
             if (entered) return true;
-            if (movedSqr >= 4f) return true;
-            return now >= nextAllowed;
+            return movedSqr >= 4f || now >= nextAllowed;
         }
 
         internal static BaboonVoiceTuning Sanitize(BaboonVoiceTuning raw, out bool replaced)
@@ -287,6 +287,7 @@ namespace CEGACompany
         internal static string PathRead(bool pending, int status, bool moved)
         {
             if (pending) return "path_pending";
+            if (status == 1) return "path_partial";
             if (status == 2) return "path_invalid";
             if (!moved) return "no_progress";
             return "moved";

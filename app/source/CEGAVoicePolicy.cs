@@ -100,20 +100,65 @@ namespace CEGACompany
         internal sealed class VoiceAdmission
         {
             readonly int[] tokens = new int[128];
+            readonly int[] generations = new int[128];
+            readonly long[] due = new long[128];
             readonly long[] expires = new long[128];
+            readonly bool[] ready = new bool[128];
             int count;
 
-            public bool Admit(int token, long nowMs, bool alive)
+            public bool Admit(int token, int generation, long nowMs, bool alive)
             {
                 for (int i = 0; i < count; )
                 {
-                    if (expires[i] <= nowMs) { tokens[i] = tokens[count - 1]; expires[i] = expires[count - 1]; count--; continue; }
+                    if (expires[i] <= nowMs || generations[i] != generation) { Drop(i); continue; }
                     i++;
                 }
-                if (!alive) return false;
-                for (int i = 0; i < count; i++) if (tokens[i] == token) { expires[i] = nowMs + 2000; return true; }
-                if (count < tokens.Length) { tokens[count] = token; expires[count] = nowMs + 2000; count++; }
-                return true;
+                if (!alive) { Remove(token); return false; }
+                int index = Find(token);
+                if (index < 0)
+                {
+                    if (count >= tokens.Length) return false;
+                    index = count++;
+                    tokens[index] = token;
+                    generations[index] = generation;
+                    due[index] = nowMs;
+                }
+                expires[index] = nowMs + 2000;
+                ready[index] = true;
+                int winner = -1;
+                long best = long.MaxValue;
+                for (int i = 0; i < count; i++)
+                {
+                    if (!ready[i] || expires[i] <= nowMs) continue;
+                    if (due[i] < best) { best = due[i]; winner = i; }
+                }
+                return winner >= 0 && tokens[winner] == token;
+            }
+
+            void Remove(int token)
+            {
+                for (int i = 0; i < count; )
+                {
+                    if (tokens[i] == token) { Drop(i); continue; }
+                    i++;
+                }
+            }
+
+            int Find(int token)
+            {
+                for (int i = 0; i < count; i++) if (tokens[i] == token) return i;
+                return -1;
+            }
+
+            void Drop(int index)
+            {
+                int last = count - 1;
+                tokens[index] = tokens[last];
+                generations[index] = generations[last];
+                due[index] = due[last];
+                expires[index] = expires[last];
+                ready[index] = ready[last];
+                count--;
             }
         }
 
@@ -288,11 +333,65 @@ namespace CEGACompany
                 float peak;
                 float rms;
                 string activity;
-                Measure(pcm, rate, out peak, out rms, out activity);
+                Analyze(pcm, 1, rate, out peak, out rms, out activity);
                 float seconds = pcm == null || rate < 8000 ? 0f : pcm.Length / (float)rate;
-                Plan plan = FromMeasures(peak, rms, seconds, boostDb, mimic, legacy, sourcePresent, sourceActive, pcm != null && rate >= 8000);
-                if (activity == "no_signal" || activity == "invalid") { plan.Start = false; plan.ValidSpeech = false; plan.Reason = activity == "invalid" ? "invalid_clip" : "no_activity"; plan.Gain = 1f; }
+                bool plausible = activity == "plausible";
+                Plan plan = FromMeasures(peak, rms, plausible ? seconds : 0f, boostDb, mimic, legacy, sourcePresent, sourceActive && plausible, pcm != null && rate >= 8000 && activity != "invalid");
+                if (!plausible) { plan.Start = false; plan.ValidSpeech = false; plan.Reason = activity == "invalid" ? "invalid_clip" : "no_activity"; plan.Gain = 1f; }
                 return plan;
+            }
+
+            internal static void Analyze(float[] pcm, int channels, int rate, out float peak, out float rms, out string activity)
+            {
+                peak = 0f;
+                rms = 0f;
+                activity = "invalid";
+                if (pcm == null || channels < 1 || rate < 8000) return;
+                int frame = rate / 50;
+                if (frame < 1) frame = 1;
+                int step = frame * channels;
+                if (pcm.Length < step) return;
+                int frames = 0;
+                double sum = 0d;
+                float minAc = float.MaxValue;
+                float maxAc = 0f;
+                for (int offset = 0; offset < pcm.Length; )
+                {
+                    int remain = pcm.Length - offset;
+                    int take = remain < step ? remain : step;
+                    if (take < channels) break;
+                    int used = take - (take % channels);
+                    if (used < channels) break;
+                    double mean = 0d;
+                    int samples = used / channels;
+                    for (int i = 0; i < used; i++)
+                    {
+                        float sample = pcm[offset + i];
+                        if (float.IsNaN(sample) || float.IsInfinity(sample)) { peak = float.NaN; activity = "invalid"; return; }
+                        float abs = sample < 0f ? -sample : sample;
+                        if (abs > peak) peak = abs;
+                        mean += sample;
+                    }
+                    mean /= used;
+                    double energy = 0d;
+                    for (int i = 0; i < used; i++)
+                    {
+                        double delta = pcm[offset + i] - mean;
+                        energy += delta * delta;
+                    }
+                    float ac = (float)Math.Sqrt(energy / used);
+                    if (ac < minAc) minAc = ac;
+                    if (ac > maxAc) maxAc = ac;
+                    sum += ac;
+                    frames++;
+                    offset += used;
+                    if (samples < 1) break;
+                }
+                if (frames == 0) return;
+                rms = (float)(sum / frames);
+                if (peak < 0.00001f || maxAc < 0.00001f) activity = "no_signal";
+                else if (frames >= 2 && maxAc - minAc > maxAc * 0.25f) activity = "plausible";
+                else activity = "steady";
             }
 
             internal static Plan FromMeasures(float peak, float rms, float activeSeconds, float boostDb, bool mimic, bool legacy, bool sourcePresent, bool sourceActive, bool formatOk)
@@ -343,44 +442,6 @@ namespace CEGACompany
                 return whole.ToString() + "." + (frac < 10 ? "0" : "") + frac.ToString();
             }
 
-            static void Measure(float[] pcm, int rate, out float peak, out float rms, out string activity)
-            {
-                peak = 0f;
-                rms = 0f;
-                activity = "invalid";
-                if (pcm == null || rate < 8000 || pcm.Length < rate / 5) return;
-                int frame = rate / 50;
-                if (frame < 1) frame = 1;
-                int frames = 0;
-                int varying = 0;
-                double sum = 0d;
-                for (int offset = 0; offset + frame <= pcm.Length; offset += frame)
-                {
-                    double mean = 0d;
-                    for (int i = 0; i < frame; i++)
-                    {
-                        float sample = pcm[offset + i];
-                        if (float.IsNaN(sample) || float.IsInfinity(sample)) { peak = float.NaN; activity = "invalid"; return; }
-                        float abs = sample < 0f ? -sample : sample;
-                        if (abs > peak) peak = abs;
-                        mean += sample;
-                    }
-                    mean /= frame;
-                    double energy = 0d;
-                    for (int i = 0; i < frame; i++)
-                    {
-                        double delta = pcm[offset + i] - mean;
-                        energy += delta * delta;
-                    }
-                    double ac = Math.Sqrt(energy / frame);
-                    sum += ac;
-                    frames++;
-                    if (ac > 0.00001d) varying++;
-                }
-                if (frames == 0) return;
-                rms = (float)(sum / frames);
-                activity = peak < 0.00001f || varying == 0 ? "no_signal" : "plausible";
-            }
         }
     }
 }

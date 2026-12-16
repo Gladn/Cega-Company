@@ -18,7 +18,7 @@ namespace CEGACompany
 
         public enum MoodStatus
         {
-            Ready, PackageMissing, MemberMissing, InstanceWaiting, PlayerNotReady,
+            Unavailable, Ready, PackageMissing, MemberMissing, InstanceWaiting, PlayerNotReady,
             RoundInactive, ReadFailed, InvalidNumber, RangeUnverified, OutOfRange
         }
 
@@ -149,6 +149,14 @@ namespace CEGACompany
             return Clamp01(0.75f * insanity + 0.25f * fear);
         }
 
+        public static MoodReading ResolveFear(bool modPresent, bool memberPresent, bool numberOk, float raw)
+        {
+            if (!modPresent) return MoodReading.Unknown(MoodStatus.PackageMissing);
+            if (!memberPresent) return MoodReading.Unknown(MoodStatus.MemberMissing);
+            if (!numberOk) return MoodReading.Unknown(MoodStatus.InvalidNumber);
+            return MoodReading.FromRange(raw, 0f, 1f);
+        }
+
         public static int Level(float intensity)
         {
             if (intensity < 0f) return -1;
@@ -265,6 +273,24 @@ namespace CEGACompany
         public int GateLanding, GateShip, GateAttack, GateDamage, GateCooldown, GateUnavailable, GateBelow, GateCandidate, GateStarted, GateAllowed;
         public string LastFearStatus = "";
         public string LastInsanityStatus = "";
+        public HorrorScale.IntensityResult Gameplay;
+        MoodSeries openFear;
+        MoodSeries openInsanity;
+        MoodSeries openIntensity;
+        long openPrevSlot = long.MinValue;
+        bool emitRound;
+
+        public MoodSampler()
+        {
+            FearReading = HorrorScale.MoodReading.Unknown(HorrorScale.MoodStatus.Unavailable);
+            InsanityReading = HorrorScale.MoodReading.Unknown(HorrorScale.MoodStatus.Unavailable);
+            Gameplay = HorrorScale.IntensityResult.Unavailable();
+        }
+
+        public HorrorScale.IntensityResult SchedulerIntensity()
+        {
+            return HasLatest ? Gameplay : HorrorScale.IntensityResult.Unavailable();
+        }
 
         public bool Due(float now) { return now - LastSample >= Period - 0.001f; }
 
@@ -283,14 +309,18 @@ namespace CEGACompany
 
         public long WindowIndex;
 
-        public int Service(long nowMs, bool allowed, MoodSample sample, bool haveSample, string[] lines)
+        public int Service(long nowMs, bool allowed, MoodSample sample, bool haveSample, string[] lines, bool flush)
         {
             if (!allowed) return 0;
             if (OriginMs < 0) OriginMs = nowMs;
             long slot = (nowMs - OriginMs) / 1000;
-            if (slot <= LastSlot) return 0;
             int count = 0;
             int emptyWindows = 0;
+            if (slot <= LastSlot)
+            {
+                if (flush && (OpenCaptured > 0 || OpenMissed > 0)) return CloseWindow(lines, 0, ref emptyWindows);
+                return 0;
+            }
             long next = LastSlot < 0 ? 0 : LastSlot + 1;
             if (slot - next > 64)
             {
@@ -303,33 +333,95 @@ namespace CEGACompany
                 }
                 next = target > next ? target : next;
                 WindowIndex = next / 15;
-                OpenCaptured = 0;
-                OpenMissed = 0;
-                OpenValid = 0;
+                ResetOpen();
             }
-            while (next < slot && count < lines.Length + 4)
+            while (next < slot)
             {
-                long window = next / 15;
-                if (window != WindowIndex)
+                if (next / 15 != WindowIndex)
                 {
                     count = CloseWindow(lines, count, ref emptyWindows);
-                    WindowIndex = window;
+                    WindowIndex = next / 15;
                 }
                 OpenMissed++;
                 next++;
-                if (next > slot) break;
             }
-            long sampleWindow = slot / 15;
-            if (sampleWindow != WindowIndex) count = CloseWindow(lines, count, ref emptyWindows);
-            WindowIndex = sampleWindow;
+            if (slot / 15 != WindowIndex)
+            {
+                count = CloseWindow(lines, count, ref emptyWindows);
+                WindowIndex = slot / 15;
+            }
             OpenCaptured++;
-            if (haveSample && sample.FearValid) OpenValid++;
+            if (haveSample && sample.FearValid && sample.InsanityValid) OpenValid++;
             Reads++;
             LastSlot = slot;
             LastSampleMs = nowMs;
-            HasLatest = haveSample;
-            if (haveSample) Latest = sample;
+            LastSample = slot;
+            int prior = LastLevel;
+            Adopt(sample, haveSample, slot);
+            if (haveSample && count < lines.Length) count = AppendStatus(sample, lines, count);
+            if (haveSample && prior >= 0 && sample.IntensityLevel >= 0 && sample.IntensityLevel != prior)
+                count = AppendLevels(prior, sample.IntensityLevel, lines, count);
+            if (flush)
+            {
+                emitRound = true;
+                count = CloseWindow(lines, count, ref emptyWindows);
+                emitRound = false;
+            }
             return count;
+        }
+
+        void Adopt(MoodSample sample, bool haveSample, long slot)
+        {
+            if (!haveSample)
+            {
+                FearReading = HorrorScale.MoodReading.Unknown(HorrorScale.MoodStatus.PackageMissing);
+                InsanityReading = HorrorScale.MoodReading.Unknown(HorrorScale.MoodStatus.PackageMissing);
+                Gameplay = HorrorScale.IntensityResult.Unavailable();
+                HasLatest = false;
+                return;
+            }
+            FearReading = sample.FearValid ? HorrorScale.MoodReading.FromRange(sample.FearRaw, 0f, 1f) : HorrorScale.MoodReading.Unknown(Absent(sample.FearStatus));
+            InsanityReading = sample.InsanityValid ? HorrorScale.MoodReading.FromRange(sample.InsanityRaw, 0f, 100f) : HorrorScale.MoodReading.Unknown(Absent(sample.InsanityStatus));
+            Gameplay = HorrorScale.IntensityResult.From(InsanityReading, FearReading);
+            Latest = sample;
+            HasLatest = true;
+            bool adjacent = openPrevSlot != long.MinValue && slot == openPrevSlot + 1;
+            openFear.Add(sample.FearValid, sample.FearRaw, adjacent);
+            openInsanity.Add(sample.InsanityValid, sample.InsanityRaw, adjacent);
+            openIntensity.Add(sample.Intensity >= 0f, sample.Intensity < 0f ? 0f : sample.Intensity, adjacent);
+            if (sample.RoundGeneration > 0)
+            {
+                if (RoundSeen != int.MinValue && RoundSeen != sample.RoundGeneration)
+                {
+                    RoundFear.BreakChain();
+                    RoundInsanity.BreakChain();
+                }
+                RoundSeen = sample.RoundGeneration;
+                RoundFear.Add(sample.FearValid, sample.FearRaw, adjacent);
+                RoundInsanity.Add(sample.InsanityValid, sample.InsanityRaw, adjacent);
+            }
+            openPrevSlot = slot;
+            if (sample.IntensityLevel >= 0) LastLevel = sample.IntensityLevel;
+        }
+
+        static HorrorScale.MoodStatus Absent(HorrorScale.MoodStatus status)
+        {
+            if (status == HorrorScale.MoodStatus.Ready || status == HorrorScale.MoodStatus.Unavailable) return HorrorScale.MoodStatus.PackageMissing;
+            return status;
+        }
+
+        void ResetOpen()
+        {
+            OpenCaptured = 0;
+            OpenMissed = 0;
+            OpenValid = 0;
+            openFear.ClearAggregates();
+            openFear.BreakChain();
+            openInsanity.ClearAggregates();
+            openInsanity.BreakChain();
+            openIntensity.ClearAggregates();
+            openIntensity.BreakChain();
+            openPrevSlot = long.MinValue;
         }
 
         int CloseWindow(string[] lines, int count, ref int emptyWindows)
@@ -343,21 +435,41 @@ namespace CEGACompany
             LastCoverage = line;
             if (captured == 0) emptyWindows++;
             if (!(captured == 0 && emptyWindows > 4) && count < lines.Length) lines[count++] = line;
-            OpenCaptured = 0;
-            OpenMissed = 0;
-            OpenValid = 0;
+            if (count < lines.Length) lines[count++] = GateLine();
+            if (emitRound && count < lines.Length) lines[count++] = RoundLine();
+            ResetOpen();
             return count;
         }
 
-        static string CoverageLine(int expected, int captured, int missed, int valid)
+        string CoverageLine(int expected, int captured, int missed, int valid)
         {
             string sampling = expected == 0 ? "null" : HorrorScale.Num4(captured / (double)expected);
             string source = captured == 0 ? "null" : HorrorScale.Num4(valid / (double)captured);
             string total = expected == 0 ? "null" : HorrorScale.Num4(valid / (double)expected);
-            return "CEGA outcome: Horror.IntensityWindow op=horror-window stage=coverage reason=observed_context expectedSamples=" + expected.ToString()
-                + " captured=" + captured.ToString() + " missed=" + missed.ToString()
+            long start = OriginMs + WindowIndex * 15000;
+            return "CEGA outcome: Horror.IntensityWindow op=horror-window stage=aggregate reason=observed_context windowId=" + WindowIndex.ToString()
+                + " windowStartMs=" + start.ToString() + " windowEndMs=" + (start + 15000).ToString()
+                + " expectedSamples=" + expected.ToString() + " captured=" + captured.ToString() + " missed=" + missed.ToString()
                 + " samplingCoverage=" + sampling + " sourceCoverage=" + source + " totalCoverage=" + total
-                + " fearValid=" + valid.ToString();
+                + " fearValid=" + valid.ToString()
+                + " fearStart=" + Point(openFear.Has, openFear.Start) + " fearEnd=" + Point(openFear.Has, openFear.End)
+                + " fearMin=" + Point(openFear.Has, openFear.Min) + " fearMax=" + Point(openFear.Has, openFear.Max)
+                + " fearMean=" + Mean(openFear) + " fearRise=" + HorrorScale.Num(openFear.Rise) + " fearDecay=" + HorrorScale.Num(openFear.Decay)
+                + " insanityStart=" + Point(openInsanity.Has, openInsanity.Start) + " insanityEnd=" + Point(openInsanity.Has, openInsanity.End)
+                + " insanityMean=" + Mean(openInsanity)
+                + " intensityMean=" + Mean(openIntensity) + " intensityMax=" + Point(openIntensity.Has, openIntensity.Max);
+        }
+
+        static string Mean(MoodSeries series)
+        {
+            if (!series.Has || series.Valid <= 0) return "null";
+            return Point(true, series.Sum / series.Valid);
+        }
+
+        static string Point(bool has, float value)
+        {
+            if (!has || float.IsNaN(value)) return "null";
+            return HorrorScale.Num(value);
         }
 
         public static bool ShouldRead(bool horrorOn, bool report) { return horrorOn || report; }

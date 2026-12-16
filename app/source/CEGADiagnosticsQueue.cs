@@ -198,7 +198,7 @@ namespace CEGACompany
 
         static bool MoodField(string key)
         {
-            if (key.StartsWith("fear", StringComparison.Ordinal) || key.StartsWith("insanity", StringComparison.Ordinal)) return true;
+            if (key.StartsWith("fear", StringComparison.Ordinal) || key.StartsWith("insanity", StringComparison.Ordinal) || key.StartsWith("intensity", StringComparison.Ordinal)) return true;
             return key == "attribution" || key == "context" || key == "expectedSamples" || key == "from"
                 || key == "landingGrace" || key == "onShip" || key == "underAttack" || key == "recentDamage"
                 || key == "cooldown" || key == "sourceUnavailable" || key == "belowThreshold" || key == "noCandidate"

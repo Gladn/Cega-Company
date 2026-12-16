@@ -50,7 +50,8 @@ namespace CEGACompany
             if (VoicePolicy.VoiceMatch.Scale(float.NaN, 1f, true, true).Reason != "invalid") return Fail("nan");
             if (VoicePolicy.Profile("PufferAI") != "Neutral" || VoicePolicy.Profile("BlobThing") == "Slime") return Fail("silent boundary");
             VoicePolicy.VoiceAdmission gate = new VoicePolicy.VoiceAdmission();
-            if (!gate.Admit(1, 0, true) || gate.Admit(1, 1000, false) || !gate.Admit(1, 1000, true)) return Fail("a dead registration blocked the living speaker");
+            if (!gate.Admit(1, 1, 0, true) || gate.Admit(2, 1, 10, true) || !gate.Admit(1, 1, 10, true)) return Fail("two living speakers both won the slot");
+            if (gate.Admit(1, 1, 20, false) || !gate.Admit(2, 1, 30, true)) return Fail("a dead registration blocked the living speaker");
             if (VoicePolicy.Earlier(40f, 8f) != 8f || VoicePolicy.Earlier(6f, 8f) != 6f) return Fail("retry did not beat the long due");
             int[] ids = { 1, 2, 3 };
             float[] due = { 0f, 0f, 10f };
@@ -61,6 +62,12 @@ namespace CEGACompany
             if (VoicePolicy.ChooseSample(true, true, false, false) != "library") return Fail("library lost to the original");
             float[] quietTone = Wave(0.02f, 8000);
             float[] normalTone = Wave(0.12f, 8000);
+            float[] square = Square(0.2f, 8000);
+            float squarePeak;
+            float squareRms;
+            string squareActivity;
+            VoicePolicy.VoicePlayback.Analyze(square, 1, 8000, out squarePeak, out squareRms, out squareActivity);
+            if (squareActivity == "plausible" || VoicePolicy.VoicePlayback.Prepare(square, 8000, 0f, false, false, true, true).Start) return Fail("a square wave counted as speech");
             if (VoicePolicy.VoicePlayback.Prepare(Tone(0.02f, 8000), 8000, 1f, true, false, true, true).Start) return Fail("constant level counted as speech");
             VoicePolicy.VoicePlayback.Plan host = VoicePolicy.VoicePlayback.Prepare(quietTone, 8000, 0f, true, false, true, true);
             VoicePolicy.VoicePlayback.Plan client = VoicePolicy.VoicePlayback.Prepare(quietTone, 8000, 0f, true, false, true, true);
@@ -78,6 +85,18 @@ namespace CEGACompany
         }
 
         static float[] Wave(float amplitude, int count)
+        {
+            float[] pcm = new float[count];
+            float span = count < 2 ? 1f : count - 1;
+            for (int i = 0; i < pcm.Length; i++)
+            {
+                float envelope = 0.25f + 0.75f * (i / span);
+                pcm[i] = ((i & 1) == 0 ? amplitude : -amplitude) * envelope;
+            }
+            return pcm;
+        }
+
+        static float[] Square(float amplitude, int count)
         {
             float[] pcm = new float[count];
             for (int i = 0; i < pcm.Length; i++) pcm[i] = (i & 1) == 0 ? amplitude : -amplitude;

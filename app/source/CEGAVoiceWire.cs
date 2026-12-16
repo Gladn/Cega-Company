@@ -320,8 +320,14 @@ namespace CEGACompany
             int free = -1;
             for (int i = 0; i < table.Length; i++)
             {
-                if (table[i].Peer == peer && table[i].Epoch == epoch)
+                if (table[i].Peer == peer)
                 {
+                    if (table[i].Epoch != epoch)
+                    {
+                        table[i].Epoch = epoch;
+                        table[i].Count = 1;
+                        return true;
+                    }
                     if (table[i].Count >= RequestLimit) return false;
                     table[i].Count++;
                     return true;
@@ -359,6 +365,7 @@ namespace CEGACompany
         {
             public ulong Actor;
             public int Instance;
+            public int Generation;
             public float ReboundAt;
             public bool Live;
         }
@@ -372,15 +379,16 @@ namespace CEGACompany
 
         internal static void Clear() { used = 0; actorCount = 0; }
 
-        internal static string Claim(ulong actor, int instance, float started, float now)
+        internal static string Claim(ulong actor, int instance, int generation, float now)
         {
             for (int i = 0; i < actorCount; i++)
             {
                 if (!actors[i].Live || actors[i].Actor != actor) continue;
-                if (actors[i].Instance != instance && started < actors[i].ReboundAt) return "stale_actor";
                 if (actors[i].Instance != instance)
                 {
+                    if (generation <= actors[i].Generation) return "stale_actor";
                     actors[i].Instance = instance;
+                    actors[i].Generation = generation;
                     actors[i].ReboundAt = now;
                 }
                 return null;
@@ -388,6 +396,7 @@ namespace CEGACompany
             if (actorCount == Max) return "ledger_full";
             actors[actorCount].Actor = actor;
             actors[actorCount].Instance = instance;
+            actors[actorCount].Generation = generation;
             actors[actorCount].ReboundAt = now;
             actors[actorCount].Live = true;
             actorCount++;

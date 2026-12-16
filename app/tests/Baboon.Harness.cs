@@ -77,7 +77,8 @@ static class BaboonHarness
 
         Assert(BaboonFearMath.Due(1f, 2f, 0f, true), "Entering retreat waited for the route timer.");
         Assert(!BaboonFearMath.Due(1f, 2f, 1f, false), "A tiny goal shift requested another path.");
-        Assert(BaboonFearMath.Due(1f, 2f, 4f, false), "A two metre shift kept the old path.");
+        Assert(!BaboonFearMath.Due(1f, 2f, 4f, false), "A two metre shift ignored the route cooldown.");
+        Assert(BaboonFearMath.PathRead(false, 1, true) == "path_partial", "A partial path counted as retreat.");
         Assert(BaboonFearMath.Step(10f) == 1f && BaboonFearMath.Step(0.25f) == 0.25f, "A long pause was integrated in full.");
 
         BaboonVoiceTuning broken = BaboonVoiceTuning.Stock();
