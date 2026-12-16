@@ -158,6 +158,16 @@ namespace CEGACompany
             return TechnicalReason(facts) == null;
         }
 
+        public static string RenderStage(bool cullReturned, bool renderBegan, bool renderEnded, bool sameTexture, float ageSeconds, float maxAgeSeconds)
+        {
+            if (!cullReturned) return "cull_not_called";
+            if (!renderBegan) return "render_not_observed";
+            if (!renderEnded) return "render_end_missing";
+            if (ageSeconds > maxAgeSeconds) return "render_stale";
+            if (!sameTexture) return "texture_replaced";
+            return "hdrp_callback";
+        }
+
         public static bool IsFaceBone(string name)
         {
             if (string.IsNullOrEmpty(name)) return false;

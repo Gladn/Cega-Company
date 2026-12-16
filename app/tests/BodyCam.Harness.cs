@@ -67,6 +67,12 @@ static class BodyCamHarness
         string missingTexture = BodyCamFeed.Readiness(true, true, false, true);
         Assert(missingTexture == BodyCamFeed.Readiness(true, true, false, true) && missingTexture == "texture_missing", "The same camera state had two names");
         Assert(BodyCamFeed.KeepRenderers(4, 1, true) == 3 && BodyCamFeed.KeepRenderers(4, 1, false) == 0, "A destroyed target kept its renderer list");
+        Assert(BodyCamFeed.RenderStage(false, false, false, true, 0f, 1f) == "cull_not_called", "A missing cull looked rendered");
+        Assert(BodyCamFeed.RenderStage(true, false, false, true, 0f, 1f) == "render_not_observed", "Culling alone counted as a frame");
+        Assert(BodyCamFeed.RenderStage(true, true, false, true, 0f, 1f) == "render_end_missing", "A begin without an end counted as a frame");
+        Assert(BodyCamFeed.RenderStage(true, true, true, true, 2f, 1f) == "render_stale", "An old callback counted as the current frame");
+        Assert(BodyCamFeed.RenderStage(true, true, true, false, 0f, 1f) == "texture_replaced", "A replaced texture counted as the same feed");
+        Assert(BodyCamFeed.RenderStage(true, true, true, true, 0.2f, 1f) == "hdrp_callback", "The HDRP callback was not recognized");
         Assert(BodyCamFeed.SafeTargetLabel(false) == "target_missing", "A missing target exposed its name");
         RecoveryDispatch repair = new RecoveryDispatch();
         for (int i = 0; i < 6; i++)

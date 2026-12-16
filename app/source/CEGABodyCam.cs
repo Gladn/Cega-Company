@@ -108,8 +108,19 @@ namespace CEGACompany
             harmony = new Harmony("cega.company.bodycam");
             try
             {
-            if (culling != null) harmony.Patch(culling, transpiler: new HarmonyMethod(typeof(BodyCam), "GuardCullingName"));
+            if (culling != null)
+            {
+                harmony.Patch(culling, transpiler: new HarmonyMethod(typeof(BodyCam), "GuardCullingName"), finalizer: new HarmonyMethod(typeof(BodyCam), "ContinueAfterDestroyedTarget"));
+            }
             else if (telemetry != null) telemetry.LogInfo("CEGA outcome: BodyCam.RenderStatus op=cam-cull stage=unsupported reason=compatibility_unsupported");
+            MethodInfo cullHook = AccessTools.Method(component, "BeforeCullingAnyCamera");
+            MethodInfo beginHook = AccessTools.Method(component, "BeforeRenderingAnyCamera");
+            MethodInfo endHook = AccessTools.Method(component, "AfterRenderingAnyCamera");
+            if (cullHook != null) harmony.Patch(cullHook, postfix: new HarmonyMethod(typeof(BodyCam), "ObserveCull"));
+            if (beginHook != null) harmony.Patch(beginHook, postfix: new HarmonyMethod(typeof(BodyCam), "ObserveBegin"));
+            if (endHook != null) harmony.Patch(endHook, postfix: new HarmonyMethod(typeof(BodyCam), "ObserveEnd"));
+            if ((cullHook == null || beginHook == null || endHook == null) && telemetry != null)
+                telemetry.LogInfo("CEGA outcome: BodyCam.RenderStatus op=cam-render stage=unsupported reason=callback_missing");
             harmony.Patch(place, postfix: new HarmonyMethod(typeof(BodyCam), "UseLargeRightMonitor"));
             Type antenna = AccessTools.TypeByName("OpenBodyCams.EnableMainBodyCam");
             MethodInfo stored = antenna == null ? null : AccessTools.Method(antenna, "OnDisable");
@@ -271,11 +282,18 @@ namespace CEGACompany
                 string reason = BodyCamFeed.TechnicalReason(observed);
                 Cam("BodyCam.TextureStatus", observed.TextureCreated ? "ready" : "failed", observed.TextureCreated ? "present" : "texture_not_created");
                 Cam("BodyCam.BindingResult", observed.TextureMatches && observed.MaterialMatches ? "applied" : "failed", observed.TextureMatches ? "match" : "texture_mismatch");
-                if (reason == null)
+                string picture = CurrentRenderStage(cam);
+                if (reason == null && picture == "hdrp_callback")
                 {
                     repair.Series.Succeed();
                     failedRecovers = 0;
-                    Cam("BodyCam.RecoverResult", "partial", "render_not_observed");
+                    Cam("BodyCam.RecoverResult", "rendered", "hdrp_callback");
+                }
+                else if (reason == null)
+                {
+                    string waiting = repair.Series.Fail(now);
+                    failedRecovers = repair.Series.Attempts;
+                    Cam("BodyCam.RecoverResult", waiting, picture);
                 }
                 else
                 {
@@ -382,6 +400,49 @@ namespace CEGACompany
         static string SafeName(UnityEngine.Object target)
         {
             return BodyCamFeed.SafeTargetLabel(target != null);
+        }
+
+        static Exception ContinueAfterDestroyedTarget(Exception __exception)
+        {
+            if (!(__exception is NullReferenceException)) return __exception;
+            if (telemetry != null) telemetry.LogWarning("CEGA outcome: BodyCam.CullingStatus op=cam-cull stage=continued reason=destroyed_target");
+            return null;
+        }
+
+        static bool sawCull;
+        static bool sawBegin;
+        static bool sawEnd;
+        static int sawTexture;
+        static float sawAt;
+
+        static Camera MainLens()
+        {
+            Behaviour cam = mainBodyCam == null ? null : mainBodyCam.GetValue(null) as Behaviour;
+            if (cam == null || cameraLens == null) return null;
+            return cameraLens.GetValue(cam) as Camera;
+        }
+
+        static void Observe(Camera camera, int step)
+        {
+            Camera lens = MainLens();
+            if (camera == null || lens == null || !ReferenceEquals(camera, lens)) return;
+            if (step == 1) sawCull = true;
+            else if (step == 2) sawBegin = true;
+            else sawEnd = true;
+            sawTexture = camera.targetTexture == null ? 0 : camera.targetTexture.GetInstanceID();
+            sawAt = Time.unscaledTime;
+        }
+
+        static void ObserveCull(Camera camera) { Observe(camera, 1); }
+        static void ObserveBegin(Camera camera) { Observe(camera, 2); }
+        static void ObserveEnd(Camera camera) { Observe(camera, 4); }
+
+        static string CurrentRenderStage(Behaviour receiver)
+        {
+            Camera lens = cameraLens == null || receiver == null ? null : cameraLens.GetValue(receiver) as Camera;
+            int texture = lens != null && lens.targetTexture != null ? lens.targetTexture.GetInstanceID() : 0;
+            float age = sawAt <= 0f ? 999f : Time.unscaledTime - sawAt;
+            return BodyCamFeed.RenderStage(sawCull, sawBegin, sawEnd, texture != 0 && texture == sawTexture, age, 1f);
         }
 
         static void PrepareCulling(object __instance)

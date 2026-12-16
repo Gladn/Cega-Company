@@ -100,8 +100,8 @@ FAIL: расхождение в одном раунде. Разные этапы
 
 ### RV-CAM-01 — Правый монитор
 Связанные ID: LOGRUN-08, RT-11
-Implementation: PARTIAL (слот готов только при совпадении текстуры; шесть отказов дают один `BodyCam.RecoveryExhausted` и не перезапускают серию через 30 с); fixture: PASS политики (`BodyCam.Tests.ps1`); telemetry: PARTIAL; runtime: WAITING_GAMEPLAY_LOGS
-`Recovered` не пишется. Отсутствие приёмника расходует бюджет. Картинка по-прежнему только ручная. `frameAvailability` остаётся неизвестной без GPU readback.
+Implementation: PARTIAL (слот готов только при совпадении текстуры; шесть отказов дают один `BodyCam.RecoveryExhausted` и не перезапускают серию через 30 с; `hdrp_callback` означает, что три хука OpenBodyCams вернулись для камеры монитора и той же `RenderTexture` не старше 1 с); fixture: PASS политики (`BodyCam.Tests.ps1`, стадии `cull_not_called` / `render_not_observed` / `render_end_missing` / `render_stale` / `texture_replaced` / `hdrp_callback`); telemetry: PARTIAL; runtime: WAITING_GAMEPLAY_LOGS
+`Recovered` не пишется. Отсутствие приёмника расходует бюджет. `hdrp_callback` не доказывает ненулевые пиксели. Игровая приёмка: на корабле правый монитор показывает живого игрока или зрителя, в логе есть `BodyCam.RecoverResult stage=rendered reason=hdrp_callback`, и нет `NullReferenceException` из `ApplyCullingOverrides`.
 
 ### RV-API-01 — Живой архив
 Связанные ID: GAME-10, LOGRUN-07
