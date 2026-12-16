@@ -99,6 +99,15 @@ namespace CEGACompany
             if (VoiceEpoch.Decide(clientEpoch, previousEpoch) != "stale_epoch") return Fail("old round");
             byte[] epochPacket = VoiceWire.EpochPacket(sharedEpoch);
             if (VoiceWire.Reject(epochPacket) != null || VoiceWire.ReadEpoch(epochPacket) != sharedEpoch) return Fail("epoch packet");
+            byte[] request = VoiceWire.EpochRequestPacket();
+            if (VoiceWire.Reject(request) != null) return Fail("epoch request");
+            EpochReply[] replies = new EpochReply[2];
+            if (!EpochSync.AllowRequest(0) || !EpochSync.AllowReply(replies, 9UL, sharedEpoch)) return Fail("late epoch");
+            if (!EpochSync.AllowReply(replies, 9UL, sharedEpoch) || EpochSync.AllowReply(replies, 9UL, sharedEpoch)) return Fail("epoch retry cap");
+            EpochSync.Forget(replies, 9UL);
+            if (!EpochSync.AllowReply(replies, 9UL, sharedEpoch)) return Fail("reconnect epoch");
+            int adopted = VoiceEpoch.Adopt(1, sharedEpoch);
+            if (VoiceEpoch.Decide(adopted, sharedEpoch) != null) return Fail("adopted epoch");
             Console.WriteLine("PASS");
             return 0;
         }

@@ -207,7 +207,8 @@ namespace CEGACompany
             if (quitting || mainBodyCam == null) return;
             bool manual = (reasons & 1) != 0;
             float now = Time.unscaledTime;
-            if (!repair.Admit(manual ? "switch" : "recover", manual, true, "feed", camGeneration, now))
+            Behaviour known = mainBodyCam == null ? null : mainBodyCam.GetValue(null) as Behaviour;
+            if (!repair.Admit(manual ? "switch" : "recover", manual, true, ObserveFingerprint(known), camGeneration, now))
             {
                 if (repair.Series.Exhausted && !repair.Series.TerminalNoted)
                 {
@@ -355,6 +356,18 @@ namespace CEGACompany
             if (telemetry != null) telemetry.LogInfo("CEGA outcome: " + type + " op=cam-" + recoverOp.ToString() + " stage=" + stage + " reason=" + reason);
         }
 
+        static string ObserveFingerprint(Behaviour cam)
+        {
+            if (cam == null) return BodyCamFeed.Readiness(false, false, false, false);
+            object lensObject = cameraLens == null ? null : cameraLens.GetValue(cam);
+            Camera lens = lensObject as Camera;
+            Renderer wall = null;
+            Component component = cam as Component;
+            if (component != null) wall = component.GetComponent<Renderer>();
+            if (wall == null && monitorRenderer != null) wall = monitorRenderer.GetValue(cam) as Renderer;
+            return BodyCamFeed.Readiness(true, cam.enabled, lens != null && lens.targetTexture != null, wall != null);
+        }
+
         static BodyCamFeed.ObservedFeed ReadObserved(Behaviour cam, FeedTarget feed, PlayerControllerB desired)
         {
             BodyCamFeed.ObservedFeed observed = new BodyCamFeed.ObservedFeed();
@@ -487,7 +500,7 @@ namespace CEGACompany
             if (quitting || !ReferenceEquals(__instance, replacedCamera.GetValue(null))) return;
             Behaviour cam = mainBodyCam.GetValue(null) as Behaviour;
             FeedTarget feed;
-            if (cam != null && feeds.TryGetValue(cam, out feed) && feed.LargeMonitor != null && repair.Admit("ship", false, true, "feed", camGeneration, Time.unscaledTime))
+            if (cam != null && feeds.TryGetValue(cam, out feed) && feed.LargeMonitor != null && repair.Admit("ship", false, true, ObserveFingerprint(cam), camGeneration, Time.unscaledTime))
             {
                 CheckMainMonitor(cam, feed);
                 BodyCamFeed.ObservedFeed observed = ReadObserved(cam, feed, feed.Player);
@@ -526,7 +539,7 @@ namespace CEGACompany
                 Camera watch = cameraLens == null ? null : cameraLens.GetValue(cam) as Camera;
                 Renderer wallWatch = (cam as Component).GetComponent<Renderer>();
                 bool broken = !cam.enabled || watch == null || watch.targetTexture == null || wallWatch == null;
-                string fingerprint = !cam.enabled ? "receiver_off" : watch == null || watch.targetTexture == null ? "texture_missing" : wallWatch == null ? "renderer_missing" : "ready";
+                string fingerprint = ObserveFingerprint(cam);
                 if (repair.Admit("watchdog", false, broken, fingerprint, camGeneration, Time.unscaledTime))
                 {
                     CheckMainMonitor(cam, feed);
@@ -536,7 +549,7 @@ namespace CEGACompany
                     if (telemetry != null) telemetry.LogInfo("CEGA outcome: BodyCam.RecoverResult op=cam-" + recoverOp.ToString() + " stage=" + outcome + " reason=" + (BodyCamFeed.TechnicalReason(observed) ?? "ready") + " trigger=watchdog camera=" + (watch != null && watch.enabled ? "enabled" : "disabled"));
                 }
                 else if (!broken)
-                    repair.Admit("watchdog", false, false, "ready", camGeneration, Time.unscaledTime);
+                    repair.Admit("watchdog", false, false, ObserveFingerprint(cam), camGeneration, Time.unscaledTime);
             }
             feed.Player = currentPlayer.GetValue(cam) as PlayerControllerB;
             if (ShouldClearInvalid(feed.Player) && (bool)forceInvalid.GetValue(cam, null))

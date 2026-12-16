@@ -33,6 +33,8 @@ namespace CEGACompany
         ConfigEntry<bool> routeSteering;
         Harmony harmony;
         AudioSource[] voices;
+        bool[] leasePlaying;
+        bool[] leasePresent;
         GameObject rig;
         GameObject phantom;
         Material[] ownedMaterials;
@@ -274,16 +276,14 @@ namespace CEGACompany
                 pendingClip = null;
                 pendingEnemy = null;
             }
-            if (leases != null && voices != null)
+            if (leases != null && voices != null && leasePlaying != null && leasePresent != null && leasePlaying.Length == voices.Length)
             {
-                bool[] playing = new bool[voices.Length];
-                bool[] present = new bool[voices.Length];
                 for (int i = 0; i < voices.Length; i++)
                 {
-                    present[i] = voices[i] != null;
-                    playing[i] = present[i] && voices[i].isPlaying;
+                    leasePresent[i] = voices[i] != null;
+                    leasePlaying[i] = leasePresent[i] && voices[i].isPlaying;
                 }
-                AudioLeaseBook.ServiceResult serviced = leases.Service(now, playing, present);
+                AudioLeaseBook.ServiceResult serviced = leases.Service(now, leasePlaying, leasePresent);
                 if (serviced.Completed > 0 || serviced.Expired > 0 || serviced.Cancelled > 0)
                     Logger.LogInfo("CEGA outcome: Horror.Started op=horror-lease stage=done plannedPulses=" + serviced.Planned.ToString() + " actualPulses=" + serviced.Actual.ToString() + " completed=" + serviced.Completed.ToString() + " cancelled=" + serviced.Cancelled.ToString() + " expired=" + serviced.Expired.ToString() + " poolCapacity=" + voices.Length.ToString() + " held=" + serviced.Held.ToString() + " free=" + serviced.Free.ToString());
             }
@@ -1366,6 +1366,8 @@ namespace CEGACompany
             rig = new GameObject("CEGA Uncanny");
             DontDestroyOnLoad(rig);
             voices = new AudioSource[4];
+            leasePlaying = new bool[voices.Length];
+            leasePresent = new bool[voices.Length];
             for (int i = 0; i < voices.Length; i++)
             {
                 GameObject child = new GameObject("CEGA Uncanny Voice");

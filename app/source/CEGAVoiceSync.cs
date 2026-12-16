@@ -32,6 +32,8 @@ namespace CEGACompany
         private static bool roundKnown;
         private static bool roundLanded;
         private static int epochPublished = -1;
+        private static int epochAsks;
+        private static readonly EpochReply[] epochReplies = new EpochReply[16];
         private static int voiceSyncOp;
         private static ManualLogSource log;
 
@@ -80,6 +82,7 @@ namespace CEGACompany
                 announced = false;
                 roundKnown = false;
                 epochPublished = -1;
+                epochAsks = 0;
                 if (manager.IsServer) VoiceLibrary.NoteEpoch(VoiceEpoch.Advance(VoiceLibrary.SharedEpoch));
             }
             if (handled != manager.CustomMessagingManager)
@@ -92,6 +95,7 @@ namespace CEGACompany
                 manager.CustomMessagingManager.RegisterNamedMessageHandler(MessageName, OnMessage);
                 handled = manager.CustomMessagingManager;
                 announced = false;
+                epochAsks = 0;
             }
             if (manager.IsServer)
             {
@@ -114,6 +118,10 @@ namespace CEGACompany
                     PublishEpoch(manager);
                     epochPublished = VoiceLibrary.SharedEpoch;
                 }
+            }
+            if (!manager.IsServer && handled != null && EpochSync.AllowRequest(epochAsks) && (epochAsks == 0 || VoiceLibrary.SharedEpoch == 0))
+            {
+                if (Send(manager, NetworkManager.ServerClientId, VoiceWire.EpochRequestPacket())) epochAsks++;
             }
             if (!manager.IsServer && !announced && VoiceLibrary.LocalPeer != null && VoiceLibrary.LocalPeer.Length > 0)
             {
@@ -150,12 +158,14 @@ namespace CEGACompany
             Drain();
             PlaybackLedger.Clear();
             lobbyGeneration++;
+            epochAsks = 0;
         }
 
         private static void OnClientJoined(ulong clientId)
         {
             NetworkManager manager = boundManager;
             if (manager == null || !manager.IsServer || clientId == manager.LocalClientId || VoiceLibrary.SharedEpoch <= 0) return;
+            EpochSync.Forget(epochReplies, clientId);
             Send(manager, clientId, VoiceWire.EpochPacket(VoiceLibrary.SharedEpoch));
         }
 
@@ -173,6 +183,7 @@ namespace CEGACompany
         private static void OnClientLeft(ulong clientId)
         {
             VoiceLibrary.ForgetClient(clientId);
+            EpochSync.Forget(epochReplies, clientId);
             DropSender(clientId);
             outbound.CancelPeer(clientId);
         }
@@ -298,6 +309,13 @@ namespace CEGACompany
             if (available <= 0 || available > MaxPacket) return;
             byte[] payload = new byte[available];
             reader.ReadBytesSafe(ref payload, payload.Length, 0);
+            if (payload.Length >= 2 && payload[1] == 5)
+            {
+                NetworkManager current = NetworkManager.Singleton;
+                if (current != null && current.IsServer && VoiceWire.Reject(payload) == null && EpochSync.AllowReply(epochReplies, sender, VoiceLibrary.SharedEpoch))
+                    Send(current, sender, VoiceWire.EpochPacket(VoiceLibrary.SharedEpoch));
+                return;
+            }
             if (payload.Length >= 2 && payload[1] == 4)
             {
                 if (sender != NetworkManager.ServerClientId) return;

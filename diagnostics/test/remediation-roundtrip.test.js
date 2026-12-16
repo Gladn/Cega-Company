@@ -86,6 +86,19 @@ test('a typed outcome survives the local API, SQLite and ZIP', async () => {
     } else {
       assert.equal(savedText.includes('price_mismatch'), true)
       assert.equal(savedText.includes('bait-1'), true)
+      const readDetail = (event) => typeof event.detail === 'string' ? JSON.parse(event.detail) : event.detail
+      const lease = saved.events.map(readDetail).find((detail) => detail && detail.operationId === 'horror-lease')
+      const voice = saved.events.map(readDetail).find((detail) => detail && detail.operationId === 'voice-7')
+      assert.equal(lease.plannedPulses, 4)
+      assert.equal(lease.actualPulses, 4)
+      assert.equal(lease.completed, 1)
+      assert.equal(lease.cancelled, 0)
+      assert.equal(lease.expired, 0)
+      assert.equal(lease.poolCapacity, 4)
+      assert.equal(lease.held, 0)
+      assert.equal(lease.free, 4)
+      assert.equal(voice.packetEpoch, 1)
+      assert.equal(voice.currentEpoch, 2)
     }
     const zip = await fetch(base + '/api/v1/admin/sessions/archive.zip', {
       headers: { authorization: 'Bearer ' + adminToken }
@@ -94,7 +107,12 @@ test('a typed outcome survives the local API, SQLite and ZIP', async () => {
     const files = await extract(Buffer.from(await zip.arrayBuffer()))
     const lines = [...files.values()].filter((text) => text.includes(marker))
     assert.equal(lines.length > 0, true)
-    assert.equal(lines.join('\n').includes('76561198000000000'), false)
+    const archive = lines.join('\n')
+    assert.equal(archive.includes('76561198000000000'), false)
+    if (process.env.CEGA_CSHARP_BATCH) {
+      assert.equal(archive.includes('plannedPulses'), true)
+      assert.equal(archive.includes('currentEpoch'), true)
+    }
   } finally {
     await new Promise((resolve) => server.close(resolve))
     store.close()

@@ -268,3 +268,9 @@
 | G3 | GO для кода. Успешный readback не тратит серию отказов. |
 | G4 | NO-GO. Пул звуков обслуживается, шкалы страха и разные визуалы не подтверждены игрой. |
 | G5 | GO для фикстуры outbox. Живой архив не смотрелся. |
+
+## CI `6aa80c7` и финальная проверка
+
+На SHA `6aa80c784b124281299b34b797bfd3edddc4842a` прошли Gameplay `49722406127`, Diagnostics `49722417926` и Installer `49722421969`. Publish и deploy в Diagnostics были skipped. Игровые карточки RV не переведены в пройденные.
+
+Следующий коммит добавляет в контракт `plannedPulses`, `actualPulses`, `completed`, `cancelled`, `expired`, `poolCapacity`, `held`, `free`, `packetEpoch` и `currentEpoch`, повторный запрос эпохи после поздней регистрации и reconnect, один fingerprint камеры для recover, watchdog и ship, и постоянные буферы lease. G0 этого коммита подтверждается только его собственными тремя workflow. Push не деплоит.

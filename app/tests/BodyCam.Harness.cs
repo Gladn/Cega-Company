@@ -60,18 +60,20 @@ static class BodyCamHarness
         Assert(success.Finish(false, 0f) == "failed" && success.Series.Attempts == 1, "A failed watchdog did not spend one attempt");
         Assert(success.Admit("watchdog", false, true, "texture_missing", 1, 20f), "A later break was blocked");
         Assert(success.Finish(true, 20f) == "succeeded" && success.Series.Attempts == 0, "A confirmed repair kept the failure");
+        string missingTexture = BodyCamFeed.Readiness(true, true, false, true);
+        Assert(missingTexture == BodyCamFeed.Readiness(true, true, false, true) && missingTexture == "texture_missing", "The same camera state had two names");
         RecoveryDispatch repair = new RecoveryDispatch();
         for (int i = 0; i < 6; i++)
         {
-            Assert(repair.Admit("recover", false, true, "feed", 1, i * 20f), "Failure " + i + " enters the series");
+            Assert(repair.Admit("recover", false, true, missingTexture, 1, i * 20f), "Failure " + i + " enters the series");
             repair.Finish(false, i * 20f);
         }
         int heavy = repair.Heavy;
         string[] triggers = { "recover", "watchdog", "ship" };
-        for (int i = 0; i < 1000; i++) Assert(!repair.Admit(triggers[i % 3], false, true, "feed", 1, 1000f), "A callback name restarted recovery");
+        for (int i = 0; i < 1000; i++) Assert(!repair.Admit(triggers[i % 3], false, true, missingTexture, 1, 1000f), "A callback name restarted recovery");
         Assert(repair.Heavy == heavy, "Exhausted watchdog still repaired");
-        Assert(repair.Admit("switch", true, true, "feed", 1, 1000f), "Manual switch stays available");
-        Assert(repair.Admit("watchdog", false, true, "receiver-arrived", 1, 1000f), "A new receiver starts a new series");
+        Assert(repair.Admit("switch", true, true, missingTexture, 1, 1000f), "Manual switch stays available");
+        Assert(repair.Admit("watchdog", false, true, BodyCamFeed.Readiness(true, false, false, true), 1, 1000f), "A real readiness change did not start a new series");
         Console.WriteLine("PASS: body cam stays on another player and keeps a mimic's suit in frame.");
     }
 

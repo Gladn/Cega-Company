@@ -183,12 +183,18 @@ namespace CEGACompany
                 || key == "pack" || key == "price" || key == "profile" || key == "entity"
                 || key == "slot" || key == "texture" || key == "sound" || key == "level"
                 || key == "gate" || key == "attempts" || key == "complete" || key == "chunks"
-                || key == "action" || key == "enemyType" || key == "version" || key == "pulses" || key == "sourceKind";
+                || key == "action" || key == "enemyType" || key == "version" || key == "pulses" || key == "sourceKind"
+                || key == "plannedPulses" || key == "actualPulses" || key == "completed" || key == "cancelled"
+                || key == "expired" || key == "poolCapacity" || key == "held" || key == "free"
+                || key == "packetEpoch" || key == "currentEpoch";
         }
 
         static bool IsWholeNumber(string key, string value)
         {
-            if (key != "attempts" && key != "pulses" && key != "chunks" && key != "peers" && key != "price" && key != "pack") return false;
+            if (key != "attempts" && key != "pulses" && key != "chunks" && key != "peers" && key != "price" && key != "pack"
+                && key != "plannedPulses" && key != "actualPulses" && key != "completed" && key != "cancelled"
+                && key != "expired" && key != "poolCapacity" && key != "held" && key != "free"
+                && key != "packetEpoch" && key != "currentEpoch") return false;
             if (string.IsNullOrEmpty(value) || (value.Length > 1 && value[0] == '0')) return false;
             for (int i = 0; i < value.Length; i++) if (value[i] < '0' || value[i] > '9') return false;
             return true;

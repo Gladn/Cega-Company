@@ -112,6 +112,14 @@ namespace CEGACompany
             return null;
         }
 
+        public static string Readiness(bool receiverPresent, bool cameraEnabled, bool textureReady, bool rendererReady)
+        {
+            if (!receiverPresent || !cameraEnabled) return "receiver_off";
+            if (!textureReady) return "texture_missing";
+            if (!rendererReady) return "renderer_missing";
+            return "ready";
+        }
+
         public static bool TechnicalHealthy(ObservedFeed facts)
         {
             return TechnicalReason(facts) == null;

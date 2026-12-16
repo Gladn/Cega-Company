@@ -42,6 +42,14 @@ namespace CEGACompany
             return packet;
         }
 
+        internal static byte[] EpochRequestPacket()
+        {
+            byte[] packet = new byte[4];
+            packet[0] = 1;
+            packet[1] = 5;
+            return packet;
+        }
+
         internal static int ReadEpoch(byte[] packet)
         {
             if (packet == null || packet.Length < 8 || packet[1] != 4) return 0;
@@ -90,6 +98,7 @@ namespace CEGACompany
             if (packet[0] == 1 && kind == 3) return "protocol_incompatible";
             if (kind == 1) return packet[0] == 1 ? null : "protocol_incompatible";
             if (kind == 4) return packet[0] == 1 && packet.Length >= 8 ? null : "malformed_header";
+            if (kind == 5) return packet[0] == 1 && packet.Length >= 4 ? null : "malformed_header";
             if (kind == 2)
             {
                 if (packet[0] != 1 || packet.Length < 20) return "malformed_header";
@@ -286,6 +295,50 @@ namespace CEGACompany
             if (currentEpoch <= 0) return "epoch_unknown";
             if (packetEpoch != currentEpoch) return "stale_epoch";
             return null;
+        }
+    }
+
+    internal struct EpochReply
+    {
+        internal ulong Peer;
+        internal int Epoch;
+        internal int Count;
+    }
+
+    internal static class EpochSync
+    {
+        internal const int RequestLimit = 2;
+
+        internal static bool AllowRequest(int sent)
+        {
+            return sent >= 0 && sent < RequestLimit;
+        }
+
+        internal static bool AllowReply(EpochReply[] table, ulong peer, int epoch)
+        {
+            if (table == null || peer == 0UL || epoch <= 0) return false;
+            int free = -1;
+            for (int i = 0; i < table.Length; i++)
+            {
+                if (table[i].Peer == peer && table[i].Epoch == epoch)
+                {
+                    if (table[i].Count >= RequestLimit) return false;
+                    table[i].Count++;
+                    return true;
+                }
+                if (table[i].Peer == 0UL && free < 0) free = i;
+            }
+            if (free < 0) return false;
+            table[free].Peer = peer;
+            table[free].Epoch = epoch;
+            table[free].Count = 1;
+            return true;
+        }
+
+        internal static void Forget(EpochReply[] table, ulong peer)
+        {
+            if (table == null) return;
+            for (int i = 0; i < table.Length; i++) if (table[i].Peer == peer) table[i].Peer = 0UL;
         }
     }
 
