@@ -546,37 +546,8 @@ namespace CEGACompany
             for (int index = 0; index < count; index++)
             {
                 int take = Math.Min(WireChunkSamples, pcm.Length - offset);
-                int header = VoiceWire.HeaderBytes(kind, index == 0, name.Length);
-                byte[] packet = new byte[header + take * 2];
-                VoiceWire.WriteCommon(packet, kind, index, count, key, operationId);
-                int cursor = kind == 3 ? 24 : 20;
-                if (index == 0)
-                {
-                    if (kind == 3)
-                    {
-                        WriteULong(packet, cursor, objectId);
-                        cursor += 8;
-                    }
-                    packet[cursor] = (byte)name.Length;
-                    cursor++;
-                    Array.Copy(name, 0, packet, cursor, name.Length);
-                    cursor += name.Length;
-                    WriteULong(packet, cursor, unchecked((ulong)phrase.CreatedUtc));
-                    cursor += 8;
-                    WriteInt(packet, cursor, frequency);
-                    cursor += 4;
-                    WriteInt(packet, cursor, pcm.Length);
-                    cursor += 4;
-                }
-                for (int sample = 0; sample < take; sample++)
-                {
-                    float value = pcm[offset + sample];
-                    if (value > 1f) value = 1f;
-                    if (value < -1f) value = -1f;
-                    WriteShort(packet, cursor, (short)Math.Round(value * 32767d));
-                    cursor += 2;
-                }
-                packets[index] = packet;
+                packets[index] = VoiceWire.BuildChunk(kind, index, count, key, operationId, objectId, name, phrase.CreatedUtc, frequency, pcm.Length, pcm, offset, take);
+                if (packets[index] == null) return null;
                 offset += take;
             }
             return packets;
@@ -606,26 +577,24 @@ namespace CEGACompany
 
         internal static WireClip Unpack(byte[][] chunks)
         {
-            if (chunks == null || chunks.Length == 0 || chunks[0] == null || chunks[0].Length < 4) return null;
-            if (VoiceWire.Reject(chunks[0]) != null) return null;
-            int count = chunks[0][3];
-            if (count != chunks.Length) return null;
-            WireClip clip = ReadFirst(chunks[0]);
-            if (clip == null || clip.Pcm == null) return null;
-            int filled = SamplesIn(chunks[0], true, clip.Kind);
-            for (int index = 1; index < count; index++)
-            {
-                if (chunks[index] == null || !VoiceWire.Compatible(chunks[index]) || chunks[index][2] != index) return null;
-                if (chunks[index][0] != chunks[0][0] || chunks[index][1] != chunks[0][1] || chunks[index][3] != count) return null;
-                if (clip.Kind == 3 && VoiceWire.ReadOp(chunks[index]) != clip.PlaybackOp) return null;
-                for (int header = 4; header < 20; header++) if (chunks[index][header] != chunks[0][header]) return null;
-                int pcmAt = clip.Kind == 3 ? 24 : 20;
-                int samples = SamplesIn(chunks[index], false, clip.Kind);
-                if (filled + samples > clip.Pcm.Length) return null;
-                ReadSamples(chunks[index], pcmAt, clip.Pcm, filled, samples);
-                filled += samples;
-            }
-            return filled == clip.Pcm.Length ? clip : null;
+            float[] pcm;
+            int operationId;
+            ulong actor;
+            int kind;
+            string peer;
+            long created;
+            int frequency;
+            if (VoiceWire.Join(chunks, out pcm, out operationId, out actor, out kind, out peer, out created, out frequency) != null) return null;
+            if (!ValidPeer(peer)) return null;
+            WireClip clip = new WireClip();
+            clip.Kind = kind;
+            clip.PlaybackOp = operationId;
+            clip.ObjectId = actor;
+            clip.PeerId = peer;
+            clip.CreatedUtc = created;
+            clip.Frequency = frequency;
+            clip.Pcm = pcm;
+            return clip;
         }
 
         internal static void ReleaseClip()

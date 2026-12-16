@@ -272,6 +272,18 @@ namespace CEGACompany
             return !Invalid(value) && value >= 0f && value <= 1f;
         }
 
+        internal static string Movement(bool voice, bool inRange, bool threshold, bool owner, bool onMesh, bool destination, bool moved)
+        {
+            if (!voice) return "no_voice";
+            if (!inRange) return "out_of_range";
+            if (!threshold) return "below_threshold";
+            if (!owner) return "not_owner";
+            if (!onMesh) return "off_mesh";
+            if (!destination) return "path_rejected";
+            if (!moved) return "no_movement";
+            return "moved";
+        }
+
         static float Clamp01(float value)
         {
             if (value < 0f) return 0f;

@@ -353,7 +353,12 @@ namespace CEGACompany
                 NavMeshHit hit;
                 if (!NavMesh.SamplePosition(options[i], out hit, 2f, mask)) continue;
                 pathRequests++;
-                if (agent.SetDestination(hit.position)) return true;
+                if (agent.SetDestination(hit.position))
+                {
+                    bool moved = agent.velocity.sqrMagnitude > 0.01f;
+                    if (log != null) log.LogInfo("CEGA outcome: Baboon.MovementResult op=baboon-route stage=" + (moved ? "moved" : "accepted") + " reason=" + BaboonFearMath.Movement(true, true, true, true, true, true, moved));
+                    return true;
+                }
                 pathFailures++;
             }
             pathFailures++;

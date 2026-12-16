@@ -48,6 +48,38 @@ static class BodyCamHarness
         mismatch.SlotInRange = true;
         mismatch.MaterialPresent = true;
         Assert(BodyCamFeed.TextureStage(mismatch) == "ready" && BodyCamFeed.BindingStage(mismatch) == "texture_mismatch" && !BodyCamFeed.Technical(mismatch), "A foreign texture is not a healthy feed");
+        BodyCamFeed.ObservedFeed wrongTarget = ReadyObserved();
+        wrongTarget.TargetMatches = false;
+        Assert(BodyCamFeed.TechnicalReason(wrongTarget) == "target_mismatch" && !BodyCamFeed.TechnicalHealthy(wrongTarget), "A correct texture does not prove the player");
+        BodyCamFeed.ObservedFeed unseen = ReadyObserved();
+        unseen.ActualKnown = false;
+        unseen.TargetMatches = false;
+        Assert(BodyCamFeed.TechnicalReason(unseen) == "target_unverified", "An unread target is not success");
+        RecoveryDispatch repair = new RecoveryDispatch();
+        for (int i = 0; i < 6; i++)
+        {
+            Assert(repair.Admit(false, true, "missing", 1, i * 20f), "Failure " + i + " enters the series");
+            repair.Series.Fail(i * 20f);
+        }
+        int heavy = repair.Heavy;
+        for (int i = 0; i < 1000; i++) Assert(!repair.Admit(false, true, "missing", 1, 100f), "Watchdog created a new heavy series");
+        Assert(repair.Heavy == heavy, "Exhausted watchdog still repaired");
+        Assert(repair.Admit(true, true, "missing", 1, 100f), "Manual switch stays available");
+        Assert(repair.Admit(false, true, "present", 1, 100f), "A new receiver starts a new series");
         Console.WriteLine("PASS: body cam stays on another player and keeps a mimic's suit in frame.");
+    }
+
+    static BodyCamFeed.ObservedFeed ReadyObserved()
+    {
+        BodyCamFeed.ObservedFeed facts = new BodyCamFeed.ObservedFeed();
+        facts.ReceiverPresent = true;
+        facts.ActualKnown = true;
+        facts.TargetMatches = true;
+        facts.TextureCreated = true;
+        facts.MaterialPresent = true;
+        facts.MaterialMatches = true;
+        facts.TextureMatches = true;
+        facts.Powered = true;
+        return facts;
     }
 }

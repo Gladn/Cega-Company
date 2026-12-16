@@ -22,6 +22,8 @@ namespace CEGACompany
 
         readonly List<Item> items = new List<Item>();
         readonly List<string> terminals = new List<string>();
+        internal int DroppedTerminals;
+        const int MaxTerminals = 64;
 
         internal int Count { get { return items.Count; } }
 
@@ -141,7 +143,12 @@ namespace CEGACompany
         void Finish(Item item, string outcome)
         {
             item.Terminal = outcome;
-            terminals.Add(outcome + " " + item.Op.ToString() + " " + item.Peer.ToString());
+            if (terminals.Count >= MaxTerminals)
+            {
+                terminals.RemoveAt(0);
+                DroppedTerminals++;
+            }
+            terminals.Add(outcome + " " + item.Op.ToString() + " " + item.Peer.ToString() + " " + item.Generation.ToString() + " " + item.Next.ToString());
         }
 
         int ReservedBytes()

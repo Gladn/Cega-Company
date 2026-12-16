@@ -79,5 +79,179 @@ namespace CEGACompany
             if ((bytes & 1) != 0) return "malformed_size";
             return null;
         }
+
+        internal static byte[] BuildChunk(int kind, int index, int count, byte[] key, int operationId, ulong objectId, byte[] name, long created, int frequency, int totalSamples, float[] pcm, int offset, int take)
+        {
+            if (pcm == null || take < 0 || offset < 0 || offset + take > pcm.Length) return null;
+            if ((kind != 2 && kind != 3) || count <= 0 || index < 0 || index >= count) return null;
+            int header = HeaderBytes(kind, index == 0, index == 0 && name != null ? name.Length : 0);
+            if (index == 0 && (name == null || name.Length == 0 || name.Length > 80)) return null;
+            byte[] packet = new byte[header + take * 2];
+            WriteCommon(packet, kind, index, count, key, operationId);
+            int cursor = kind == 3 ? 24 : 20;
+            if (index == 0)
+            {
+                if (kind == 3)
+                {
+                    WriteULong(packet, cursor, objectId);
+                    cursor += 8;
+                }
+                packet[cursor] = (byte)name.Length;
+                cursor++;
+                Array.Copy(name, 0, packet, cursor, name.Length);
+                cursor += name.Length;
+                WriteULong(packet, cursor, unchecked((ulong)created));
+                cursor += 8;
+                WriteInt(packet, cursor, frequency);
+                cursor += 4;
+                WriteInt(packet, cursor, totalSamples);
+                cursor += 4;
+            }
+            for (int sample = 0; sample < take; sample++)
+            {
+                float value = pcm[offset + sample];
+                if (value > 1f) value = 1f;
+                if (value < -1f) value = -1f;
+                short encoded = (short)Math.Round(value * 32767d);
+                packet[cursor] = (byte)(encoded & 255);
+                packet[cursor + 1] = (byte)((encoded >> 8) & 255);
+                cursor += 2;
+            }
+            return packet;
+        }
+
+        internal static string Join(byte[][] chunks, out float[] pcm, out int operationId, out ulong actor, out int kind, out string peer, out long created, out int frequency)
+        {
+            pcm = null;
+            operationId = 0;
+            actor = 0;
+            kind = 0;
+            peer = null;
+            created = 0;
+            frequency = 0;
+            if (chunks == null || chunks.Length == 0 || chunks[0] == null) return "malformed_header";
+            string first = Reject(chunks[0]);
+            if (first != null) return first;
+            if (chunks[0][2] != 0 || chunks[0][3] != chunks.Length) return "malformed_header";
+            kind = chunks[0][1];
+            if (kind == 3) operationId = ReadOp(chunks[0]);
+            int cursor = kind == 3 ? 24 : 20;
+            if (kind == 3)
+            {
+                actor = ReadULong(chunks[0], cursor);
+                cursor += 8;
+            }
+            int nameLength = chunks[0][cursor];
+            cursor++;
+            peer = System.Text.Encoding.UTF8.GetString(chunks[0], cursor, nameLength);
+            cursor += nameLength;
+            created = unchecked((long)ReadULong(chunks[0], cursor));
+            cursor += 8;
+            frequency = ReadInt(chunks[0], cursor);
+            cursor += 4;
+            int total = ReadInt(chunks[0], cursor);
+            cursor += 4;
+            if (frequency < 8000 || frequency > 16000 || total <= 0 || total > frequency * 6) return "malformed_header";
+            pcm = new float[total];
+            int filled = ReadPcm(chunks[0], cursor, pcm, 0);
+            for (int index = 1; index < chunks.Length; index++)
+            {
+                string next = Reject(chunks[index]);
+                if (next != null) return next;
+                if (chunks[index][2] != index || chunks[index][0] != chunks[0][0] || chunks[index][1] != kind || chunks[index][3] != chunks.Length) return "malformed_header";
+                for (int header = 4; header < 20; header++) if (chunks[index][header] != chunks[0][header]) return "key_conflict";
+                if (kind == 3 && ReadOp(chunks[index]) != operationId) return "op_conflict";
+                int at = kind == 3 ? 24 : 20;
+                if (filled + ((chunks[index].Length - at) / 2) > total) return "malformed_size";
+                filled += ReadPcm(chunks[index], at, pcm, filled);
+            }
+            return filled == total ? null : "malformed_size";
+        }
+
+        static int ReadPcm(byte[] packet, int cursor, float[] target, int offset)
+        {
+            int samples = (packet.Length - cursor) / 2;
+            for (int i = 0; i < samples; i++)
+            {
+                short value = (short)(packet[cursor] | (packet[cursor + 1] << 8));
+                target[offset + i] = value / 32767f;
+                cursor += 2;
+            }
+            return samples;
+        }
+
+        static void WriteULong(byte[] packet, int cursor, ulong value)
+        {
+            for (int i = 0; i < 8; i++) packet[cursor + i] = (byte)((value >> (8 * i)) & 255);
+        }
+
+        static ulong ReadULong(byte[] packet, int cursor)
+        {
+            ulong value = 0;
+            for (int i = 0; i < 8; i++) value |= (ulong)packet[cursor + i] << (8 * i);
+            return value;
+        }
+
+        static void WriteInt(byte[] packet, int cursor, int value)
+        {
+            packet[cursor] = (byte)(value & 255);
+            packet[cursor + 1] = (byte)((value >> 8) & 255);
+            packet[cursor + 2] = (byte)((value >> 16) & 255);
+            packet[cursor + 3] = (byte)((value >> 24) & 255);
+        }
+
+        static int ReadInt(byte[] packet, int cursor)
+        {
+            return (packet[cursor] & 255) | ((packet[cursor + 1] & 255) << 8) | ((packet[cursor + 2] & 255) << 16) | ((packet[cursor + 3] & 255) << 24);
+        }
+    }
+
+    internal static class PlaybackLedger
+    {
+        const int Max = 128;
+        struct Row
+        {
+            public int Generation;
+            public ulong Sender;
+            public int Op;
+            public ulong Actor;
+            public float At;
+            public int Duplicates;
+        }
+
+        static readonly Row[] rows = new Row[Max];
+        static int used;
+
+        internal static int Count { get { return used; } }
+
+        internal static void Clear() { used = 0; }
+
+        internal static string Accept(int currentGeneration, int packetGeneration, ulong sender, int op, ulong actor, float now)
+        {
+            if (packetGeneration != currentGeneration) return "stale_generation";
+            for (int i = 0; i < used; i++)
+            {
+                if (rows[i].Generation != currentGeneration || rows[i].Sender != sender || rows[i].Op != op) continue;
+                if (rows[i].Actor != actor) return "actor_conflict";
+                rows[i].Duplicates++;
+                return "duplicate";
+            }
+            if (used == Max)
+            {
+                int oldest = 0;
+                for (int i = 1; i < used; i++) if (rows[i].At < rows[oldest].At) oldest = i;
+                if (now - rows[oldest].At < 8f) return "ledger_full";
+                rows[oldest] = rows[used - 1];
+                used--;
+            }
+            rows[used].Generation = currentGeneration;
+            rows[used].Sender = sender;
+            rows[used].Op = op;
+            rows[used].Actor = actor;
+            rows[used].At = now;
+            rows[used].Duplicates = 0;
+            used++;
+            return null;
+        }
     }
 }

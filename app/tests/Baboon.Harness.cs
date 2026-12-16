@@ -24,6 +24,10 @@ static class BaboonHarness
         Assert(BaboonFearMath.Target(0.9f, 3f, 2, 0.45f, 20f) >= example, "A louder shout lowered fear.");
         Assert(BaboonFearMath.Target(1f, 0f, 5, 0.45f, 20f) <= BaboonFearMath.Target(1f, 0f, 4, 0.45f, 20f), "A larger pack made the shout stronger.");
         Assert(BaboonFearMath.Target(float.NaN, 1f, 1, 0.45f, 20f) == 0f, "NaN entered the fear state.");
+        Assert(BaboonFearMath.Movement(false, true, true, true, true, true, false) == "no_voice", "Silence looked like a route failure.");
+        Assert(BaboonFearMath.Movement(true, true, false, true, true, true, false) == "below_threshold", "A quiet decision looked like a stuck agent.");
+        Assert(BaboonFearMath.Movement(true, true, true, true, false, false, false) == "off_mesh", "An off-mesh agent looked like a rejected path.");
+        Assert(BaboonFearMath.Movement(true, true, true, true, true, true, false) == "no_movement", "An accepted path looked like movement.");
 
         BaboonFear fear = new BaboonFear();
         BaboonFearMath.Advance(ref fear, 1f, 0.2f, 2f, 0.15f, 3f);

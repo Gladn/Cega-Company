@@ -26,6 +26,24 @@ namespace CEGACompany
             return "Neutral";
         }
 
+        internal sealed class SpeechWindow
+        {
+            public int Present;
+            public int Due;
+            public int Allowed;
+            public int Denied;
+            public int Started;
+            public string Last = "none";
+
+            public void See() { Present++; }
+            public void Deny(string reason) { Denied++; Last = reason ?? "none"; }
+            public void Allow() { Due++; Allowed++; }
+            public void Start() { Started++; }
+            public void Reset() { Present = 0; Due = 0; Allowed = 0; Denied = 0; Started = 0; }
+        }
+
+        internal static readonly SpeechWindow Speech = new SpeechWindow();
+
         internal static bool HumanSpeech(string profile)
         {
             return profile != "Silent";

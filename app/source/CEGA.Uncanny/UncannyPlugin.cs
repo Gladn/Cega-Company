@@ -36,6 +36,15 @@ namespace CEGACompany
         GameObject rig;
         GameObject phantom;
         Material[] ownedMaterials;
+        AudioLeaseBook leases;
+        int audioGeneration;
+        MoodBind fearBind = new MoodBind();
+        int[] baitMarks;
+        float[] baitMarkUntil;
+        Camera borrowedLocal;
+        int borrowedLocalMask;
+        Camera[] borrowedCams;
+        int[] borrowedBefore;
         int phantomKind = -1;
         float phantomUntil;
         float phantomBorn;
@@ -186,8 +195,53 @@ namespace CEGACompany
             pulseClip = null;
         }
 
+        void ApplyBorrow(Camera local, Camera[] cameras, int layer)
+        {
+            RestoreBorrow();
+            int bit = 1 << layer;
+            if (local != null && (local.cullingMask & bit) == 0)
+            {
+                borrowedLocal = local;
+                borrowedLocalMask = local.cullingMask;
+                local.cullingMask |= bit;
+            }
+            int count = 0;
+            if (cameras != null)
+            {
+                for (int i = 0; i < cameras.Length; i++)
+                    if (cameras[i] != null && cameras[i] != local && (cameras[i].cullingMask & bit) != 0) count++;
+            }
+            borrowedCams = new Camera[count];
+            borrowedBefore = new int[count];
+            int write = 0;
+            if (cameras == null) return;
+            for (int i = 0; i < cameras.Length; i++)
+            {
+                Camera camera = cameras[i];
+                if (camera == null || camera == local || (camera.cullingMask & bit) == 0) continue;
+                borrowedCams[write] = camera;
+                borrowedBefore[write] = camera.cullingMask;
+                camera.cullingMask = camera.cullingMask & ~bit;
+                write++;
+            }
+        }
+
+        void RestoreBorrow()
+        {
+            if (borrowedLocal != null)
+            {
+                borrowedLocal.cullingMask = borrowedLocalMask;
+                borrowedLocal = null;
+            }
+            if (borrowedCams == null) return;
+            for (int i = 0; i < borrowedCams.Length; i++) if (borrowedCams[i] != null) borrowedCams[i].cullingMask = borrowedBefore[i];
+            borrowedCams = null;
+            borrowedBefore = null;
+        }
+
         void ReleaseOwnedMaterials()
         {
+            RestoreBorrow();
             if (ownedMaterials == null) return;
             for (int i = 0; i < ownedMaterials.Length; i++) if (ownedMaterials[i] != null) Destroy(ownedMaterials[i]);
             ownedMaterials = null;
@@ -207,9 +261,15 @@ namespace CEGACompany
             float now = Time.time;
             if (pulseLeft > 0 && pulseSource != null && now >= nextPulseAt)
             {
-                Play(pulseSource, pulseClip, 0.35f, false);
-                pulseLeft--;
-                nextPulseAt = now + pulseGap;
+                int slot = VoiceSlot(pulseSource);
+                if (leases != null && leases.Pulse(slot, audioGeneration))
+                {
+                    Play(pulseSource, pulseClip, 0.35f, false);
+                    pulseLeft--;
+                    nextPulseAt = now + pulseGap;
+                    Logger.LogInfo("CEGA outcome: Horror.Started op=horror-pulse stage=started pulses=" + leases.Actual[slot].ToString());
+                }
+                else ReleasePulses();
             }
             if (pendingSource != null && now >= pendingAt)
             {
@@ -250,6 +310,7 @@ namespace CEGACompany
             if (!landed && wasLanded)
             {
                 book.ClearRoutes();
+                audioGeneration++;
                 StopLocal(true);
             }
             wasLanded = landed;
@@ -354,8 +415,10 @@ namespace CEGACompany
             source.transform.position = spot;
             source.maxDistance = 18f;
             float volume = id == HorrorEvents.Meow ? catLoudness : 0.35f;
-            Play(source, clip, volume, false);
             int pulses = HorrorEvents.SequenceCount(id);
+            int voiceSlot = VoiceSlot(source);
+            if (leases == null || !leases.Reserve(voiceSlot, id + 1, audioGeneration, pulses, false)) return false;
+            Play(source, clip, volume, false);
             if (pulses > 1)
             {
                 pulseLeft = pulses - 1;
@@ -452,8 +515,11 @@ namespace CEGACompany
             source.transform.position = enemy.transform.position;
             source.maxDistance = 22f;
             float volume = sound == BaitSound.Footsteps || sound == BaitSound.Item ? 0.35f : catLoudness;
+            int baitSlot = VoiceSlot(source);
+            if (leases == null || !leases.Reserve(baitSlot, 1000 + (int)sound, audioGeneration, 1, true)) return false;
             Play(source, clip, volume, true);
             baitActor = enemy.GetInstanceID();
+            RememberBait(baitActor, now + (sound == BaitSound.MeowDouble ? 2.5f : 1.5f));
             Logger.LogInfo("CEGA outcome: Uncanny.BaitPlayStarted op=bait-" + ((int)sound).ToString() + " stage=started sound=" + sound.ToString());
             if (sound == BaitSound.MeowDouble)
             {
@@ -698,7 +764,13 @@ namespace CEGACompany
         {
             if (Time.time < nextMoodLook) return;
             nextMoodLook = Time.time + 5f;
-            if (insanityValue != null && fearLevel != null) return;
+            if (fearLevel != null && !fearLevel.IsStatic && fearHost == null && fearMod != null)
+            {
+                PropertyInfo again = fearMod.GetProperty("Instance", BindingFlags.Public | BindingFlags.Static);
+                if (again != null) fearHost = again.GetValue(null, null);
+            }
+            bool fearReady = fearBind.Tick(fearLevel != null, fearLevel == null || fearLevel.IsStatic || fearHost != null, true);
+            if (fearReady && insanityValue != null) return;
             if (!loggedAdapter)
             {
                 loggedAdapter = true;
@@ -851,10 +923,23 @@ namespace CEGACompany
             MeshRenderer renderer = phantom.GetComponent<MeshRenderer>();
             if (renderer == null) renderer = phantom.AddComponent<MeshRenderer>();
             filter.sharedMesh = source.sharedMesh;
-            int layer = -1;
+            Camera[] cameras = Camera.allCameras;
             Camera view = Camera.main;
-            Camera other = StartOfRound.Instance != null && StartOfRound.Instance.spectateCamera != null ? StartOfRound.Instance.spectateCamera : null;
-            if (view != null) layer = HorrorEvents.PrivateLayer(view.cullingMask, other == null ? 0 : other.cullingMask);
+            int[] others = new int[cameras == null ? 0 : cameras.Length];
+            int otherCount = 0;
+            if (cameras != null)
+            {
+                for (int i = 0; i < cameras.Length; i++)
+                {
+                    if (cameras[i] == null || cameras[i] == view) continue;
+                    others[otherCount] = cameras[i].cullingMask;
+                    otherCount++;
+                }
+            }
+            int[] used = new int[otherCount];
+            for (int i = 0; i < otherCount; i++) used[i] = others[i];
+            VisibilityPlan isolation = HorrorVisibility.Plan(view == null ? 0 : view.cullingMask, used);
+            int layer = view == null ? -1 : isolation.Layer;
             if (layer < 0)
             {
                 Logger.LogInfo("CEGA outcome: Horror.Rejected op=horror-" + id.ToString() + " stage=failed reason=isolation_unverified");
@@ -870,6 +955,7 @@ namespace CEGACompany
                     copy[i].color = new Color(0.02f, 0.02f, 0.02f, 0.85f);
             }
             ReleaseOwnedMaterials();
+            if (isolation.Borrow) ApplyBorrow(view, cameras, layer);
             ownedMaterials = copy;
             renderer.sharedMaterials = copy;
             phantom.layer = layer;
@@ -923,9 +1009,16 @@ namespace CEGACompany
         public static int Lease(int instanceId)
         {
             if (current == null) return -1;
-            if (Time.time >= current.baitUntil) return 0;
-            if (current.baitActor == 0) return -1;
-            return current.baitActor == instanceId ? 1 : 0;
+            if (current.baitEnabled != null && !current.baitEnabled.Value) return 0;
+            if (current.baitMarks == null) return 0;
+            float now = Time.time;
+            for (int i = 0; i < current.baitMarks.Length; i++)
+            {
+                if (current.baitMarks[i] == 0) continue;
+                if (now >= current.baitMarkUntil[i]) { current.baitMarks[i] = 0; continue; }
+                if (current.baitMarks[i] == instanceId) return 1;
+            }
+            return 0;
         }
 
         AudioClip ClipFor(int id)
@@ -1025,6 +1118,8 @@ namespace CEGACompany
             if (phantom != null) phantom.SetActive(false);
             phantomKind = -1;
             UncannyStats.Phantoms = 0;
+            if (leases != null) leases.Cancel(includeBait);
+            ReleasePulses();
             if (!includeBait) return;
             pendingSource = null;
             pendingClip = null;
@@ -1216,11 +1311,30 @@ namespace CEGACompany
             return source != null && source.isPlaying;
         }
 
+        int VoiceSlot(AudioSource source)
+        {
+            if (voices == null || source == null) return -1;
+            for (int i = 0; i < voices.Length; i++) if (voices[i] == source) return i;
+            return -1;
+        }
+
+        void RememberBait(int id, float until)
+        {
+            if (baitMarks == null || id == 0) return;
+            int free = -1;
+            for (int i = 0; i < baitMarks.Length; i++)
+            {
+                if (baitMarks[i] == id) { baitMarkUntil[i] = until; return; }
+                if (baitMarks[i] == 0 && free < 0) free = i;
+            }
+            if (free >= 0) { baitMarks[free] = id; baitMarkUntil[free] = until; }
+        }
+
         AudioSource FreeVoice()
         {
             for (int i = 0; i < voices.Length; i++)
             {
-                if (voices[i] != null && voices[i] != pendingSource && !voices[i].isPlaying) return voices[i];
+                if (voices[i] != null && voices[i] != pendingSource && (leases == null || !leases.Held(i)) && !voices[i].isPlaying) return voices[i];
             }
             return null;
         }
@@ -1253,6 +1367,9 @@ namespace CEGACompany
                 source.dopplerLevel = 0f;
                 voices[i] = source;
             }
+            leases = new AudioLeaseBook(voices.Length);
+            baitMarks = new int[8];
+            baitMarkUntil = new float[8];
             phantom = null;
         }
 

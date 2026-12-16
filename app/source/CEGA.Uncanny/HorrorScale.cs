@@ -236,6 +236,132 @@ namespace CEGACompany
         }
     }
 
+    public struct VisibilityPlan
+    {
+        public int Layer;
+        public bool Borrow;
+    }
+
+    public static class HorrorVisibility
+    {
+        public static VisibilityPlan Plan(int localMask, int[] others)
+        {
+            VisibilityPlan plan = new VisibilityPlan();
+            plan.Layer = -1;
+            int exclusive = -1;
+            int shared = -1;
+            int free = -1;
+            for (int layer = 16; layer < 32; layer++)
+            {
+                int bit = 1 << layer;
+                bool local = (localMask & bit) != 0;
+                bool other = false;
+                if (others != null)
+                {
+                    for (int i = 0; i < others.Length; i++) if ((others[i] & bit) != 0) other = true;
+                }
+                if (local && !other && exclusive < 0) exclusive = layer;
+                else if (local && other && shared < 0) shared = layer;
+                else if (!local && !other && free < 0) free = layer;
+            }
+            if (exclusive >= 0) plan.Layer = exclusive;
+            else if (shared >= 0) { plan.Layer = shared; plan.Borrow = true; }
+            else if (free >= 0) { plan.Layer = free; plan.Borrow = true; }
+            return plan;
+        }
+    }
+
+    public sealed class AudioLeaseBook
+    {
+        public int[] Owner;
+        public int[] Generation;
+        public int[] Planned;
+        public int[] Actual;
+        public bool[] Shared;
+        public string[] State;
+
+        public AudioLeaseBook(int count)
+        {
+            Owner = new int[count];
+            Generation = new int[count];
+            Planned = new int[count];
+            Actual = new int[count];
+            Shared = new bool[count];
+            State = new string[count];
+        }
+
+        public bool Held(int slot)
+        {
+            return slot >= 0 && slot < Owner.Length && Owner[slot] != 0 && State[slot] == "running";
+        }
+
+        public bool Reserve(int slot, int op, int generation, int planned, bool shared)
+        {
+            if (Held(slot)) return false;
+            if (slot < 0 || slot >= Owner.Length) return false;
+            Owner[slot] = op;
+            Generation[slot] = generation;
+            Planned[slot] = planned;
+            Actual[slot] = 0;
+            Shared[slot] = shared;
+            State[slot] = "running";
+            return true;
+        }
+
+        public bool Pulse(int slot, int generation)
+        {
+            if (!Held(slot) || Generation[slot] != generation) return false;
+            Actual[slot]++;
+            if (Actual[slot] >= Planned[slot])
+            {
+                State[slot] = "done";
+                Owner[slot] = 0;
+            }
+            return true;
+        }
+
+        public int Cancel(bool includeShared)
+        {
+            int count = 0;
+            for (int i = 0; i < Owner.Length; i++)
+            {
+                if (!Held(i) || (!includeShared && Shared[i])) continue;
+                State[i] = "cancelled";
+                Owner[i] = 0;
+                count++;
+            }
+            return count;
+        }
+    }
+
+    public sealed class MoodBind
+    {
+        public string Phase = "unresolved";
+        public int Waits;
+
+        public bool Tick(bool memberFound, bool instanceFound, bool finite)
+        {
+            if (!memberFound)
+            {
+                Phase = "member_missing";
+                return false;
+            }
+            if (!instanceFound)
+            {
+                Phase = "instance_waiting";
+                Waits++;
+                return false;
+            }
+            if (!finite)
+            {
+                Phase = "invalid_value";
+                return false;
+            }
+            Phase = "ready";
+            return true;
+        }
+    }
+
     public static class PhantomRules
     {
         public const bool CanAttack = false;

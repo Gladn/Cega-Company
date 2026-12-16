@@ -200,18 +200,18 @@ namespace CEGACompany
         private static int recoverOp;
         private static int failedRecovers;
         private static int camGeneration;
-        private static readonly RecoverySeries series = new RecoverySeries();
+        private static readonly RecoveryDispatch repair = new RecoveryDispatch();
 
         private static void Recover(int reasons)
         {
             if (quitting || mainBodyCam == null) return;
             bool manual = (reasons & 1) != 0;
             float now = Time.unscaledTime;
-            if (!series.Allow(now, manual, camGeneration))
+            if (!repair.Admit(manual, true, "recover", camGeneration, now))
             {
-                if (series.Exhausted && !series.TerminalNoted)
+                if (repair.Series.Exhausted && !repair.Series.TerminalNoted)
                 {
-                    series.TerminalNoted = true;
+                    repair.Series.TerminalNoted = true;
                     Cam("BodyCam.RecoveryExhausted", "exhausted", "budget");
                 }
                 return;
@@ -229,8 +229,8 @@ namespace CEGACompany
                 }
                 if (cam == null)
                 {
-                    string missing = series.Fail(now);
-                    failedRecovers = series.Attempts;
+                    string missing = repair.Series.Fail(now);
+                    failedRecovers = repair.Series.Attempts;
                     Cam("BodyCam.ReceiverStatus", "failed", "receiver_missing");
                     Cam("BodyCam.RecoverResult", missing, "receiver_missing");
                     return;
@@ -258,29 +258,27 @@ namespace CEGACompany
                 MethodInfo powered = cam.GetType().GetMethod("SetScreenPowered", new[] { typeof(bool) });
                 if (powered != null) powered.Invoke(cam, new object[] { true });
                 CheckMainMonitor(cam, feed);
-                string bind = DescribeFeed(cam, feed);
-                BodyCamFeed.FeedFacts facts = FactsFrom(bind);
-                string textureStage = BodyCamFeed.TextureStage(facts);
-                string bindingStage = BodyCamFeed.BindingStage(facts);
-                Cam("BodyCam.TextureStatus", textureStage == "ready" ? "ready" : "failed", textureStage);
-                Cam("BodyCam.BindingResult", bindingStage == "ready" ? "applied" : "failed", bindingStage);
-                if (BodyCamFeed.Technical(facts))
+                BodyCamFeed.ObservedFeed observed = ReadObserved(cam, feed, player);
+                string reason = BodyCamFeed.TechnicalReason(observed);
+                Cam("BodyCam.TextureStatus", observed.TextureCreated ? "ready" : "failed", observed.TextureCreated ? "present" : "texture_not_created");
+                Cam("BodyCam.BindingResult", observed.TextureMatches && observed.MaterialMatches ? "applied" : "failed", observed.TextureMatches ? "match" : "texture_mismatch");
+                if (reason == null)
                 {
-                    series.Succeed();
+                    repair.Series.Succeed();
                     failedRecovers = 0;
                     Cam("BodyCam.RecoverResult", "partial", "render_not_observed");
                 }
                 else
                 {
-                    string failed = series.Fail(now);
-                    failedRecovers = series.Attempts;
-                    Cam("BodyCam.RecoverResult", failed, bind);
+                    string failed = repair.Series.Fail(now);
+                    failedRecovers = repair.Series.Attempts;
+                    Cam("BodyCam.RecoverResult", failed, reason);
                 }
             }
             catch (Exception error)
             {
-                string failed = series.Fail(now);
-                failedRecovers = series.Attempts;
+                string failed = repair.Series.Fail(now);
+                failedRecovers = repair.Series.Attempts;
                 if (telemetry != null) telemetry.Log(BepInEx.Logging.LogLevel.Error, error);
                 Cam("BodyCam.RecoverResult", "failed", "exception");
             }
@@ -357,28 +355,30 @@ namespace CEGACompany
             if (telemetry != null) telemetry.LogInfo("CEGA outcome: " + type + " op=cam-" + recoverOp.ToString() + " stage=" + stage + " reason=" + reason);
         }
 
-        static BodyCamFeed.FeedFacts FactsFrom(string bind)
+        static BodyCamFeed.ObservedFeed ReadObserved(Behaviour cam, FeedTarget feed, PlayerControllerB desired)
         {
-            BodyCamFeed.FeedFacts facts = new BodyCamFeed.FeedFacts();
-            if (bind == "ready")
-            {
-                facts.TextureCreated = true;
-                facts.TextureMatches = true;
-                facts.SlotInRange = true;
-                facts.MaterialPresent = true;
-                facts.TargetMatches = true;
-            }
-            else if (bind == "texture_mismatch")
-            {
-                facts.TextureCreated = true;
-                facts.SlotInRange = true;
-                facts.MaterialPresent = true;
-            }
-            else if (bind == "slot_out_of_range" || bind == "material_missing")
-            {
-                facts.TextureCreated = true;
-            }
-            return facts;
+            BodyCamFeed.ObservedFeed observed = new BodyCamFeed.ObservedFeed();
+            observed.ReceiverPresent = cam != null;
+            if (cam == null) return observed;
+            observed.Powered = screenPowered != null && (bool)screenPowered.Invoke(cam, null);
+            bool blank = blanked != null && (bool)blanked.GetValue(cam, null);
+            observed.IntentionallyOff = !observed.Powered || (blank && desired == null);
+            PlayerControllerB actual = currentPlayer == null ? null : currentPlayer.GetValue(cam) as PlayerControllerB;
+            observed.ActualKnown = currentPlayer != null;
+            observed.TargetMatches = desired != null && actual != null && ReferenceEquals(actual, desired);
+            observed.RedirectAccepted = desired != null && desired.isPlayerDead && actual != null && !ReferenceEquals(actual, desired);
+            object lensObject = cameraLens == null ? null : cameraLens.GetValue(cam);
+            Camera lens = lensObject as Camera;
+            observed.TextureCreated = lens != null && lens.targetTexture != null && lens.targetTexture.IsCreated();
+            Renderer wall = (cam as Component).GetComponent<Renderer>();
+            if (wall == null && monitorRenderer != null) wall = monitorRenderer.GetValue(cam) as Renderer;
+            int slot = feed == null ? -1 : feed.LargeSlot;
+            Material material = null;
+            if (wall != null && wall.sharedMaterials != null && slot >= 0 && slot < wall.sharedMaterials.Length) material = wall.sharedMaterials[slot];
+            observed.MaterialPresent = material != null;
+            observed.MaterialMatches = material != null && lens != null && material.mainTexture == lens.targetTexture;
+            observed.TextureMatches = observed.MaterialMatches;
+            return observed;
         }
 
         static string DescribeFeed(Behaviour cam, FeedTarget feed)
@@ -487,7 +487,7 @@ namespace CEGACompany
             if (quitting || !ReferenceEquals(__instance, replacedCamera.GetValue(null))) return;
             Behaviour cam = mainBodyCam.GetValue(null) as Behaviour;
             FeedTarget feed;
-            if (cam != null && feeds.TryGetValue(cam, out feed) && feed.LargeMonitor != null)
+            if (cam != null && feeds.TryGetValue(cam, out feed) && feed.LargeMonitor != null && repair.Admit(false, true, "ship", camGeneration, Time.unscaledTime))
                 CheckMainMonitor(cam, feed);
         }
 
@@ -518,7 +518,11 @@ namespace CEGACompany
             {
                 feed.NextMonitorCheck = Time.unscaledTime + 0.5f;
                 if (!cam.enabled) TurnReceiverOn();
-                CheckMainMonitor(cam, feed);
+                Camera watch = cameraLens == null ? null : cameraLens.GetValue(cam) as Camera;
+                Renderer wallWatch = (cam as Component).GetComponent<Renderer>();
+                bool broken = watch == null || watch.targetTexture == null || wallWatch == null;
+                if (repair.Admit(false, broken, broken ? "missing" : "ready", camGeneration, Time.unscaledTime))
+                    CheckMainMonitor(cam, feed);
                 Camera lens = cameraLens.GetValue(cam) as Camera;
                 Renderer wall = (cam as Component).GetComponent<Renderer>();
                 bool textureReady = lens != null && lens.targetTexture != null;

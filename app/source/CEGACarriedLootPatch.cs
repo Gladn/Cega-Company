@@ -198,6 +198,13 @@ namespace CEGACompany
                 return;
             }
             droppedLoot.SetScrapValue(carry.DroppedValue);
+            int actualPrice = droppedLoot.scrapValue;
+            if (actualPrice != carry.DroppedValue)
+            {
+                carry.Priced = true;
+                log.LogInfo("CEGA outcome: Carry.PriceResult op=carry-" + __instance.NetworkObjectId.ToString() + " stage=failed reason=price_mismatch price=" + actualPrice.ToString());
+                return;
+            }
             carry.Priced = true;
             if (log == null) log = BepInEx.Logging.Logger.CreateLogSource("CEGA Mimic Balance");
             log.LogInfo("CEGA outcome: Carry.PriceResult op=carry-" + __instance.NetworkObjectId.ToString() + " stage=applied price=" + carry.DroppedValue.ToString());

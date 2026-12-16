@@ -34,6 +34,22 @@ namespace CEGACompany
             for (int n = 0; n < 6; n++) if (!burst.Admit((ulong)n, 1, n, true, one, 1f, out reason)) return Fail("burst");
             int tries = burst.Pump(4, 1f, delegate(VoiceTransferQueue.Item item, byte[] payload) { return false; });
             if (tries != 4 || burst.Count != 2 || burst.TerminalCount("failed") != 4) return Fail("attempt cap");
+            VoiceTransferQueue fans = new VoiceTransferQueue();
+            for (ulong peer = 1; peer <= 3; peer++) if (!fans.Admit(peer, 4, 7, true, one, 1f, out reason)) return Fail("fan");
+            fans.Pump(4, 1f, delegate(VoiceTransferQueue.Item item, byte[] payload) { return item.Peer != 2UL; });
+            if (fans.TerminalCount("sent") != 2 || fans.TerminalCount("failed") != 1) return Fail("fan result");
+            string[] records = fans.TakeTerminals();
+            bool sawPeer = false;
+            for (int i = 0; i < records.Length; i++) if (records[i].StartsWith("failed 7 2 ")) sawPeer = true;
+            if (!sawPeer) return Fail("peer terminal");
+            if (!fans.Admit(9, 4, 7, true, one, 1f, out reason) || fans.CancelAll() != 1) return Fail("shutdown");
+            string[] end = fans.TakeTerminals();
+            if (end.Length != 1 || !end[0].StartsWith("cancelled ", StringComparison.Ordinal)) return Fail("shutdown drain");
+            if (fans.TakeTerminals().Length != 0) return Fail("second shutdown");
+            VoiceTransferQueue flood = new VoiceTransferQueue();
+            for (int n = 0; n < 70; n++) flood.Admit((ulong)(n + 1), 1, n, true, one, 1f, out reason);
+            flood.Pump(70, 1f, delegate(VoiceTransferQueue.Item item, byte[] payload) { return false; });
+            if (flood.TerminalCount("failed") > 64 || flood.DroppedTerminals == 0) return Fail("terminal cap");
             Console.WriteLine("PASS");
             return 0;
         }

@@ -8,12 +8,19 @@ namespace CEGACompany
     {
         static MethodInfo lease;
         static bool resolved;
+        static int waits;
 
         internal static int State(EnemyAI enemy)
         {
             if (enemy == null) return -1;
-            if (!resolved)
+            if (lease == null && resolved && waits < 30)
             {
+                waits++;
+                return -1;
+            }
+            if (lease == null)
+            {
+                waits = 0;
                 resolved = true;
                 Assembly[] loaded = AppDomain.CurrentDomain.GetAssemblies();
                 for (int i = 0; i < loaded.Length && lease == null; i++)

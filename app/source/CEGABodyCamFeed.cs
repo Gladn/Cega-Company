@@ -86,6 +86,37 @@ namespace CEGACompany
             return facts.TextureCreated && facts.TextureMatches && facts.SlotInRange && facts.MaterialPresent && facts.TargetMatches;
         }
 
+        public struct ObservedFeed
+        {
+            public bool ReceiverPresent;
+            public bool ActualKnown;
+            public bool TargetMatches;
+            public bool RedirectAccepted;
+            public bool TextureCreated;
+            public bool MaterialPresent;
+            public bool MaterialMatches;
+            public bool TextureMatches;
+            public bool Powered;
+            public bool IntentionallyOff;
+        }
+
+        public static string TechnicalReason(ObservedFeed facts)
+        {
+            if (!facts.ReceiverPresent) return "receiver_missing";
+            if (facts.IntentionallyOff || !facts.Powered) return "disabled_by_design";
+            if (!facts.ActualKnown) return "target_unverified";
+            if (!facts.TargetMatches && !facts.RedirectAccepted) return "target_mismatch";
+            if (!facts.TextureCreated) return "texture_not_created";
+            if (!facts.MaterialPresent) return "material_missing";
+            if (!facts.MaterialMatches || !facts.TextureMatches) return "texture_mismatch";
+            return null;
+        }
+
+        public static bool TechnicalHealthy(ObservedFeed facts)
+        {
+            return TechnicalReason(facts) == null;
+        }
+
         public static bool IsFaceBone(string name)
         {
             if (string.IsNullOrEmpty(name)) return false;
@@ -140,6 +171,30 @@ namespace CEGACompany
             Exhausted = false;
             TerminalNoted = false;
             NextDue = 0f;
+        }
+    }
+
+    public sealed class RecoveryDispatch
+    {
+        public readonly RecoverySeries Series = new RecoverySeries();
+        public int Heavy;
+        public string LastReadiness = "";
+
+        public bool Admit(bool manual, bool broken, string readiness, int generation, float now)
+        {
+            if (generation != Series.Generation) Series.Allow(now, false, generation);
+            if (Series.Exhausted && broken && readiness != LastReadiness)
+            {
+                Series.Exhausted = false;
+                Series.Attempts = 0;
+                Series.NextDue = 0f;
+                Series.TerminalNoted = false;
+            }
+            LastReadiness = readiness ?? "";
+            if (!broken && !manual) return false;
+            bool allowed = Series.Allow(now, manual, generation);
+            if (allowed && broken) Heavy++;
+            return allowed;
         }
     }
 }

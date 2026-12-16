@@ -127,6 +127,7 @@ namespace CEGACompany
             StringBuilder json = new StringBuilder();
             json.Append('{');
             bool any = false;
+            bool wroteOp = false;
             List<string> seen = new List<string>();
             if (space >= 0)
             {
@@ -146,10 +147,12 @@ namespace CEGACompany
                     json.Append('"').Append(key).Append("\":");
                     if (IsWholeNumber(key, value)) json.Append(value);
                     else json.Append('"').Append(value).Append('"');
+                    if (key == "operationId") wroteOp = true;
                     any = true;
                 }
             }
             json.Append('}');
+            if (!wroteOp) return false;
             detail = json.ToString();
             return true;
         }
@@ -170,7 +173,8 @@ namespace CEGACompany
                 || name == "CreatureVoice.AdapterStatus" || name == "Horror.Rejected" || name == "Horror.Started"
                 || name == "BodyCam.RecoveryExhausted" || name == "Baboon.MovementResult" || name == "Carry.VisualReady"
                 || name == "Voice.TransferCompleted" || name == "Voice.TransferFailed" || name == "Voice.TransferExpired" || name == "Voice.TransferCancelled"
-                || name == "Horror.Ended" || name == "Baboon.PaceResult" || name == "BodyCam.RecoveryFailed" || name == "BodyCam.RecoveryCompleted";
+                || name == "Horror.Ended" || name == "Baboon.PaceResult" || name == "BodyCam.RecoveryFailed" || name == "BodyCam.RecoveryCompleted"
+                || name == "Voice.DuplicateRejected" || name == "Horror.VisibilityStatus" || name == "Horror.Ended";
         }
 
         static bool AllowedField(string key)
@@ -185,7 +189,7 @@ namespace CEGACompany
         static bool IsWholeNumber(string key, string value)
         {
             if (key != "attempts" && key != "pulses" && key != "chunks" && key != "peers" && key != "price" && key != "pack") return false;
-            if (string.IsNullOrEmpty(value)) return false;
+            if (string.IsNullOrEmpty(value) || (value.Length > 1 && value[0] == '0')) return false;
             for (int i = 0; i < value.Length; i++) if (value[i] < '0' || value[i] > '9') return false;
             return true;
         }

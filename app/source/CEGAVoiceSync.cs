@@ -55,8 +55,10 @@ namespace CEGACompany
             {
                 announced = false;
                 bags.Clear();
+                PlaybackLedger.Clear();
                 buffered = 0;
                 outbound.CancelAll();
+                Drain();
                 VoiceLibrary.EndConnection();
                 return;
             }
@@ -116,6 +118,8 @@ namespace CEGACompany
                 handled = null;
             }
             outbound.CancelAll();
+            Drain();
+            PlaybackLedger.Clear();
             lobbyGeneration++;
         }
 
@@ -210,14 +214,21 @@ namespace CEGACompany
             {
                 return Send(manager, item.Peer, payload);
             });
+            Drain();
+        }
+
+        static void Drain()
+        {
             string[] done = outbound.TakeTerminals();
             for (int n = 0; n < done.Length; n++)
             {
                 string[] part = done[n].Split(' ');
                 int doneOp = 0;
                 if (part.Length > 1) int.TryParse(part[1], out doneOp);
+                string peer = part.Length > 2 ? part[2] : "0";
                 string doneName = part[0] == "sent" ? "Voice.TransferCompleted" : part[0] == "failed" ? "Voice.TransferFailed" : part[0] == "expired" ? "Voice.TransferExpired" : "Voice.TransferCancelled";
-                NoteVoice(doneName, part[0], doneOp);
+                if (log == null) log = BepInEx.Logging.Logger.CreateLogSource("CEGA Mimic Balance");
+                log.LogInfo("CEGA outcome: " + doneName + " op=voice-" + doneOp.ToString() + " stage=" + part[0] + " peers=" + peer);
             }
         }
 
@@ -284,6 +295,12 @@ namespace CEGACompany
                 AcceptPhrase(sender, manager, clip);
             else if (clip.Kind == 3 && !manager.IsServer)
             {
+                string replay = PlaybackLedger.Accept(lobbyGeneration, lobbyGeneration, sender, clip.PlaybackOp, clip.ObjectId, Time.unscaledTime);
+                if (replay != null)
+                {
+                    NoteVoice(replay == "duplicate" ? "Voice.DuplicateRejected" : "Mimic.VoiceRejected", replay, clip.PlaybackOp);
+                    return;
+                }
                 NoteVoice("Mimic.VoiceReceived", "validated", clip.PlaybackOp);
                 Play(clip);
             }
@@ -314,7 +331,11 @@ namespace CEGACompany
                 return;
             }
             MaskedPlayerEnemy[] enemies = UnityEngine.Object.FindObjectsOfType<MaskedPlayerEnemy>();
-            if (enemies == null) return;
+            if (enemies == null)
+            {
+                NoteVoice("Mimic.VoiceRejected", "object_not_ready", playingOp);
+                return;
+            }
             for (int i = 0; i < enemies.Length; i++)
             {
                 if (enemies[i] == null) continue;
@@ -325,7 +346,7 @@ namespace CEGACompany
                     return;
                 }
             }
-            NoteVoice("Mimic.VoiceRejected", "object_not_ready");
+            NoteVoice("Mimic.VoiceRejected", "object_not_ready", playingOp);
         }
 
         static int playingOp;

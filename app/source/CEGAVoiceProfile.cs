@@ -142,12 +142,14 @@ namespace CEGACompany
         private static bool BeforeAttempt(object __instance)
         {
             AfterAttempt();
-            if (Time.time < nextVoice) return false;
+            VoicePolicy.Speech.See();
+            if (Time.time >= nextVoiceReport) PublishSpeech();
+            if (Time.time < nextVoice) { VoicePolicy.Speech.Deny("cooldown"); return false; }
             EnemyAI enemy = enemyField.GetValue(__instance) as EnemyAI;
             if (enemy == null) return false;
             VoiceSlot slot = voiceSlots.GetValue(enemy, delegate(EnemyAI key) { seenCreatures++; return new VoiceSlot(); });
             bool profilesOn = profilesEnabled == null || profilesEnabled.Value;
-            if (profilesOn && Time.time < slot.NextAttempt) return false;
+            if (profilesOn && Time.time < slot.NextAttempt) { VoicePolicy.Speech.Deny("cooldown"); return false; }
             string speechProfile = VoicePolicy.Profile(enemy.GetType().Name);
             if (profilesOn)
             {
@@ -162,13 +164,15 @@ namespace CEGACompany
                     slot.NextAttempt = Time.time + again;
                     string block = baitUnknown ? "bait_state_unknown" : baitActive ? "bait_active" : speechProfile == "Silent" ? "silent" : (gate.Known ? "state_blocked" : "ai_state_unknown");
                     NoteBlocked(speechProfile, block);
+                    VoicePolicy.Speech.Deny(block);
                     return false;
                 }
             }
-            if (enemy is MaskedPlayerEnemy && RemoteClient()) return false;
+            if (enemy is MaskedPlayerEnemy && RemoteClient()) { VoicePolicy.Speech.Deny("wrong_authority"); return false; }
             StartOfRound round = StartOfRound.Instance;
-            if (round == null || round.localPlayerController == null) return false;
-            if (!InVoiceRange(enemy, round)) return false;
+            if (round == null || round.localPlayerController == null) { VoicePolicy.Speech.Deny("no_player"); return false; }
+            if (!InVoiceRange(enemy, round)) { VoicePolicy.Speech.Deny("out_of_range"); return false; }
+            VoicePolicy.Speech.Allow();
             EnsureVoice(__instance, enemy); attempting = enemy; return true;
         }
 
@@ -197,6 +201,15 @@ namespace CEGACompany
             return (enemy.transform.position - listener.position).sqrMagnitude < VoiceRange * VoiceRange;
         }
         private static float nextBlockNote;
+        private static void PublishSpeech()
+        {
+            nextVoiceReport = Time.time + 60f;
+            if (log == null) return;
+            VoicePolicy.SpeechWindow speech = VoicePolicy.Speech;
+            log.LogInfo("CEGA outcome: CreatureVoice.Window op=voice-window stage=aggregate attempts=" + speech.Started.ToString() + " pack=" + seenCreatures.ToString() + " reason=" + speech.Last + " gate=" + speech.Denied.ToString());
+            speech.Reset();
+        }
+
         private static void NoteBlocked(string profile, string reason)
         {
             if (log == null || Time.time < nextBlockNote) return;
@@ -247,11 +260,8 @@ namespace CEGACompany
             if (float.IsNaN(gap) || float.IsInfinity(gap)) gap = 9.09f;
             nextVoice = Time.time + Math.Max(0f, Math.Min(60f, gap));
             if (!(attempting is MaskedPlayerEnemy)) voiceOp++;
-            if (log != null && Time.time >= nextVoiceReport)
-            {
-                nextVoiceReport = Time.time + 60f;
-                log.LogInfo("CEGA outcome: CreatureVoice.Window op=voice-window stage=aggregate attempts=" + slot.Attempts.ToString() + " pack=" + seenCreatures.ToString() + " profile=" + profile);
-            }
+            VoicePolicy.Speech.Start();
+            if (log != null && Time.time >= nextVoiceReport) PublishSpeech();
             if (log != null && attempting is MaskedPlayerEnemy) log.LogInfo("CEGA outcome: Mimic.VoiceSelected op=voice-" + voiceOp.ToString() + " stage=selected profile=" + profile);
         }
 

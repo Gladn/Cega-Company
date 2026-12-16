@@ -27,7 +27,12 @@ namespace CEGACompany
                 {
                     present |= VoicePolicy.Meter;
                     object value = anger.GetValue(enemy);
-                    if (value is float) meter = (float)value;
+                    if (value is float)
+                    {
+                        float number = (float)value;
+                        if (!float.IsNaN(number) && !float.IsInfinity(number)) meter = number;
+                        else present &= ~VoicePolicy.Meter;
+                    }
                 }
                 present |= Take(type, enemy, "hauntingPlayer", VoicePolicy.Haunting, ref flags);
                 present |= Take(type, enemy, "playerApproachedThisTime", VoicePolicy.Approached, ref flags);
@@ -36,10 +41,11 @@ namespace CEGACompany
                 present |= Take(type, enemy, "movingTowardsTargetPlayer", VoicePolicy.Chasing, ref flags);
                 if (enemy.movingTowardsTargetPlayer) flags |= VoicePolicy.Chasing;
                 FieldInfo chase = Member(type, "chasingPlayer");
-                if (chase != null)
+                if (chase != null && typeof(UnityEngine.Object).IsAssignableFrom(chase.FieldType))
                 {
                     present |= VoicePolicy.Chasing;
-                    if (chase.GetValue(enemy) != null) flags |= VoicePolicy.Chasing;
+                    UnityEngine.Object chased = chase.GetValue(enemy) as UnityEngine.Object;
+                    if (chased != null) flags |= VoicePolicy.Chasing;
                 }
             }
             catch (Exception)
