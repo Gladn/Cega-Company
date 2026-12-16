@@ -134,7 +134,8 @@ static class DiagnosticsHarness
             "CEGA outcome: Mimic.VoiceRejected op=voice-7 stage=failed reason=stale_epoch packetEpoch=1 currentEpoch=2",
             VoicePolicy.VoicePlayback.Line(VoicePolicy.VoicePlayback.Prepare(Tone(0.2f, 8000), 8000, 1f, true, false, true, true), "voice-match"),
             HorrorScale.FearLine(HorrorScale.MoodReading.FromRange(0f, 0f, 1f)),
-            HorrorScale.IntensityLine(HorrorScale.IntensityResult.From(HorrorScale.MoodReading.Unknown(HorrorScale.MoodStatus.PackageMissing), HorrorScale.MoodReading.Unknown(HorrorScale.MoodStatus.MemberMissing)), 4, 4, 0)
+            HorrorScale.IntensityLine(HorrorScale.IntensityResult.From(HorrorScale.MoodReading.Unknown(HorrorScale.MoodStatus.PackageMissing), HorrorScale.MoodReading.Unknown(HorrorScale.MoodStatus.MemberMissing)), 4, 4, 0),
+            MoodWindow()
         };
         for (int i = 0; i < lines.Length; i++)
         {
@@ -148,6 +149,29 @@ static class DiagnosticsHarness
         if (producedBatch == null || producedText.IndexOf("price_mismatch", StringComparison.Ordinal) < 0 || producedText.IndexOf("\"plannedPulses\":4", StringComparison.Ordinal) < 0 || producedText.IndexOf("\"packetEpoch\":1", StringComparison.Ordinal) < 0 || producedText.IndexOf("\"currentEpoch\":2", StringComparison.Ordinal) < 0 || producedText.IndexOf("\"requestedBoostDb\":1", StringComparison.Ordinal) < 0) Fail("producer batch");
         File.Copy(producedBatch, Path.Combine(root, "producer-batch.json"), true);
         Console.WriteLine(path);
+    }
+
+    static string MoodWindow()
+    {
+        MoodSampler sampler = new MoodSampler();
+        string[] moodOut = new string[8];
+        string window = "";
+        for (int i = 0; i < 8; i++)
+        {
+            MoodSample sample = new MoodSample();
+            sample.RoundGeneration = 1;
+            sample.Context = "landed_alive";
+            sample.FearValid = true;
+            sample.FearStatus = HorrorScale.MoodStatus.Ready;
+            sample.FearRaw = 0.1f * (i + 1);
+            sample.FearNormalized = sample.FearRaw;
+            sample.InsanityStatus = HorrorScale.MoodStatus.PackageMissing;
+            sample.Intensity = sample.FearRaw;
+            sample.IntensityLevel = HorrorScale.Level(sample.FearRaw);
+            int count = sampler.Push(sample, i == 7 ? 15f : i, i == 7, true, moodOut);
+            for (int line = 0; line < count; line++) if (moodOut[line].IndexOf("Horror.IntensityWindow") >= 0) window = moodOut[line];
+        }
+        return window;
     }
 
     static float[] Tone(float amplitude, int count)

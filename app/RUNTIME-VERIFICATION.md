@@ -70,7 +70,7 @@ Known ставится только если обязательные поля �
 
 ### RV-HORROR-01 — Галлюцинация
 Связанные ID: STAB-01, LOGRUN-04, RT-06
-Implementation: PARTIAL (шаги из `footstepSFX`, бег — отдельная серия, визуал копирует mesh без сети и физики; категория без mesh не стартует); fixture: PASS выбора и серии (`Uncanny.Tests.ps1`); telemetry: PARTIAL (`Horror.Started` / `Horror.Rejected`); runtime: WAITING_GAMEPLAY_LOGS
+Implementation: PARTIAL (шаги из `footstepSFX`, бег — отдельная серия, визуал копирует mesh без сети и физики; категория без mesh не стартует; шкалы страха и безумия снимаются раз в секунду отдельно от запретов хоррора); fixture: PASS выбора, серии и агрегатов страха (`Uncanny.Tests.ps1`); telemetry: PARTIAL (`Horror.IntensityWindow`, `Fear.SourceStatus`, `Horror.GateWindow`, `Horror.RoundSummary`); runtime: WAITING_GAMEPLAY_LOGS
 Ожидание: эффект только из готового кандидата. Отказ ждёт 2/5/15 с и не тратит успешный интервал 45/25/15/8. На корабле галлюцинации не включались специально.
 Ручное: увидел ли игрок фантом.
 

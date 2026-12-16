@@ -45,6 +45,49 @@ static class UncannyHarness
         Assert(MimicMemory.Decide(false, false, false, false, true, false, "Unverified") == MemoryPhase.Imitate, "A target alone became an attack");
         Assert(MimicMemory.Decide(false, false, false, false, true, true, "Aggressive") == MemoryPhase.Attack, "Aggressive stopped chasing");
         Assert(HorrorScale.IntensityResult.From(HorrorScale.MoodReading.FromRange(100f, 0f, 100f), HorrorScale.MoodReading.FromRange(0f, 0f, 1f)).Value > 0.7f, "The 75/25 mix changed");
+        string[] moodLines = new string[8];
+        MoodSampler rising = new MoodSampler();
+        string window = "";
+        for (int i = 0; i < 8; i++)
+        {
+            int count = rising.Push(FearPoint(0.1f * (i + 1), 1, false), i == 7 ? 15f : i, i == 7, true, moodLines);
+            for (int line = 0; line < count; line++) if (moodLines[line].IndexOf("Horror.IntensityWindow") >= 0) window = moodLines[line];
+        }
+        Assert(window.IndexOf("fearStart=0.10") >= 0 && window.IndexOf("fearEnd=0.80") >= 0 && window.IndexOf("fearRise=0.70") >= 0, "Fear rise was lost");
+        MoodSampler zeroSampler = new MoodSampler();
+        zeroSampler.Push(FearPoint(0f, 1, false), 0f, false, true, moodLines);
+        MoodSample missingSample = FearPoint(0f, 1, false);
+        missingSample.FearValid = false;
+        missingSample.FearStatus = HorrorScale.MoodStatus.MemberMissing;
+        zeroSampler.Push(missingSample, 1f, false, true, moodLines);
+        Assert(zeroSampler.Fear.Valid == 1 && zeroSampler.Fear.Has && zeroSampler.Fear.End == 0f && zeroSampler.Fear.Invalid == 1, "Valid zero became unavailable");
+        MoodSampler broken = new MoodSampler();
+        broken.Push(FearPoint(float.NaN, 1, false), 0f, false, true, moodLines);
+        broken.Push(FearPoint(0.5f, 1, false), 1f, false, true, moodLines);
+        Assert(broken.Fear.Valid == 1 && Math.Abs(broken.Fear.Sum - 0.5f) < 0.001f, "An invalid sample changed the mean");
+        Assert(!MoodSampler.ShouldRead(false, false) && MoodSampler.ShouldRead(false, true), "Telemetry followed the horror switch");
+        MoodSampler quietSampler = new MoodSampler();
+        Assert(quietSampler.Push(FearPoint(0.4f, 1, false), 0f, false, false, moodLines) == 0 && quietSampler.Fear.End == 0.4f, "Disabled diagnostics still emitted a line");
+        MoodSampler rounds = new MoodSampler();
+        rounds.Push(FearPoint(0.2f, 1, false), 0f, false, true, moodLines);
+        int roundLines = rounds.Push(FearPoint(0.9f, 2, false), 1f, true, true, moodLines);
+        string roundWindow = "";
+        for (int line = 0; line < roundLines; line++) if (moodLines[line].IndexOf("fearRise=") >= 0) roundWindow = moodLines[line];
+        Assert(roundWindow.IndexOf("fearRise=0.00") >= 0, "A new round invented a fear jump");
+        MoodSampler levels = new MoodSampler();
+        levels.Push(FearPoint(0.1f, 1, false), 0f, false, true, moodLines);
+        int levelLines = levels.Push(FearPoint(0.9f, 1, false), 1f, false, true, moodLines);
+        int seen = 0;
+        for (int line = 0; line < levelLines; line++) if (moodLines[line].IndexOf("Horror.LevelChanged") >= 0) seen++;
+        Assert(seen == 4, "Crossing several thresholds emitted " + seen.ToString());
+        MoodSampler partial = new MoodSampler();
+        partial.Push(FearPoint(0.3f, 1, false), 0f, false, true, moodLines);
+        int partialLines = partial.Push(FearPoint(0.4f, 1, false), 4f, true, true, moodLines);
+        bool partialWindow = false;
+        for (int line = 0; line < partialLines; line++) if (moodLines[line].IndexOf("expectedSamples=2") >= 0) partialWindow = true;
+        Assert(partialWindow, "The unfinished round window was dropped");
+        for (int i = 0; i < 200; i++) rising.Push(FearPoint(0.2f, 3, false), 20f + i, false, false, moodLines);
+        Assert(rising.Expected <= 15, "The aggregator kept more than one window");
         Assert(HorrorScale.Level(0.40f) == 2 && HorrorScale.Level(0.60f) == 3 && HorrorScale.Level(0.80f) == 4, "Upper bands");
 
         HorrorMoment moment = new HorrorMoment();
@@ -265,5 +308,22 @@ static class UncannyHarness
         Assert(!MimicMemory.RetainProfile(9UL, live, 1, held, 1), "A disconnected donor keeps a slot");
         Assert(MimicMemory.Choose(hostProfile, 1UL, 2UL, MemoryPhase.Imitate, true, false, 100f, 1) == MemoryAct.None, "Two different donors still applied a habit");
         Console.WriteLine("PASS");
+    }
+
+    static MoodSample FearPoint(float raw, int round, bool insanity)
+    {
+        MoodSample sample = new MoodSample();
+        sample.RoundGeneration = round;
+        sample.Context = "landed_alive";
+        bool invalid = float.IsNaN(raw) || float.IsInfinity(raw);
+        sample.FearValid = !invalid;
+        sample.FearRaw = invalid ? 0f : raw;
+        sample.FearNormalized = invalid ? 0f : raw;
+        sample.FearStatus = invalid ? HorrorScale.MoodStatus.InvalidNumber : HorrorScale.MoodStatus.Ready;
+        sample.InsanityStatus = insanity ? HorrorScale.MoodStatus.Ready : HorrorScale.MoodStatus.PackageMissing;
+        sample.InsanityValid = insanity;
+        sample.Intensity = invalid ? -1f : raw;
+        sample.IntensityLevel = invalid ? -1 : HorrorScale.Level(raw);
+        return sample;
     }
 }

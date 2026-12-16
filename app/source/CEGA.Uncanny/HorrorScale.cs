@@ -86,13 +86,17 @@ namespace CEGACompany
         public static string FearLine(MoodReading reading)
         {
             string status = reading.Status.ToString();
-            return "CEGA outcome: Fear.SourceStatus op=fear-read stage=" + status + " reason=" + status + " sourceKind=vanilla_fear scaleVerified=false readStatus=" + status;
+            string line = "CEGA outcome: Fear.SourceStatus op=fear-read stage=" + status + " reason=" + status + " sourceKind=vanilla_fear scaleVerified=false readStatus=" + status;
+            if (reading.Valid) line += " fearRaw=" + Num(reading.Raw) + " fearNormalized=" + Num(reading.Normalized);
+            return line;
         }
 
         public static string InsanityLine(MoodReading reading)
         {
             string status = reading.Status.ToString();
-            return "CEGA outcome: Insanity.SourceStatus op=insanity-read stage=" + status + " reason=" + status + " sourceKind=insanity scaleVerified=false readStatus=" + status;
+            string line = "CEGA outcome: Insanity.SourceStatus op=insanity-read stage=" + status + " reason=" + status + " sourceKind=insanity scaleVerified=false readStatus=" + status;
+            if (reading.Valid) line += " insanityRaw=" + Num(reading.Raw) + " insanityNormalized=" + Num(reading.Normalized);
+            return line;
         }
 
         public static string IntensityLine(IntensityResult result, int samples, int unavailable, int below)
@@ -101,6 +105,16 @@ namespace CEGACompany
             if (unavailable < 0) unavailable = 0;
             if (below < 0) below = 0;
             return "CEGA outcome: Horror.IntensityWindow op=horror-intensity stage=" + result.Reason + " reason=" + result.Reason + " sampleCount=" + samples.ToString() + " unavailableCount=" + unavailable.ToString() + " belowCount=" + below.ToString();
+        }
+
+        public static string Num(float value)
+        {
+            if (float.IsNaN(value) || float.IsInfinity(value)) return "0.00";
+            int scaled = (int)Math.Round(value * 100f);
+            if (scaled < 0) scaled = 0;
+            int whole = scaled / 100;
+            int frac = scaled % 100;
+            return whole.ToString() + "." + (frac < 10 ? "0" : "") + frac.ToString();
         }
 
         public static string SlotState(bool present, bool active, bool enabled, bool playing, bool held, bool pending, bool expired)
@@ -139,6 +153,248 @@ namespace CEGACompany
             if (value < 0f) return 0f;
             if (value > 1f) return 1f;
             return value;
+        }
+    }
+
+    public struct MoodSample
+    {
+        public float SampleTime;
+        public int RoundGeneration;
+        public float FearRaw;
+        public float FearNormalized;
+        public HorrorScale.MoodStatus FearStatus;
+        public float InsanityRaw;
+        public float InsanityNormalized;
+        public HorrorScale.MoodStatus InsanityStatus;
+        public float Intensity;
+        public int IntensityLevel;
+        public bool ScaleVerified;
+        public int NearbyPlayers;
+        public int NearbyEnemies;
+        public string Context;
+        public bool FearValid;
+        public bool InsanityValid;
+    }
+
+    public struct MoodSeries
+    {
+        public int Valid;
+        public int Invalid;
+        public float Start;
+        public float End;
+        public float Min;
+        public float Max;
+        public float Sum;
+        public float Rise;
+        public float Decay;
+        public float Previous;
+        public bool Has;
+        public bool HasPrevious;
+
+        public void BreakChain() { HasPrevious = false; }
+
+        public void Add(bool valid, float raw, bool continuous)
+        {
+            if (!valid) { Invalid++; HasPrevious = false; return; }
+            if (!Has) { Start = raw; Min = raw; Max = raw; Has = true; }
+            End = raw;
+            if (raw < Min) Min = raw;
+            if (raw > Max) Max = raw;
+            Sum += raw;
+            Valid++;
+            if (HasPrevious && continuous)
+            {
+                float delta = raw - Previous;
+                if (delta > 0f) Rise += delta;
+                else Decay -= delta;
+            }
+            Previous = raw;
+            HasPrevious = true;
+        }
+
+        public void ClearAggregates()
+        {
+            Valid = 0;
+            Invalid = 0;
+            Has = false;
+            Sum = 0f;
+            Rise = 0f;
+            Decay = 0f;
+        }
+    }
+
+    public sealed class MoodSampler
+    {
+        public const float Period = 1f;
+        public const float Window = 15f;
+        public MoodSeries Fear;
+        public MoodSeries Insanity;
+        public MoodSeries RoundFear;
+        public MoodSeries RoundInsanity;
+        public HorrorScale.MoodReading FearReading;
+        public HorrorScale.MoodReading InsanityReading;
+        public MoodSample Latest;
+        public bool HasLatest;
+        public int Expected;
+        public int LastLevel = -2;
+        public int RoundSeen = int.MinValue;
+        public float WindowStart = -1f;
+        public float LastSample = -100f;
+        public float AllowedTime;
+        public float BlockedTime;
+        public int GateLanding, GateShip, GateAttack, GateDamage, GateCooldown, GateUnavailable, GateBelow, GateCandidate, GateStarted, GateAllowed;
+        public string LastFearStatus = "";
+        public string LastInsanityStatus = "";
+
+        public bool Due(float now) { return now - LastSample >= Period - 0.001f; }
+
+        public static bool ShouldRead(bool horrorOn, bool report) { return horrorOn || report; }
+
+        public int Push(MoodSample sample, float now, bool flush, bool report, string[] lines)
+        {
+            LastSample = now;
+            Latest = sample;
+            HasLatest = true;
+            FearReading = sample.FearValid ? HorrorScale.MoodReading.FromRange(sample.FearRaw, 0f, 1f) : HorrorScale.MoodReading.Unknown(sample.FearStatus);
+            InsanityReading = sample.InsanityValid ? HorrorScale.MoodReading.FromRange(sample.InsanityRaw, 0f, 100f) : HorrorScale.MoodReading.Unknown(sample.InsanityStatus);
+            if (WindowStart < 0f) WindowStart = now;
+            Expected++;
+            bool sameRound = RoundSeen == int.MinValue || sample.RoundGeneration == RoundSeen;
+            if (!sameRound)
+            {
+                Fear.BreakChain();
+                Insanity.BreakChain();
+                RoundFear.BreakChain();
+                RoundInsanity.BreakChain();
+            }
+            RoundSeen = sample.RoundGeneration;
+            Fear.Add(sample.FearValid, sample.FearRaw, sameRound);
+            Insanity.Add(sample.InsanityValid, sample.InsanityRaw, sameRound);
+            RoundFear.Add(sample.FearValid, sample.FearRaw, sameRound);
+            RoundInsanity.Add(sample.InsanityValid, sample.InsanityRaw, sameRound);
+            int count = 0;
+            if (report) count = AppendStatus(sample, lines, count);
+            if (report && LastLevel >= 0 && sample.IntensityLevel >= 0 && sample.IntensityLevel != LastLevel)
+                count = AppendLevels(LastLevel, sample.IntensityLevel, lines, count);
+            if (sample.IntensityLevel >= 0) LastLevel = sample.IntensityLevel;
+            else LastLevel = -2;
+            bool elapsed = now - WindowStart >= Window - 0.001f;
+            if (report && (elapsed || flush) && count < lines.Length)
+            {
+                lines[count++] = WindowLine(sample.Context);
+                if (count < lines.Length) lines[count++] = GateLine();
+                if (flush && count < lines.Length) lines[count++] = RoundLine();
+                ClearWindow();
+                WindowStart = now;
+            }
+            else if (elapsed || flush) ClearWindow();
+            if (flush) ClearRound();
+            return count;
+        }
+
+        public void AddGate(string reason, float seconds)
+        {
+            if (seconds < 0f) seconds = 0f;
+            if (seconds > 2f) seconds = 2f;
+            if (reason == "Allowed" || reason == "started") AllowedTime += seconds;
+            else BlockedTime += seconds;
+            if (reason == "LandingGrace" || reason == "landing_grace") GateLanding++;
+            else if (reason == "ShipBlocked" || reason == "on_ship") GateShip++;
+            else if (reason == "UnderAttack" || reason == "under_attack") GateAttack++;
+            else if (reason == "RecentDamage" || reason == "recent_damage") GateDamage++;
+            else if (reason == "cooldown") GateCooldown++;
+            else if (reason == "source_unavailable") GateUnavailable++;
+            else if (reason == "below_threshold") GateBelow++;
+            else if (reason == "no_candidate") GateCandidate++;
+            else if (reason == "started") GateStarted++;
+            else if (reason == "Allowed") GateAllowed++;
+        }
+
+        int AppendStatus(MoodSample sample, string[] lines, int count)
+        {
+            string fearStatus = sample.FearStatus.ToString();
+            string insanityStatus = sample.InsanityStatus.ToString();
+            if (fearStatus != LastFearStatus && count < lines.Length)
+            {
+                LastFearStatus = fearStatus;
+                lines[count++] = HorrorScale.FearLine(FearReading);
+            }
+            if (insanityStatus != LastInsanityStatus && count < lines.Length)
+            {
+                LastInsanityStatus = insanityStatus;
+                lines[count++] = HorrorScale.InsanityLine(InsanityReading);
+            }
+            return count;
+        }
+
+        static int AppendLevels(int from, int to, string[] lines, int count)
+        {
+            int step = to > from ? 1 : -1;
+            for (int level = from; level != to; level += step)
+            {
+                if (count >= lines.Length) return count;
+                int next = level + step;
+                lines[count++] = "CEGA outcome: Horror.LevelChanged op=horror-level stage=" + next.ToString() + " reason=threshold level=" + next.ToString() + " from=" + level.ToString();
+            }
+            return count;
+        }
+
+        string WindowLine(string context)
+        {
+            string line = "CEGA outcome: Horror.IntensityWindow op=horror-window stage=window reason=observed_context attribution=observed_context sampleCount=" + Expected.ToString() + " expectedSamples=" + Expected.ToString();
+            line += SeriesText("fear", Fear, Expected);
+            line += SeriesText("insanity", Insanity, Expected);
+            if (!string.IsNullOrEmpty(context)) line += " context=" + context;
+            return line;
+        }
+
+        static string SeriesText(string name, MoodSeries series, int expected)
+        {
+            string text = " " + name + "Valid=" + series.Valid.ToString();
+            if (!series.Has || expected <= 0) return text;
+            text += " " + name + "Start=" + HorrorScale.Num(series.Start);
+            text += " " + name + "End=" + HorrorScale.Num(series.End);
+            text += " " + name + "Min=" + HorrorScale.Num(series.Min);
+            text += " " + name + "Max=" + HorrorScale.Num(series.Max);
+            text += " " + name + "Mean=" + HorrorScale.Num(series.Sum / series.Valid);
+            text += " " + name + "Rise=" + HorrorScale.Num(series.Rise);
+            text += " " + name + "Decay=" + HorrorScale.Num(series.Decay);
+            text += " " + name + "Coverage=" + HorrorScale.Num(series.Valid / (float)expected);
+            return text;
+        }
+
+        string GateLine()
+        {
+            return "CEGA outcome: Horror.GateWindow op=horror-gate stage=window reason=observed_context landingGrace=" + GateLanding.ToString()
+                + " onShip=" + GateShip.ToString() + " underAttack=" + GateAttack.ToString() + " recentDamage=" + GateDamage.ToString()
+                + " cooldown=" + GateCooldown.ToString() + " sourceUnavailable=" + GateUnavailable.ToString() + " belowThreshold=" + GateBelow.ToString()
+                + " noCandidate=" + GateCandidate.ToString() + " started=" + GateStarted.ToString() + " allowed=" + GateAllowed.ToString();
+        }
+
+        string RoundLine()
+        {
+            string line = "CEGA outcome: Horror.RoundSummary op=horror-round stage=ended reason=observed_context attribution=observed_context";
+            line += SeriesText("fear", RoundFear, RoundFear.Valid + RoundFear.Invalid);
+            line += SeriesText("insanity", RoundInsanity, RoundInsanity.Valid + RoundInsanity.Invalid);
+            return line;
+        }
+
+        void ClearWindow()
+        {
+            Fear.ClearAggregates();
+            Insanity.ClearAggregates();
+            Expected = 0;
+            AllowedTime = 0f;
+            BlockedTime = 0f;
+            GateLanding = GateShip = GateAttack = GateDamage = GateCooldown = 0;
+            GateUnavailable = GateBelow = GateCandidate = GateStarted = GateAllowed = 0;
+        }
+
+        void ClearRound()
+        {
+            RoundFear = new MoodSeries();
+            RoundInsanity = new MoodSeries();
+            LastLevel = -2;
         }
     }
 

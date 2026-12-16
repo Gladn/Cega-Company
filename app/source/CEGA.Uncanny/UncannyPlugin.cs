@@ -111,12 +111,12 @@ namespace CEGACompany
         readonly byte[] packet = new byte[BaitWire.Size];
         CustomMessagingManager handled;
         MethodInfo insanityValue;
-        string lastFearStatus = "";
-        string lastInsanityStatus = "";
-        int moodSamples;
-        int unavailableCount;
-        int belowCount;
-        float nextIntensityWindow;
+        readonly MoodSampler mood = new MoodSampler();
+        readonly string[] moodLines = new string[8];
+        int roundGeneration;
+        float nextReportLook;
+        FieldInfo reportsMood;
+        bool reportsFound;
         float nextMimicNote;
         float nextMoodLook;
         AudioSource pendingSource;
@@ -325,8 +325,13 @@ namespace CEGACompany
                 audioGeneration++;
                 StopLocal(true);
             }
+            if (landed && !wasLanded) roundGeneration++;
+            bool roundEnded = !landed && wasLanded;
             wasLanded = landed;
             PlayerControllerB local = round == null ? null : round.localPlayerController;
+            bool report = ReportMood(now);
+            if (MoodSampler.ShouldRead(horror, report) && (mood.Due(now) || roundEnded))
+                PublishSample(now, round, local, report, roundEnded);
             if (local == null || local.isPlayerDead || !local.isPlayerControlled)
             {
                 StopLocal(false);
@@ -346,15 +351,20 @@ namespace CEGACompany
         void ConsiderHorror(float now, StartOfRound round, PlayerControllerB local)
         {
             if (local == null) return;
+            if (!mood.HasLatest) PublishSample(now, round, local, ReportMood(now), false);
             HorrorMoment moment = BuildMoment(now, round, local);
             HorrorGateReason gate = HorrorGates.Evaluate(moment);
+            HorrorScale.IntensityResult intensity = HorrorScale.IntensityResult.From(mood.InsanityReading, mood.FearReading);
+            string gateReason = gate.ToString();
+            if (gate == HorrorGateReason.Allowed && !intensity.Available) gateReason = "source_unavailable";
+            else if (gate == HorrorGateReason.Allowed && intensity.Level <= 0) gateReason = "below_threshold";
+            else if (gate == HorrorGateReason.Allowed && (now < nextHorrorRetry || now - nextHorror < HorrorEvents.Gap(intensity.Level))) gateReason = "cooldown";
+            mood.AddGate(gateReason, 0.5f);
             if (gate != HorrorGateReason.Allowed)
             {
                 UncannyStats.RecordGate(gate);
                 return;
             }
-            HorrorScale.IntensityResult intensity = ReadIntensity(round, local);
-            NoteIntensity(intensity, now);
             if (!intensity.Available) return;
             int level = intensity.Level;
             if (level <= 0) { UncannyStats.RecordGate(HorrorGateReason.NoIntensity); return; }
@@ -371,6 +381,7 @@ namespace CEGACompany
             if (id < 0)
             {
                 nextHorrorRetry = now + HorrorEvents.FailureWait(1);
+                mood.AddGate("no_candidate", 0f);
                 Logger.LogInfo("CEGA outcome: Horror.Rejected op=horror-none stage=skipped reason=no_candidate");
                 return;
             }
@@ -383,6 +394,7 @@ namespace CEGACompany
             horrorFailures = 0;
             nextHorror = now;
             UncannyStats.Played++;
+            mood.AddGate("started", 0f);
         }
 
         bool PlayHorror(int id, PlayerControllerB local)
@@ -752,13 +764,91 @@ namespace CEGACompany
             return HorrorScale.MoodReading.FromRange((float)raw, 0f, 1f);
         }
 
-        HorrorScale.IntensityResult ReadIntensity(StartOfRound round, PlayerControllerB local)
+        void PublishSample(float now, StartOfRound round, PlayerControllerB local, bool report, bool flush)
         {
             LookMood();
             HorrorScale.MoodReading fear = ReadFear(round, local);
             HorrorScale.MoodReading insanity = ReadInsanity();
-            PublishMood(fear, insanity);
-            return HorrorScale.IntensityResult.From(insanity, fear);
+            HorrorScale.IntensityResult intensity = HorrorScale.IntensityResult.From(insanity, fear);
+            MoodSample sample = new MoodSample();
+            sample.SampleTime = now;
+            sample.RoundGeneration = roundGeneration;
+            sample.FearStatus = fear.Status;
+            sample.FearValid = fear.Valid;
+            sample.FearRaw = fear.Valid ? fear.Raw : 0f;
+            sample.FearNormalized = fear.Valid ? fear.Normalized : 0f;
+            sample.InsanityStatus = insanity.Status;
+            sample.InsanityValid = insanity.Valid;
+            sample.InsanityRaw = insanity.Valid ? insanity.Raw : 0f;
+            sample.InsanityNormalized = insanity.Valid ? insanity.Normalized : 0f;
+            sample.Intensity = intensity.Available ? intensity.Value : -1f;
+            sample.IntensityLevel = intensity.Available ? intensity.Level : -1;
+            sample.Context = MoodContext(round, local);
+            sample.NearbyPlayers = NearbyPlayers(round, local);
+            sample.NearbyEnemies = NearbyEnemies(local);
+            int count = mood.Push(sample, now, flush, report, moodLines);
+            if (!report) return;
+            for (int i = 0; i < count; i++) if (moodLines[i] != null) Logger.LogInfo(moodLines[i]);
+        }
+
+        bool ReportMood(float now)
+        {
+            if (!reportsFound && now >= nextReportLook)
+            {
+                nextReportLook = now + 5f;
+                Assembly[] loaded = AppDomain.CurrentDomain.GetAssemblies();
+                for (int i = 0; i < loaded.Length && reportsMood == null; i++)
+                {
+                    Type type = loaded[i].GetType("CEGACompany.DiagnosticsPlugin");
+                    if (type != null) reportsMood = type.GetField("ReportsMood", BindingFlags.Public | BindingFlags.Static);
+                }
+                reportsFound = reportsMood != null;
+            }
+            if (reportsMood == null) return false;
+            object value = reportsMood.GetValue(null);
+            return value is bool && (bool)value;
+        }
+
+        static string MoodContext(StartOfRound round, PlayerControllerB local)
+        {
+            string text = round != null && round.shipHasLanded ? "landed" : "orbit";
+            if (local != null && local.isInsideFactory) text += "_inside";
+            if (local != null && local.isInHangarShipRoom) text += "_ship";
+            text += local != null && local.isPlayerDead ? "_dead" : "_alive";
+            return text;
+        }
+
+        static int NearbyPlayers(StartOfRound round, PlayerControllerB local)
+        {
+            if (round == null || local == null || round.allPlayerScripts == null) return 0;
+            int count = 0;
+            for (int i = 0; i < round.allPlayerScripts.Length; i++)
+            {
+                PlayerControllerB player = round.allPlayerScripts[i];
+                if (player == null || player == local || !player.isPlayerControlled || player.isPlayerDead) continue;
+                if (Vector3.Distance(player.transform.position, local.transform.position) < 15f) count++;
+            }
+            return count > 8 ? 8 : count;
+        }
+
+        int NearbyEnemies(PlayerControllerB local)
+        {
+            RoundManager manager = RoundManager.Instance;
+            if (local == null || manager == null || manager.SpawnedEnemies == null) return 0;
+            int count = 0;
+            for (int i = 0; i < manager.SpawnedEnemies.Count; i++)
+            {
+                EnemyAI enemy = manager.SpawnedEnemies[i];
+                if (enemy == null) continue;
+                if (Vector3.Distance(enemy.transform.position, local.transform.position) < 20f) count++;
+            }
+            return count > 15 ? 15 : count;
+        }
+
+        HorrorScale.IntensityResult ReadIntensity(StartOfRound round, PlayerControllerB local)
+        {
+            LookMood();
+            return HorrorScale.IntensityResult.From(ReadInsanity(), ReadFear(round, local));
         }
 
         HorrorScale.MoodReading ReadInsanity()
@@ -779,35 +869,6 @@ namespace CEGACompany
         }
 
         bool insanityTypeSeen;
-
-        void PublishMood(HorrorScale.MoodReading fear, HorrorScale.MoodReading insanity)
-        {
-            string fearStatus = fear.Status.ToString();
-            string insanityStatus = insanity.Status.ToString();
-            if (fearStatus != lastFearStatus)
-            {
-                lastFearStatus = fearStatus;
-                Logger.LogInfo(HorrorScale.FearLine(fear));
-            }
-            if (insanityStatus != lastInsanityStatus)
-            {
-                lastInsanityStatus = insanityStatus;
-                Logger.LogInfo(HorrorScale.InsanityLine(insanity));
-            }
-        }
-
-        void NoteIntensity(HorrorScale.IntensityResult intensity, float now)
-        {
-            moodSamples++;
-            if (!intensity.Available) unavailableCount++;
-            else if (intensity.Level <= 0) belowCount++;
-            if (now < nextIntensityWindow) return;
-            nextIntensityWindow = now + 30f;
-            Logger.LogInfo(HorrorScale.IntensityLine(intensity, moodSamples, unavailableCount, belowCount));
-            moodSamples = 0;
-            unavailableCount = 0;
-            belowCount = 0;
-        }
 
         void LookMood()
         {

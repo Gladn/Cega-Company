@@ -35,6 +35,7 @@ namespace CEGACompany
         static bool lobbyLooked;
         readonly RoundEvidence evidence = new RoundEvidence();
         internal static ContextShot Published;
+        public static bool ReportsMood;
         static readonly object UnityGate = new object();
         static string unityMessage;
         static string unityStack;
@@ -58,6 +59,7 @@ namespace CEGACompany
             outbox.Role = "unknown";
             outbox.ProductVersion = DiagnosticPreference.ReadInstalledVersion(Application.dataPath);
             listener = new DiagnosticsListener(outbox, mode.Value);
+            ReportsMood = mode.Value != "Off";
             BepInEx.Logging.Logger.Listeners.Add(listener);
             Application.logMessageReceivedThreaded += OnUnityLog;
             unityHooked = true;

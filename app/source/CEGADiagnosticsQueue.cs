@@ -172,6 +172,7 @@ namespace CEGACompany
                 || name == "Uncanny.AdapterStatus" || name == "Voice.TransferRejected"
                 || name == "CreatureVoice.AdapterStatus" || name == "Horror.Rejected" || name == "Horror.Started"
                 || name == "Fear.SourceStatus" || name == "Insanity.SourceStatus" || name == "Horror.IntensityWindow"
+                || name == "Horror.LevelChanged" || name == "Horror.GateWindow" || name == "Horror.RoundSummary"
                 || name == "Voice.PlayResult" || name == "BodyCam.CullingStatus" || name == "BodyCam.RenderStatus" || name == "CreatureVoice.Config"
                 || name == "AudioPool.Window" || name == "Mimic.PersonalityAssigned" || name == "Mimic.BehaviorChanged"
                 || name == "BodyCam.RecoveryExhausted" || name == "Baboon.MovementResult" || name == "Carry.VisualReady"
@@ -182,7 +183,7 @@ namespace CEGACompany
 
         static bool AllowedField(string key)
         {
-            return key == "operationId" || key == "stage" || key == "reason" || key == "peers"
+            return MoodField(key) || key == "operationId" || key == "stage" || key == "reason" || key == "peers"
                 || key == "pack" || key == "price" || key == "profile" || key == "entity"
                 || key == "slot" || key == "texture" || key == "sound" || key == "level"
                 || key == "gate" || key == "attempts" || key == "complete" || key == "chunks"
@@ -195,6 +196,25 @@ namespace CEGACompany
                 || key == "sampleCount" || key == "unavailableCount" || key == "belowCount" || key == "personality";
         }
 
+        static bool MoodField(string key)
+        {
+            if (key.StartsWith("fear", StringComparison.Ordinal) || key.StartsWith("insanity", StringComparison.Ordinal)) return true;
+            return key == "attribution" || key == "context" || key == "expectedSamples" || key == "from"
+                || key == "landingGrace" || key == "onShip" || key == "underAttack" || key == "recentDamage"
+                || key == "cooldown" || key == "sourceUnavailable" || key == "belowThreshold" || key == "noCandidate"
+                || key == "started" || key == "allowed" || key == "nearbyPlayers" || key == "nearbyEnemies";
+        }
+
+        static bool IsMeasureKey(string key)
+        {
+            return key.EndsWith("Start", StringComparison.Ordinal) || key.EndsWith("End", StringComparison.Ordinal)
+                || key.EndsWith("Min", StringComparison.Ordinal) || key.EndsWith("Max", StringComparison.Ordinal)
+                || key.EndsWith("Mean", StringComparison.Ordinal) || key.EndsWith("Rise", StringComparison.Ordinal)
+                || key.EndsWith("Decay", StringComparison.Ordinal) || key.EndsWith("Coverage", StringComparison.Ordinal)
+                || key.EndsWith("Raw", StringComparison.Ordinal) || key.EndsWith("Normalized", StringComparison.Ordinal)
+                || key == "requestedBoostDb" || key == "appliedBoostDb" || key == "inputPeak" || key == "activeRms";
+        }
+
         static bool IsBool(string key, string value)
         {
             if (key != "referenceVerified" && key != "headroomLimited" && key != "scaleVerified") return false;
@@ -203,7 +223,7 @@ namespace CEGACompany
 
         static bool IsDecimal(string key, string value)
         {
-            if (key != "requestedBoostDb" && key != "appliedBoostDb" && key != "inputPeak" && key != "activeRms") return false;
+            if (!IsMeasureKey(key)) return false;
             int dot = -1;
             for (int i = 0; i < value.Length; i++)
             {
@@ -225,7 +245,11 @@ namespace CEGACompany
                 && key != "expired" && key != "poolCapacity" && key != "held" && key != "free"
                 && key != "packetEpoch" && key != "currentEpoch"
                 && key != "requestedBoostDb" && key != "appliedBoostDb"
-                && key != "sampleCount" && key != "unavailableCount" && key != "belowCount") return false;
+                && key != "sampleCount" && key != "unavailableCount" && key != "belowCount"
+                && key != "expectedSamples" && key != "fearValid" && key != "insanityValid" && key != "from"
+                && key != "landingGrace" && key != "onShip" && key != "underAttack" && key != "recentDamage"
+                && key != "cooldown" && key != "sourceUnavailable" && key != "belowThreshold" && key != "noCandidate"
+                && key != "started" && key != "allowed" && key != "nearbyPlayers" && key != "nearbyEnemies") return false;
             if (string.IsNullOrEmpty(value) || (value.Length > 1 && value[0] == '0')) return false;
             for (int i = 0; i < value.Length; i++) if (value[i] < '0' || value[i] > '9') return false;
             return true;
