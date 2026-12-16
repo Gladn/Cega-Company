@@ -111,7 +111,7 @@ test('a typed outcome survives the local API, SQLite and ZIP', async () => {
       const intensity = saved.events.map(readDetail).find((detail) => detail && detail.operationId === 'horror-intensity')
       assert.equal(intensity.reason, 'intensity_unavailable')
       assert.equal(intensity.sampleCount, 4)
-      const mood = saved.events.map(readDetail).find((detail) => detail && detail.operationId === 'horror-window' && detail.captured === 5)
+      const mood = saved.events.map(readDetail).find((detail) => detail && typeof detail.operationId === 'string' && detail.operationId.startsWith('horror-window') && detail.captured === 5)
       assert.equal(mood.expectedSamples, 15)
       assert.equal(mood.missed, 10)
       assert.equal(mood.samplingCoverage, 0.3333)
@@ -125,6 +125,9 @@ test('a typed outcome survives the local API, SQLite and ZIP', async () => {
       assert.equal(mood.insanityMean, 50)
       assert.equal(mood.intensityMean, 0.5)
       assert.equal(mood.intensityMax, 0.9)
+      assert.equal(mood.windowId, 0)
+      assert.equal(mood.windowStartMs, 0)
+      assert.equal(mood.windowEndMs, 15000)
     }
     const zip = await fetch(base + '/api/v1/admin/sessions/archive.zip', {
       headers: { authorization: 'Bearer ' + adminToken }
@@ -139,6 +142,11 @@ test('a typed outcome survives the local API, SQLite and ZIP', async () => {
       assert.equal(archive.includes('plannedPulses'), true)
       assert.equal(archive.includes('currentEpoch'), true)
       assert.equal(archive.includes('requestedBoostDb'), true)
+      assert.equal(archive.includes('windowId'), true)
+      assert.equal(archive.includes('fearEnd'), true)
+      assert.equal(archive.includes('0.90'), true)
+      assert.equal(archive.includes('windowEndMs'), true)
+      assert.equal(archive.includes('15000'), true)
     }
   } finally {
     await new Promise((resolve) => server.close(resolve))

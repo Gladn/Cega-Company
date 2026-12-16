@@ -753,49 +753,39 @@ namespace CEGACompany
             return false;
         }
 
-        FieldInfo modFear;
-        bool modFearStatic;
-        object modFearTarget;
-        bool modFearLooked;
+        FieldInfo vanillaFear;
+        bool fearModLooked;
         float nextFearLook;
 
-        void LookFear(float now)
+        void LookFearMod(float now)
         {
-            if (modFearLooked || now < nextFearLook) return;
+            if (fearModLooked || now < nextFearLook) return;
             nextFearLook = now + 5f;
             Assembly[] loaded = AppDomain.CurrentDomain.GetAssemblies();
-            for (int i = 0; i < loaded.Length && modFear == null; i++)
+            for (int i = 0; i < loaded.Length; i++)
             {
-                Type[] types;
-                try { types = loaded[i].GetTypes(); }
-                catch (ReflectionTypeLoadException) { continue; }
-                for (int t = 0; t < types.Length && modFear == null; t++)
-                {
-                    Type type = types[t];
-                    if (type == null || type.FullName == null || type.FullName.IndexOf("FearOverhauled", StringComparison.Ordinal) < 0) continue;
-                    FieldInfo field = type.GetField("fearLevel", BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-                    if (field == null || field.FieldType != typeof(float)) continue;
-                    modFear = field;
-                    modFearStatic = field.IsStatic;
-                    if (!field.IsStatic)
-                    {
-                        PropertyInfo singleton = type.GetProperty("Instance", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
-                        if (singleton != null) modFearTarget = singleton.GetValue(null, null);
-                    }
-                }
+                AssemblyName name = loaded[i].GetName();
+                if (name == null || name.Name != "FearOverhauled") continue;
+                Type type = loaded[i].GetType("FearOverhauled.FearOverhauledMod");
+                mood.FearModPresent = type != null;
+                if (type != null) fearModLooked = true;
+                return;
             }
-            modFearLooked = true;
         }
 
         HorrorScale.MoodReading ReadFear(StartOfRound round, PlayerControllerB local)
         {
             if (round == null || local == null || local.isPlayerDead || !local.isPlayerControlled)
                 return HorrorScale.MoodReading.Unknown(HorrorScale.MoodStatus.PlayerNotReady);
-            LookFear(Time.realtimeSinceStartup);
-            if (modFear == null) return HorrorScale.ResolveFear(false, false, false, 0f);
-            if (!modFearStatic && modFearTarget == null) return HorrorScale.ResolveFear(true, false, false, 0f);
-            object raw = modFear.GetValue(modFearStatic ? null : modFearTarget);
-            return HorrorScale.ResolveFear(true, true, raw is float, raw is float ? (float)raw : 0f);
+            LookFearMod(Time.realtimeSinceStartup);
+            mood.FearSourceKind = "vanilla_fear";
+            if (vanillaFear == null)
+                vanillaFear = typeof(StartOfRound).GetField("fearLevel", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            if (vanillaFear == null || vanillaFear.FieldType != typeof(float))
+                return HorrorScale.MoodReading.Unknown(HorrorScale.MoodStatus.MemberMissing);
+            object raw = vanillaFear.GetValue(round);
+            if (!(raw is float)) return HorrorScale.MoodReading.Unknown(HorrorScale.MoodStatus.InvalidNumber);
+            return HorrorScale.MoodReading.FromRange((float)raw, 0f, 1f);
         }
 
         void PublishSample(long nowMs, StartOfRound round, PlayerControllerB local, bool report, bool flush)
@@ -808,6 +798,7 @@ namespace CEGACompany
             MoodSample sample = new MoodSample();
             sample.SampleTime = nowMs / 1000f;
             sample.RoundGeneration = roundGeneration;
+            sample.Landed = round != null && round.shipHasLanded && local != null && !local.isPlayerDead;
             sample.FearStatus = fear.Status;
             sample.FearValid = fear.Valid;
             sample.FearRaw = fear.Valid ? fear.Raw : 0f;

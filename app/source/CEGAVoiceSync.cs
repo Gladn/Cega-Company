@@ -123,7 +123,7 @@ namespace CEGACompany
                 {
                     roundLanded = landed;
                     VoiceLibrary.NoteEpoch(VoiceEpoch.Advance(VoiceLibrary.SharedEpoch));
-                    outbound.CancelGeneration(VoiceLibrary.SharedEpoch);
+                    outbound.CancelPlaybackEpoch(VoiceLibrary.SharedEpoch);
                     PlaybackLedger.Clear();
                     bags.Clear();
                     buffered = 0;
@@ -280,7 +280,7 @@ namespace CEGACompany
                 if (clients[i] == manager.LocalClientId) continue;
                 peers++;
                 string reason;
-                if (!outbound.Admit(clients[i], lobbyGeneration, op, true, chunks, Time.unscaledTime, out reason))
+                if (!outbound.Admit(clients[i], lobbyGeneration, op, true, VoiceLibrary.SharedEpoch, chunks, Time.unscaledTime, out reason))
                 {
                     log.LogInfo("CEGA outcome: Voice.TransferRejected op=voice-" + op.ToString() + " stage=failed reason=" + (reason ?? "queue_full"));
                     continue;

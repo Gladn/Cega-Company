@@ -85,8 +85,14 @@ namespace CEGACompany
 
         public static string FearLine(MoodReading reading)
         {
+            return FearLine(reading, "vanilla_fear", false);
+        }
+
+        public static string FearLine(MoodReading reading, string sourceKind, bool modPresent)
+        {
             string status = reading.Status.ToString();
-            string line = "CEGA outcome: Fear.SourceStatus op=fear-read stage=" + status + " reason=" + status + " sourceKind=vanilla_fear scaleVerified=false readStatus=" + status;
+            if (string.IsNullOrEmpty(sourceKind)) sourceKind = "vanilla_fear";
+            string line = "CEGA outcome: Fear.SourceStatus op=fear-read stage=" + status + " reason=" + status + " sourceKind=" + sourceKind + " fearMod=" + (modPresent ? "present" : "absent") + " scaleVerified=false readStatus=" + status;
             if (reading.Valid) line += " fearRaw=" + Num(reading.Raw) + " fearNormalized=" + Num(reading.Normalized);
             return line;
         }
@@ -134,6 +140,7 @@ namespace CEGACompany
             if (expired) return "Releasing";
             if (pending) return "WaitingPulse";
             if (playing && held) return "Playing";
+            if (playing) return "PlayingUnowned";
             if (held) return "Reserved";
             if (!active || !enabled) return "WaitingReady";
             return "Free";
@@ -179,6 +186,7 @@ namespace CEGACompany
     {
         public float SampleTime;
         public int RoundGeneration;
+        public bool Landed;
         public float FearRaw;
         public float FearNormalized;
         public HorrorScale.MoodStatus FearStatus;
@@ -266,6 +274,14 @@ namespace CEGACompany
         public int OpenCaptured;
         public int OpenMissed;
         public int OpenValid;
+        public int OpenFearValid;
+        public int OpenInsanityValid;
+        public int OpenIntensityValid;
+        public int OpenBothValid;
+        public string FearSourceKind = "vanilla_fear";
+        public bool FearModPresent;
+        public long PublishedId;
+        long openStartMs = -1;
         public string LastCoverage = "";
         public string LastGap = "";
         public float AllowedTime;
@@ -318,7 +334,13 @@ namespace CEGACompany
             int emptyWindows = 0;
             if (slot <= LastSlot)
             {
-                if (flush && (OpenCaptured > 0 || OpenMissed > 0)) return CloseWindow(lines, 0, ref emptyWindows);
+                if (flush && (OpenCaptured > 0 || OpenMissed > 0))
+                {
+                    emitRound = true;
+                    count = CloseWindow(lines, 0, ref emptyWindows, false);
+                    emitRound = false;
+                    return count;
+                }
                 return 0;
             }
             long next = LastSlot < 0 ? 0 : LastSlot + 1;
@@ -339,7 +361,7 @@ namespace CEGACompany
             {
                 if (next / 15 != WindowIndex)
                 {
-                    count = CloseWindow(lines, count, ref emptyWindows);
+                    count = CloseWindow(lines, count, ref emptyWindows, true);
                     WindowIndex = next / 15;
                 }
                 OpenMissed++;
@@ -347,11 +369,16 @@ namespace CEGACompany
             }
             if (slot / 15 != WindowIndex)
             {
-                count = CloseWindow(lines, count, ref emptyWindows);
+                count = CloseWindow(lines, count, ref emptyWindows, true);
                 WindowIndex = slot / 15;
             }
+            if (OpenCaptured == 0 && OpenMissed == 0) openStartMs = OriginMs + slot * 1000;
             OpenCaptured++;
-            if (haveSample && sample.FearValid && sample.InsanityValid) OpenValid++;
+            if (haveSample && sample.FearValid) OpenFearValid++;
+            if (haveSample && sample.InsanityValid) OpenInsanityValid++;
+            if (haveSample && sample.Intensity >= 0f) OpenIntensityValid++;
+            if (haveSample && sample.FearValid && sample.InsanityValid) OpenBothValid++;
+            OpenValid = OpenBothValid;
             Reads++;
             LastSlot = slot;
             LastSampleMs = nowMs;
@@ -364,7 +391,7 @@ namespace CEGACompany
             if (flush)
             {
                 emitRound = true;
-                count = CloseWindow(lines, count, ref emptyWindows);
+                count = CloseWindow(lines, count, ref emptyWindows, false);
                 emitRound = false;
             }
             return count;
@@ -389,14 +416,19 @@ namespace CEGACompany
             openFear.Add(sample.FearValid, sample.FearRaw, adjacent);
             openInsanity.Add(sample.InsanityValid, sample.InsanityRaw, adjacent);
             openIntensity.Add(sample.Intensity >= 0f, sample.Intensity < 0f ? 0f : sample.Intensity, adjacent);
-            if (sample.RoundGeneration > 0)
+            if (!sample.Landed)
             {
-                if (RoundSeen != int.MinValue && RoundSeen != sample.RoundGeneration)
+                RoundFear.BreakChain();
+                RoundInsanity.BreakChain();
+            }
+            else if (sample.RoundGeneration > 0)
+            {
+                if (RoundSeen != sample.RoundGeneration)
                 {
-                    RoundFear.BreakChain();
-                    RoundInsanity.BreakChain();
+                    RoundFear = new MoodSeries();
+                    RoundInsanity = new MoodSeries();
+                    RoundSeen = sample.RoundGeneration;
                 }
-                RoundSeen = sample.RoundGeneration;
                 RoundFear.Add(sample.FearValid, sample.FearRaw, adjacent);
                 RoundInsanity.Add(sample.InsanityValid, sample.InsanityRaw, adjacent);
             }
@@ -415,6 +447,13 @@ namespace CEGACompany
             OpenCaptured = 0;
             OpenMissed = 0;
             OpenValid = 0;
+            OpenFearValid = 0;
+            OpenInsanityValid = 0;
+            OpenIntensityValid = 0;
+            OpenBothValid = 0;
+            openStartMs = -1;
+            GateLanding = GateShip = GateAttack = GateDamage = GateCooldown = 0;
+            GateUnavailable = GateBelow = GateCandidate = GateStarted = GateAllowed = 0;
             openFear.ClearAggregates();
             openFear.BreakChain();
             openInsanity.ClearAggregates();
@@ -424,14 +463,16 @@ namespace CEGACompany
             openPrevSlot = long.MinValue;
         }
 
-        int CloseWindow(string[] lines, int count, ref int emptyWindows)
+        int CloseWindow(string[] lines, int count, ref int emptyWindows, bool complete)
         {
-            int expected = 15;
             int captured = OpenCaptured;
             int missed = OpenMissed;
-            if (captured + missed < expected) missed += expected - captured - missed;
+            int expected = complete ? 15 : captured + missed;
+            if (complete && captured + missed < expected) missed += expected - captured - missed;
+            if (!complete && expected < captured + missed) expected = captured + missed;
             if (missed < 0) missed = 0;
-            string line = CoverageLine(expected, captured, missed, OpenValid);
+            string line = CoverageLine(expected, captured, missed, complete);
+            PublishedId++;
             LastCoverage = line;
             if (captured == 0) emptyWindows++;
             if (!(captured == 0 && emptyWindows > 4) && count < lines.Length) lines[count++] = line;
@@ -441,17 +482,21 @@ namespace CEGACompany
             return count;
         }
 
-        string CoverageLine(int expected, int captured, int missed, int valid)
+        string CoverageLine(int expected, int captured, int missed, bool complete)
         {
             string sampling = expected == 0 ? "null" : HorrorScale.Num4(captured / (double)expected);
-            string source = captured == 0 ? "null" : HorrorScale.Num4(valid / (double)captured);
-            string total = expected == 0 ? "null" : HorrorScale.Num4(valid / (double)expected);
-            long start = OriginMs + WindowIndex * 15000;
-            return "CEGA outcome: Horror.IntensityWindow op=horror-window stage=aggregate reason=observed_context windowId=" + WindowIndex.ToString()
-                + " windowStartMs=" + start.ToString() + " windowEndMs=" + (start + 15000).ToString()
+            string fearCoverage = captured == 0 ? "null" : HorrorScale.Num4(OpenFearValid / (double)captured);
+            string insanityCoverage = captured == 0 ? "null" : HorrorScale.Num4(OpenInsanityValid / (double)captured);
+            string total = expected == 0 ? "null" : HorrorScale.Num4(OpenBothValid / (double)expected);
+            long start = complete ? OriginMs + WindowIndex * 15000 : (openStartMs < 0 ? OriginMs : openStartMs);
+            long end = complete ? start + 15000 : LastSampleMs;
+            if (end < start) end = start;
+            return "CEGA outcome: Horror.IntensityWindow op=horror-window-" + PublishedId.ToString() + " stage=aggregate reason=observed_context windowId=" + PublishedId.ToString()
+                + " windowStartMs=" + start.ToString() + " windowEndMs=" + end.ToString()
                 + " expectedSamples=" + expected.ToString() + " captured=" + captured.ToString() + " missed=" + missed.ToString()
-                + " samplingCoverage=" + sampling + " sourceCoverage=" + source + " totalCoverage=" + total
-                + " fearValid=" + valid.ToString()
+                + " samplingCoverage=" + sampling + " sourceCoverage=" + fearCoverage + " fearCoverage=" + fearCoverage + " insanityCoverage=" + insanityCoverage + " totalCoverage=" + total
+                + " fearValid=" + OpenFearValid.ToString() + " insanityValid=" + OpenInsanityValid.ToString()
+                + " intensityValid=" + OpenIntensityValid.ToString() + " bothValid=" + OpenBothValid.ToString()
                 + " fearStart=" + Point(openFear.Has, openFear.Start) + " fearEnd=" + Point(openFear.Has, openFear.End)
                 + " fearMin=" + Point(openFear.Has, openFear.Min) + " fearMax=" + Point(openFear.Has, openFear.Max)
                 + " fearMean=" + Mean(openFear) + " fearRise=" + HorrorScale.Num(openFear.Rise) + " fearDecay=" + HorrorScale.Num(openFear.Decay)
@@ -541,7 +586,7 @@ namespace CEGACompany
             if (fearStatus != LastFearStatus && count < lines.Length)
             {
                 LastFearStatus = fearStatus;
-                lines[count++] = HorrorScale.FearLine(FearReading);
+                lines[count++] = HorrorScale.FearLine(FearReading, FearSourceKind, FearModPresent);
             }
             if (insanityStatus != LastInsanityStatus && count < lines.Length)
             {

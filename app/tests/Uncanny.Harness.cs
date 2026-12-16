@@ -63,10 +63,12 @@ static class UncannyHarness
         Assert(clock.Reads == 6, "A later slot copied the same reading");
         MoodSampler blank = new MoodSampler();
         Assert(!blank.FearReading.Valid && !blank.SchedulerIntensity().Available, "A default reading looked ready");
-        HorrorScale.MoodReading vanillaOnly = HorrorScale.ResolveFear(false, false, true, 0.9f);
-        HorrorScale.MoodReading modFear = HorrorScale.ResolveFear(true, true, true, 0.9f);
-        Assert(!vanillaOnly.Valid && vanillaOnly.Status == HorrorScale.MoodStatus.PackageMissing, "Vanilla fear replaced the missing mod");
-        Assert(modFear.Valid && Math.Abs(modFear.Raw - 0.9f) < 0.001f, "FearOverhauled was ignored");
+        Assert(HorrorScale.SlotState(true, true, true, true, false, false, false) == "PlayingUnowned", "A playing source looked free");
+        MoodSampler fearOnlyWindow = new MoodSampler();
+        fearOnlyWindow.StartEpoch(0);
+        for (int second = 0; second < 15; second++) fearOnlyWindow.Service(second * 1000L, true, FearPoint(0.4f, 1, false), true, slots, false);
+        fearOnlyWindow.Service(15000, true, FearPoint(0.4f, 1, false), true, slots, false);
+        Assert(fearOnlyWindow.LastCoverage.IndexOf("fearValid=15") >= 0 && fearOnlyWindow.LastCoverage.IndexOf("insanityValid=0") >= 0 && fearOnlyWindow.LastCoverage.IndexOf("bothValid=0") >= 0 && fearOnlyWindow.LastCoverage.IndexOf("fearCoverage=1.0000") >= 0, "Missing insanity erased fear");
         MoodSampler snapshot = new MoodSampler();
         snapshot.StartEpoch(0);
         string[] liveLines = new string[8];

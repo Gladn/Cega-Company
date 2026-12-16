@@ -294,7 +294,7 @@ v1.113 собрана из `13a8782` и опубликована. Три workflo
 | Барьер | Статус | Доказательство |
 |---|---|---|
 | G0 | NO-GO | На этом дереве ещё нет трёх зелёных workflow. Публикация не выполняется. |
-| G1 | INCOMPLETE | `MoodSampler.Service` пишет снимок в `SchedulerIntensity`, который читает `ConsiderHorror`. Fear 0.9 и Insanity 80 дают 0.825 и уровень 4. Окно 0,3,6,9,12 закрывается до слота 15: expected 15, captured 5, missed 10, coverage 0.3333, fear 0.1→0.9 mean 0.5, insanity 10→90 mean 50, intensity mean 0.5 max 0.9, rise 0 через пропуски. Числа доходят до ZIP. MOOD-REG-02–08 целиком и отдельный offline reader не закрыты. |
+| G1 | INCOMPLETE | `SchedulerIntensity` сохранён. FearOverhauled 1.1.3 не имеет своего `fearLevel`: DLL читает `StartOfRound.fearLevel` через `playersManager`. Игровой расчёт использует это поле, `sourceKind=vanilla_fear`. Окно 0/3/6/9/12 и раздельные fear/insanity coverage сохранены. Полные личности, визуалы и S1 не закрыты. |
 | G2 | INCOMPLETE | `FairTurn` не возвращён. `VoiceAdmission` оставляет слот самому раннему живому кандидату и снимает мёртвого. `Analyze` общий для `Prepare` и `TryActivity`: постоянный уровень и ровный ±amplitude не считаются речью. IL Skinwalkers и компонент слизи не доказаны. |
 | G3 | NO-GO | Картинка BodyCam не подтверждена. `SlotState` при playing без held по-прежнему возвращает Free. Отказ 1.113 сохранён. |
 | G4 | NO-GO | Отдельные личности мимика и визуальные исполнители не завершены. Баланс 75/25 не менялся. |

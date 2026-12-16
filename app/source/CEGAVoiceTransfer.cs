@@ -14,6 +14,7 @@ namespace CEGACompany
             public int Generation;
             public int Op;
             public bool Playback;
+            public int Epoch;
             public byte[][] Parts;
             public int Next;
             public string Terminal;
@@ -36,6 +37,18 @@ namespace CEGACompany
                     if (items[i].Terminal == null) count += items[i].Parts.Length;
                 return count;
             }
+        }
+
+        internal bool Admit(ulong peer, int generation, int op, bool playback, int epoch, byte[][] parts, float now, out string reason)
+        {
+            bool accepted = Admit(peer, generation, op, playback, parts, now, out reason);
+            if (accepted && items.Count > 0) items[items.Count - 1].Epoch = epoch;
+            return accepted;
+        }
+
+        internal int CancelPlaybackEpoch(int epoch)
+        {
+            return Cancel(delegate(Item item) { return item.Playback && item.Epoch != epoch; });
         }
 
         internal bool Admit(ulong peer, int generation, int op, bool playback, byte[][] parts, float now, out string reason)

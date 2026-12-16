@@ -41,11 +41,13 @@ namespace CEGACompany
 
             public int Selected;
             public void See() { Present++; }
+            public int Exposed;
+            public void Expose(string profile) { Exposed++; Last = profile ?? "none"; }
             public void Deny(string reason) { Denied++; Last = reason ?? "none"; }
             public void Allow() { Due++; Allowed++; }
             public void Select(string profile) { Selected++; Last = profile ?? "none"; }
             public void Start(string profile) { Started++; Last = profile ?? "none"; }
-            public void Reset() { Present = 0; Due = 0; Allowed = 0; Denied = 0; Selected = 0; Started = 0; }
+            public void Reset() { Present = 0; Due = 0; Allowed = 0; Denied = 0; Selected = 0; Started = 0; Exposed = 0; }
         }
 
         internal static readonly SpeechWindow Speech = new SpeechWindow();
@@ -133,6 +135,11 @@ namespace CEGACompany
                     if (due[i] < best) { best = due[i]; winner = i; }
                 }
                 return winner >= 0 && tokens[winner] == token;
+            }
+
+            public void Release(int token)
+            {
+                Remove(token);
             }
 
             void Remove(int token)

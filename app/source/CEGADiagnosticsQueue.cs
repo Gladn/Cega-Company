@@ -145,7 +145,8 @@ namespace CEGACompany
                     if (!AllowedField(key) || !SafeToken(value)) continue;
                     if (any) json.Append(',');
                     json.Append('"').Append(key).Append("\":");
-                    if (IsBool(key, value) || IsDecimal(key, value) || IsWholeNumber(key, value)) json.Append(value);
+                    if (value == "null" && IsMeasureKey(key)) json.Append("null");
+                    else if (IsBool(key, value) || IsDecimal(key, value) || IsWholeNumber(key, value)) json.Append(value);
                     else json.Append('"').Append(value).Append('"');
                     if (key == "operationId") wroteOp = true;
                     any = true;
@@ -200,6 +201,7 @@ namespace CEGACompany
         {
             if (key.StartsWith("fear", StringComparison.Ordinal) || key.StartsWith("insanity", StringComparison.Ordinal) || key.StartsWith("intensity", StringComparison.Ordinal)) return true;
             return key == "attribution" || key == "context" || key == "expectedSamples" || key == "from"
+                || key == "windowId" || key == "windowStartMs" || key == "windowEndMs" || key == "bothValid" || key == "fearMod"
                 || key == "landingGrace" || key == "onShip" || key == "underAttack" || key == "recentDamage"
                 || key == "cooldown" || key == "sourceUnavailable" || key == "belowThreshold" || key == "noCandidate"
                 || key == "started" || key == "allowed" || key == "nearbyPlayers" || key == "nearbyEnemies"
@@ -252,7 +254,9 @@ namespace CEGACompany
                 && key != "landingGrace" && key != "onShip" && key != "underAttack" && key != "recentDamage"
                 && key != "cooldown" && key != "sourceUnavailable" && key != "belowThreshold" && key != "noCandidate"
                 && key != "started" && key != "allowed" && key != "nearbyPlayers" && key != "nearbyEnemies"
-                && key != "captured" && key != "missed") return false;
+                && key != "captured" && key != "missed"
+                && key != "windowId" && key != "windowStartMs" && key != "windowEndMs"
+                && key != "intensityValid" && key != "bothValid") return false;
             if (string.IsNullOrEmpty(value) || (value.Length > 1 && value[0] == '0')) return false;
             for (int i = 0; i < value.Length; i++) if (value[i] < '0' || value[i] > '9') return false;
             return true;
