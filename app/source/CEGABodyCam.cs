@@ -110,7 +110,8 @@ namespace CEGACompany
             {
             if (culling != null)
             {
-                harmony.Patch(culling, transpiler: new HarmonyMethod(typeof(BodyCam), "GuardCullingName"), finalizer: new HarmonyMethod(typeof(BodyCam), "ContinueAfterDestroyedTarget"));
+                harmony.Patch(culling, transpiler: new HarmonyMethod(typeof(BodyCam), "GuardCullingName"), finalizer: new HarmonyMethod(typeof(BodyCam), "NoteCullingException"));
+                if (telemetry != null) telemetry.LogInfo("CEGA outcome: BodyCam.CullingStatus op=cam-cull stage=" + BodyCamFeed.NameGuardStatus(nameGuards) + " reason=name_guards replacements=" + nameGuards.ToString());
             }
             else if (telemetry != null) telemetry.LogInfo("CEGA outcome: BodyCam.RenderStatus op=cam-cull stage=unsupported reason=compatibility_unsupported");
             MethodInfo cullHook = AccessTools.Method(component, "BeforeCullingAnyCamera");
@@ -155,6 +156,7 @@ namespace CEGACompany
 
         private void OnDestroy()
         {
+            passes.Reset();
             if (harmony != null) harmony.UnpatchSelf();
             harmony = null;
             quitting = false;
@@ -217,14 +219,22 @@ namespace CEGACompany
         private static int recoverOp;
         private static int failedRecovers;
         private static int camGeneration;
+        private static int nameGuards;
         private static readonly RecoveryDispatch repair = new RecoveryDispatch();
+        private static readonly RenderPassTracker passes = new RenderPassTracker();
 
         private static void Recover(int reasons)
         {
             if (quitting || mainBodyCam == null) return;
             bool manual = (reasons & 1) != 0;
             float now = Time.unscaledTime;
+            if (manual) repair.ClearRenderWait();
             Behaviour known = mainBodyCam == null ? null : mainBodyCam.GetValue(null) as Behaviour;
+            if (repair.AwaitingRender && !manual)
+            {
+                ConcludeFeed(known, now, manual ? "switch" : "recover");
+                return;
+            }
             if (!repair.Admit(manual ? "switch" : "recover", manual, true, ObserveFingerprint(known), camGeneration, now))
             {
                 if (repair.Series.Exhausted && !repair.Series.TerminalNoted)
@@ -279,28 +289,10 @@ namespace CEGACompany
                 if (powered != null) powered.Invoke(cam, new object[] { true });
                 CheckMainMonitor(cam, feed);
                 BodyCamFeed.ObservedFeed observed = ReadObserved(cam, feed, player);
-                string reason = BodyCamFeed.TechnicalReason(observed);
                 Cam("BodyCam.TextureStatus", observed.TextureCreated ? "ready" : "failed", observed.TextureCreated ? "present" : "texture_not_created");
                 Cam("BodyCam.BindingResult", observed.TextureMatches && observed.MaterialMatches ? "applied" : "failed", observed.TextureMatches ? "match" : "texture_mismatch");
-                string picture = CurrentRenderStage(cam);
-                if (reason == null && picture == "hdrp_callback")
-                {
-                    repair.Series.Succeed();
-                    failedRecovers = 0;
-                    Cam("BodyCam.RecoverResult", "rendered", "hdrp_callback");
-                }
-                else if (reason == null)
-                {
-                    string waiting = repair.Series.Fail(now);
-                    failedRecovers = repair.Series.Attempts;
-                    Cam("BodyCam.RecoverResult", waiting, picture);
-                }
-                else
-                {
-                    string failed = repair.Series.Fail(now);
-                    failedRecovers = repair.Series.Attempts;
-                    Cam("BodyCam.RecoverResult", failed, reason);
-                }
+                repair.ArmRenderWait(now);
+                ConcludeFeed(cam, now, manual ? "switch" : "recover");
             }
             catch (Exception error)
             {
@@ -384,17 +376,20 @@ namespace CEGACompany
 
         static IEnumerable<CodeInstruction> GuardCullingName(IEnumerable<CodeInstruction> instructions)
         {
+            int seen = 0;
             MethodInfo name = AccessTools.Property(typeof(UnityEngine.Object), "name").GetGetMethod();
             MethodInfo safe = AccessTools.Method(typeof(BodyCam), "SafeName");
             foreach (CodeInstruction instruction in instructions)
             {
                 if (name != null && instruction.Calls(name))
                 {
+                    seen++;
                     instruction.opcode = OpCodes.Call;
                     instruction.operand = safe;
                 }
                 yield return instruction;
             }
+            nameGuards = seen;
         }
 
         static string SafeName(UnityEngine.Object target)
@@ -402,47 +397,76 @@ namespace CEGACompany
             return BodyCamFeed.SafeTargetLabel(target != null);
         }
 
-        static Exception ContinueAfterDestroyedTarget(Exception __exception)
+        static Exception NoteCullingException(Exception __exception)
         {
-            if (!(__exception is NullReferenceException)) return __exception;
-            if (telemetry != null) telemetry.LogWarning("CEGA outcome: BodyCam.CullingStatus op=cam-cull stage=continued reason=destroyed_target");
-            return null;
-        }
-
-        static bool sawCull;
-        static bool sawBegin;
-        static bool sawEnd;
-        static int sawTexture;
-        static float sawAt;
-
-        static Camera MainLens()
-        {
-            Behaviour cam = mainBodyCam == null ? null : mainBodyCam.GetValue(null) as Behaviour;
-            if (cam == null || cameraLens == null) return null;
-            return cameraLens.GetValue(cam) as Camera;
-        }
-
-        static void Observe(Camera camera, int step)
-        {
-            Camera lens = MainLens();
-            if (camera == null || lens == null || !ReferenceEquals(camera, lens)) return;
-            if (step == 1) sawCull = true;
-            else if (step == 2) sawBegin = true;
-            else sawEnd = true;
-            sawTexture = camera.targetTexture == null ? 0 : camera.targetTexture.GetInstanceID();
-            sawAt = Time.unscaledTime;
+            if (__exception == null) return null;
+            passes.FailCulling();
+            bool missing = false;
+            if (telemetry != null) telemetry.LogWarning("CEGA outcome: BodyCam.CullingStatus op=cam-cull stage=failed reason=" + BodyCamFeed.CullingFaultReason(__exception is NullReferenceException, missing));
+            if (BodyCamFeed.SuppressCullingException(__exception is NullReferenceException, missing, nameGuards == BodyCamFeed.ExpectedNameGuards)) return null;
+            return __exception;
         }
 
         static void ObserveCull(Camera camera) { Observe(camera, 1); }
         static void ObserveBegin(Camera camera) { Observe(camera, 2); }
-        static void ObserveEnd(Camera camera) { Observe(camera, 4); }
+        static void ObserveEnd(Camera camera) { Observe(camera, 3); }
 
-        static string CurrentRenderStage(Behaviour receiver)
+        static void Observe(Camera camera, int step)
         {
-            Camera lens = cameraLens == null || receiver == null ? null : cameraLens.GetValue(receiver) as Camera;
-            int texture = lens != null && lens.targetTexture != null ? lens.targetTexture.GetInstanceID() : 0;
-            float age = sawAt <= 0f ? 999f : Time.unscaledTime - sawAt;
-            return BodyCamFeed.RenderStage(sawCull, sawBegin, sawEnd, texture != 0 && texture == sawTexture, age, 1f);
+            Behaviour receiver = mainBodyCam == null ? null : mainBodyCam.GetValue(null) as Behaviour;
+            if (camera == null || receiver == null || cameraLens == null) return;
+            Camera lens = cameraLens.GetValue(receiver) as Camera;
+            if (lens == null || !ReferenceEquals(camera, lens)) return;
+            int texture = camera.targetTexture == null ? 0 : camera.targetTexture.GetInstanceID();
+            int generation = TargetGeneration(receiver);
+            int frame = Time.frameCount;
+            float now = Time.unscaledTime;
+            int receiverId = receiver.GetInstanceID();
+            int cameraId = camera.GetInstanceID();
+            if (step == 1) passes.ObserveCull(receiverId, cameraId, texture, generation, frame, now);
+            else if (step == 2) passes.ObserveBegin(receiverId, cameraId, texture, generation, frame, now);
+            else passes.ObserveEnd(receiverId, cameraId, texture, generation, frame, now);
+        }
+
+        static int TargetGeneration(Behaviour receiver)
+        {
+            UnityEngine.Object player = currentPlayer == null || receiver == null ? null : currentPlayer.GetValue(receiver) as UnityEngine.Object;
+            return player == null ? 0 : player.GetInstanceID();
+        }
+
+        static bool CurrentPassReady(Behaviour cam, float now)
+        {
+            if (cam == null || cameraLens == null) return false;
+            Camera lens = cameraLens.GetValue(cam) as Camera;
+            if (lens == null || lens.targetTexture == null) return false;
+            return passes.HasFreshPass(cam.GetInstanceID(), lens.GetInstanceID(), lens.targetTexture.GetInstanceID(), TargetGeneration(cam), repair.RenderWaitStart, now, BodyCamFeed.RenderWaitSeconds);
+        }
+
+        static void ConcludeFeed(Behaviour cam, float now, string trigger)
+        {
+            if (cam == null)
+            {
+                string missing = repair.FinishRender("failed", now);
+                if (missing == "failed" || missing == "exhausted") failedRecovers = repair.Series.Attempts;
+                CamTrigger(missing, "receiver_missing", trigger);
+                return;
+            }
+            FeedTarget feed = FeedFor(cam);
+            PlayerControllerB player = currentPlayer == null ? null : currentPlayer.GetValue(cam) as PlayerControllerB;
+            string technical = BodyCamFeed.TechnicalReason(ReadObserved(cam, feed, player));
+            bool passReady = technical == null && CurrentPassReady(cam, now);
+            float waited = repair.AwaitingRender ? now - repair.RenderWaitStart : 0f;
+            string decision = BodyCamFeed.DecideRecovery(technical, passReady, waited, BodyCamFeed.RenderWaitSeconds);
+            string outcome = repair.FinishRender(decision, now);
+            if (outcome == "rendered") failedRecovers = 0;
+            else if (outcome == "failed" || outcome == "exhausted") failedRecovers = repair.Series.Attempts;
+            string reason = decision == "rendered" ? "hdrp_callback" : decision == "waiting_for_render" ? passes.PendingReason() : decision == "idle" ? "disabled_by_design" : (technical ?? "render_timeout");
+            CamTrigger(outcome, reason, trigger);
+        }
+
+        static void CamTrigger(string stage, string reason, string trigger)
+        {
+            if (telemetry != null) telemetry.LogInfo("CEGA outcome: BodyCam.RecoverResult op=cam-" + recoverOp.ToString() + " stage=" + stage + " reason=" + reason + " trigger=" + trigger);
         }
 
         static void PrepareCulling(object __instance)
@@ -609,13 +633,15 @@ namespace CEGACompany
             if (quitting || !ReferenceEquals(__instance, replacedCamera.GetValue(null))) return;
             Behaviour cam = mainBodyCam.GetValue(null) as Behaviour;
             FeedTarget feed;
-            if (cam != null && feeds.TryGetValue(cam, out feed) && feed.LargeMonitor != null && repair.Admit("ship", false, true, ObserveFingerprint(cam), camGeneration, Time.unscaledTime))
+            if (cam == null || !feeds.TryGetValue(cam, out feed) || feed.LargeMonitor == null) return;
+            float now = Time.unscaledTime;
+            if (!repair.AwaitingRender)
             {
+                if (!repair.Admit("ship", false, true, ObserveFingerprint(cam), camGeneration, now)) return;
                 CheckMainMonitor(cam, feed);
-                BodyCamFeed.ObservedFeed observed = ReadObserved(cam, feed, feed.Player);
-                string outcome = repair.Finish(BodyCamFeed.TechnicalHealthy(observed), Time.unscaledTime);
-                if (telemetry != null) telemetry.LogInfo("CEGA outcome: BodyCam.RecoverResult op=cam-" + recoverOp.ToString() + " stage=" + outcome + " reason=" + (BodyCamFeed.TechnicalReason(observed) ?? "ready") + " trigger=ship");
+                repair.ArmRenderWait(now);
             }
+            ConcludeFeed(cam, now, "ship");
         }
 
         private static int MaterialIndex(Material[] materials, Texture texture)
@@ -651,18 +677,25 @@ namespace CEGACompany
                 bool materialMatches = watched.MaterialMatches && watched.TextureMatches;
                 bool targetAccepted = watched.TargetMatches || watched.RedirectAccepted;
                 string fault = BodyCamFeed.Inspect(cam.enabled, cam.gameObject.activeInHierarchy, watch != null && watch.enabled, watch != null && watch.targetTexture != null, watch != null && watch.targetTexture != null && watch.targetTexture.IsCreated(), wallWatch != null, materialMatches, targetAccepted, watched.IntentionallyOff);
-                bool broken = fault != null && fault != "disabled_by_design";
+                bool screenOff = fault == "disabled_by_design";
+                bool broken = fault != null && !screenOff;
+                bool renderMissing = fault == null && !CurrentPassReady(cam, Time.unscaledTime);
                 string fingerprint = ObserveFingerprint(cam);
-                if (repair.Admit("watchdog", false, broken, fingerprint, camGeneration, Time.unscaledTime))
+                float now = Time.unscaledTime;
+                if (screenOff)
                 {
-                    CheckMainMonitor(cam, feed);
-                    BodyCamFeed.ObservedFeed observed = ReadObserved(cam, feed, feed.Player);
-                    bool healthy = BodyCamFeed.TechnicalHealthy(observed);
-                    string outcome = repair.Finish(healthy, Time.unscaledTime);
-                    if (telemetry != null) telemetry.LogInfo("CEGA outcome: BodyCam.RecoverResult op=cam-" + recoverOp.ToString() + " stage=" + outcome + " reason=" + (BodyCamFeed.TechnicalReason(observed) ?? "ready") + " trigger=watchdog camera=" + (watch != null && watch.enabled ? "enabled" : "disabled"));
+                    if (repair.AwaitingRender) ConcludeFeed(cam, now, "watchdog");
                 }
-                else if (!broken)
-                    repair.Admit("watchdog", false, false, ObserveFingerprint(cam), camGeneration, Time.unscaledTime);
+                else if (repair.AwaitingRender)
+                    ConcludeFeed(cam, now, "watchdog");
+                else if ((broken || renderMissing) && repair.Admit("watchdog", false, true, fingerprint, camGeneration, now))
+                {
+                    if (broken) CheckMainMonitor(cam, feed);
+                    repair.ArmRenderWait(now);
+                    ConcludeFeed(cam, now, "watchdog");
+                }
+                else if (!broken && !renderMissing)
+                    repair.Admit("watchdog", false, false, fingerprint, camGeneration, now);
             }
             feed.Player = currentPlayer.GetValue(cam) as PlayerControllerB;
             if (ShouldClearInvalid(feed.Player) && (bool)forceInvalid.GetValue(cam, null))
@@ -765,6 +798,7 @@ namespace CEGACompany
 
         private static void DetachRenderTarget(object __instance)
         {
+            passes.Reset();
             if (__instance as Behaviour == null) return;
             Camera lens = cameraLens.GetValue(__instance) as Camera;
             if (lens == null || lens.targetTexture == null) return;

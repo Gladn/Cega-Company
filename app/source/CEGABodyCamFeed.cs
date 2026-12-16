@@ -168,6 +168,41 @@ namespace CEGACompany
             return "hdrp_callback";
         }
 
+        public const int ExpectedNameGuards = 2;
+        public const float RenderWaitSeconds = 1f;
+
+        public static string NameGuardStatus(int replacements)
+        {
+            return replacements == ExpectedNameGuards ? "guarded" : "compatibility_unconfirmed";
+        }
+
+        public static string CullingFaultReason(bool nullReference, bool targetMissing)
+        {
+            return "culling_exception";
+        }
+
+        public static bool SuppressCullingException(bool nullReference, bool targetMissing, bool nameGuardConfirmed)
+        {
+            return false;
+        }
+
+        public static int CamerasReached(int total, int bodyIndex, bool targetDestroyed, bool guardConfirmed)
+        {
+            if (total < 0) total = 0;
+            if (!targetDestroyed || guardConfirmed) return total;
+            if (bodyIndex < 0 || bodyIndex >= total) return total;
+            return bodyIndex + 1;
+        }
+
+        public static string DecideRecovery(string technicalReason, bool passReady, float waitedSeconds, float limitSeconds)
+        {
+            if (technicalReason == "disabled_by_design") return "idle";
+            if (technicalReason != null) return "failed";
+            if (passReady) return "rendered";
+            if (waitedSeconds >= limitSeconds) return "failed";
+            return "waiting_for_render";
+        }
+
         public static bool IsFaceBone(string name)
         {
             if (string.IsNullOrEmpty(name)) return false;
@@ -258,6 +293,218 @@ namespace CEGACompany
                 return "succeeded";
             }
             return Series.Fail(now);
+        }
+
+        public float RenderWaitStart;
+        public bool AwaitingRender;
+
+        public void ArmRenderWait(float now)
+        {
+            if (AwaitingRender) return;
+            AwaitingRender = true;
+            RenderWaitStart = now;
+        }
+
+        public void ClearRenderWait()
+        {
+            AwaitingRender = false;
+            RenderWaitStart = 0f;
+        }
+
+        public string FinishRender(string decision, float now)
+        {
+            if (decision == "rendered")
+            {
+                Series.Succeed();
+                ClearRenderWait();
+                return "rendered";
+            }
+            if (decision == "waiting_for_render") return decision;
+            if (decision == "idle")
+            {
+                ClearRenderWait();
+                return "idle";
+            }
+            ClearRenderWait();
+            return Series.Fail(now);
+        }
+    }
+
+    public sealed class RenderPassTracker
+    {
+        public int ReceiverId;
+        public int CameraId;
+        public int TextureId;
+        public int TargetGeneration;
+        public int PassId;
+        public int Frame;
+        public int Stage;
+        public float StartedAt;
+        public float CompletedAt;
+        public bool CullingFailed;
+        public string RejectReason = "";
+
+        int nextPass;
+        int donePass;
+        bool open;
+        bool began;
+        bool failed;
+        bool completed;
+        int openReceiver;
+        int openCamera;
+        int openTexture;
+        int openGeneration;
+        int openFrame;
+        float openStarted;
+        int doneReceiver;
+        int doneCamera;
+        int doneTexture;
+        int doneGeneration;
+        float doneStarted;
+        float doneCompleted;
+
+        public void Reset()
+        {
+            ReceiverId = 0;
+            CameraId = 0;
+            TextureId = 0;
+            TargetGeneration = 0;
+            PassId = 0;
+            Frame = 0;
+            Stage = 0;
+            StartedAt = 0f;
+            CompletedAt = 0f;
+            CullingFailed = false;
+            RejectReason = "";
+            nextPass = 0;
+            donePass = 0;
+            open = false;
+            began = false;
+            failed = false;
+            completed = false;
+            openStarted = 0f;
+            doneStarted = 0f;
+            doneCompleted = 0f;
+        }
+
+        public void ObserveCull(int receiver, int camera, int texture, int generation, int frame, float now)
+        {
+            nextPass++;
+            open = true;
+            began = false;
+            failed = false;
+            CullingFailed = false;
+            RejectReason = "";
+            openReceiver = receiver;
+            openCamera = camera;
+            openTexture = texture;
+            openGeneration = generation;
+            openFrame = frame;
+            openStarted = now;
+            ReceiverId = receiver;
+            CameraId = camera;
+            TextureId = texture;
+            TargetGeneration = generation;
+            PassId = nextPass;
+            Frame = frame;
+            Stage = 1;
+            StartedAt = now;
+        }
+
+        public void ObserveBegin(int receiver, int camera, int texture, int generation, int frame, float now)
+        {
+            if (!Accept(receiver, camera, texture, generation, "begin_without_pass")) return;
+            began = true;
+            Stage = 2;
+            Frame = frame;
+        }
+
+        public void ObserveEnd(int receiver, int camera, int texture, int generation, int frame, float now)
+        {
+            if (!open || failed || !began)
+            {
+                if (RejectReason.Length == 0) RejectReason = "end_without_pass";
+                return;
+            }
+            if (!Same(receiver, camera, texture, generation)) return;
+            Stage = 3;
+            Frame = frame;
+            CompletedAt = now;
+            completed = true;
+            donePass = nextPass;
+            doneReceiver = openReceiver;
+            doneCamera = openCamera;
+            doneTexture = openTexture;
+            doneGeneration = openGeneration;
+            doneStarted = openStarted;
+            doneCompleted = now;
+            open = false;
+            began = false;
+            failed = false;
+            CullingFailed = false;
+            RejectReason = "";
+        }
+
+        public void FailCulling()
+        {
+            failed = true;
+            CullingFailed = true;
+            open = false;
+            began = false;
+            completed = false;
+            donePass = 0;
+            Stage = 0;
+            RejectReason = BodyCamFeed.CullingFaultReason(true, false);
+        }
+
+        public bool HasFreshPass(int receiver, int camera, int texture, int generation, float startedAfter, float now, float maxAge)
+        {
+            if (!completed || CullingFailed || failed || open) return false;
+            if (donePass != nextPass) return false;
+            if (receiver != doneReceiver || camera != doneCamera || texture != doneTexture || generation != doneGeneration) return false;
+            if (doneStarted < startedAfter) return false;
+            if (now - doneCompleted > maxAge) return false;
+            return true;
+        }
+
+        public string PendingReason()
+        {
+            if (RejectReason.Length != 0) return RejectReason;
+            if (CullingFailed) return "cull_failed";
+            if (began) return "render_end_missing";
+            if (open) return "render_not_observed";
+            if (completed) return "render_stale";
+            return "cull_not_called";
+        }
+
+        bool Accept(int receiver, int camera, int texture, int generation, string missing)
+        {
+            if (!open || failed)
+            {
+                if (RejectReason.Length == 0) RejectReason = missing;
+                return false;
+            }
+            return Same(receiver, camera, texture, generation);
+        }
+
+        bool Same(int receiver, int camera, int texture, int generation)
+        {
+            if (receiver != openReceiver || camera != openCamera)
+            {
+                RejectReason = "camera_mismatch";
+                return false;
+            }
+            if (texture != openTexture)
+            {
+                RejectReason = "texture_replaced";
+                return false;
+            }
+            if (generation != openGeneration)
+            {
+                RejectReason = "target_replaced";
+                return false;
+            }
+            return true;
         }
     }
 }
