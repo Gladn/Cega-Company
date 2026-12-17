@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    // One focused compatibility bridge. Never touches HDRP, culling, RenderTexture or monitor materials.
+    // Compatibility bridge: only target selection and spectator-screen power, no rendering internals.
     [BepInPlugin("cega.company.bodycamspectator", "CEGA Spectator BodyCam", "1.0.0")]
     [BepInDependency("Zaggy1024.OpenBodyCams", BepInDependency.DependencyFlags.HardDependency)]
     public sealed class SpectatorBodyCam : BaseUnityPlugin
