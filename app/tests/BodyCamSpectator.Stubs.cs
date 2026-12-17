@@ -22,8 +22,15 @@ namespace UnityEngine
     public static class SystemInfo { public static bool supportsAsyncGPUReadback; }
     public class Camera : Behaviour { public bool enabled; public float nearClipPlane, farClipPlane; public int cullingMask; public RenderTexture targetTexture; }
     public class Texture : Object {}
-    public class Renderer : Component { public Material[] materials, sharedMaterials; }
-    public class Material : Object { public bool HasProperty(string slot) { return false; } public Texture GetTexture(string slot) { return null; } public void SetTexture(string slot, Texture texture) {} }
+    public class Renderer : Component { public Material[] materials, sharedMaterials; public void GetPropertyBlock(MaterialPropertyBlock block, int index) {} }
+    public class Material : Object { public Texture mainTexture; public Shader shader; public bool HasProperty(string slot) { return false; } public Texture GetTexture(string slot) { return null; } public void SetTexture(string slot, Texture texture) {} }
+    public class Shader : Object {}
+    public class MaterialPropertyBlock { public bool isEmpty; }
+    public struct Rect { public Rect(float x,float y,float w,float h) {} }
+    public enum ScaleMode { ScaleToFit }
+    public enum KeyCode { F8 }
+    public static class Input { public static bool GetKeyDown(KeyCode key) { return false; } }
+    public static class GUI { public static void DrawTexture(Rect r, Texture t, ScaleMode mode, bool alpha) {} public static void Label(Rect r,string text) {} }
     public class RenderTexture : Texture { public bool IsCreated() { return true; } }
     public static class Time
     {
