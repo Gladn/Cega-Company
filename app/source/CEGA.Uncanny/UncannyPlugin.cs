@@ -158,6 +158,15 @@ namespace CEGACompany
         bool pauseOwned;
         MaskedPlayerEnemy pausedMimic;
         float pauseUntil;
+        static readonly FieldInfo memoryCrouch = AccessTools.Field(typeof(MaskedPlayerEnemy), "crouching");
+        static readonly FieldInfo memoryStare = AccessTools.Field(typeof(MaskedPlayerEnemy), "stopAndStareTimer");
+        MaskedPlayerEnemy poseMimic;
+        Animator poseAnimator;
+        int poseParameter;
+        float poseUntil;
+        float nextPose;
+        int poseSequence;
+        string poseOperation;
         MethodInfo sceneRunning;
         bool sceneLooked;
         readonly object[] sceneArgs = new object[1];
@@ -246,6 +255,7 @@ namespace CEGACompany
 
         void OnDestroy()
         {
+            ReleaseMemoryPose();
             mood.SetConsent(false);
             if (current == this) current = null;
             StopLocal(true);
@@ -329,6 +339,7 @@ namespace CEGACompany
             bool horror = horrorEnabled.Value;
             bool bait = baitEnabled.Value;
             bool memory = memoryEnabled.Value;
+            ServiceMemoryPose(memory && !roundEnded);
             if (!horror)
             {
                 ReleasePulses();
@@ -888,15 +899,15 @@ namespace CEGACompany
                     Logger.LogInfo("CEGA outcome: Mimic.PersonalityAssigned op=mimic-persona stage=assigned personality=unverified reason=adapter_missing");
                     Logger.LogInfo("CEGA outcome: Mimic.BehaviorChanged op=mimic-phase stage=Imitate personality=unverified reason=target_without_commit");
                 }
+                MimicMemory.PosesReady = memoryCrouch != null || memoryStare != null;
                 MemoryAct act = MimicMemory.Choose(profile, donor, donor, phase, true, routeSteering.Value, now, NextRoll());
                 if (act == MemoryAct.None) continue;
                 if (act == MemoryAct.Crouch || act == MemoryAct.Glance)
                 {
-                    UncannyStats.Unsupported++;
-                    Logger.LogInfo("CEGA outcome: Mimic.MemoryRejected op=mem-" + donor.ToString() + " stage=rejected reason=pose");
+                    TryMemoryPose(mimic, act, now);
                     continue;
                 }
-                if (act == MemoryAct.Pause && phase == MemoryPhase.Search && pausedAgent == null && mimic.agent != null && mimic.agent.enabled && mimic.agent.isOnNavMesh && !mimic.agent.isStopped)
+                if (act == MemoryAct.Pause && phase == MemoryPhase.Search && poseMimic == null && pausedAgent == null && mimic.agent != null && mimic.agent.enabled && mimic.agent.isOnNavMesh && !mimic.agent.isStopped)
                 {
                     pausedAgent = mimic.agent;
                     pausedMimic = mimic;
@@ -905,7 +916,7 @@ namespace CEGACompany
                     pausedAgent.isStopped = true;
                     Logger.LogInfo("CEGA outcome: Mimic.MemoryApplied op=mem-" + donor.ToString() + " stage=applied act=pause");
                 }
-                else if (act == MemoryAct.Toward && phase == MemoryPhase.Search && routeSteering.Value && pausedAgent == null && mimic.agent != null && mimic.agent.enabled && mimic.agent.isOnNavMesh && !mimic.agent.isStopped)
+                else if (act == MemoryAct.Toward && phase == MemoryPhase.Search && routeSteering.Value && poseMimic == null && pausedAgent == null && mimic.agent != null && mimic.agent.enabled && mimic.agent.isOnNavMesh && !mimic.agent.isStopped)
                 {
                     float x, y, z;
                     if (!MimicMemory.TryPoint(profile, now, NextRoll(), out x, out y, out z))
@@ -922,6 +933,94 @@ namespace CEGACompany
                     if (!mimic.agent.SetDestination(navHit.position)) UncannyStats.NavFails++;
                 }
             }
+        }
+
+        bool PoseSafe(MaskedPlayerEnemy mimic)
+        {
+            return mimic != null && mimic.IsSpawned && mimic.IsOwner && !mimic.isEnemyDead
+                && mimic.targetPlayer == null && !mimic.inSpecialAnimation
+                && mimic.stunNormalizedTimer <= 0f && mimic.stunnedIndefinitely <= 0
+                && sceneRunning != null && !SceneRunning(mimic)
+                && mimic.agent != null && mimic.agent.enabled && mimic.agent.isOnNavMesh;
+        }
+
+        void TryMemoryPose(MaskedPlayerEnemy mimic, MemoryAct act, float now)
+        {
+            if (now < nextPose || poseMimic != null || pausedAgent != null) return;
+            nextPose = now + 5f;
+            string op = "mem-pose-" + (++poseSequence).ToString();
+            string action = act == MemoryAct.Crouch ? "crouch" : "glance";
+            string reason = "arbiter";
+            if (PoseSafe(mimic))
+            {
+                reason = "pose";
+                if (act == MemoryAct.Glance && memoryStare != null && memoryStare.FieldType == typeof(float)
+                    && (float)memoryStare.GetValue(mimic) <= 0f && mimic.agent.velocity.sqrMagnitude < 0.04f)
+                {
+                    memoryStare.SetValue(mimic, 0.75f);
+                    if ((float)memoryStare.GetValue(mimic) > 0f)
+                    {
+                        Logger.LogInfo("CEGA outcome: Mimic.MemoryApplied op=" + op + " stage=applied act=" + action);
+                        return;
+                    }
+                }
+                if (act == MemoryAct.Crouch && memoryCrouch != null && memoryCrouch.FieldType == typeof(bool)
+                    && !(bool)memoryCrouch.GetValue(mimic) && mimic.creatureAnimator != null)
+                {
+                    Animator animator = mimic.creatureAnimator;
+                    foreach (AnimatorControllerParameter parameter in animator.parameters)
+                    {
+                        if (parameter.type != AnimatorControllerParameterType.Bool ||
+                            !string.Equals(parameter.name, "crouching", StringComparison.OrdinalIgnoreCase)) continue;
+                        if (animator.GetBool(parameter.nameHash)) break;
+                        poseMimic = mimic;
+                        poseAnimator = animator;
+                        poseParameter = parameter.nameHash;
+                        poseUntil = now + 0.75f;
+                        poseOperation = op;
+                        memoryCrouch.SetValue(mimic, true);
+                        animator.SetBool(poseParameter, true);
+                        if ((bool)memoryCrouch.GetValue(mimic) && animator.GetBool(poseParameter))
+                        {
+                            Logger.LogInfo("CEGA outcome: Mimic.MemoryApplied op=" + op + " stage=applied act=" + action);
+                            return;
+                        }
+                        ReleaseMemoryPose();
+                        break;
+                    }
+                }
+            }
+            UncannyStats.Unsupported++;
+            Logger.LogInfo("CEGA outcome: Mimic.MemoryRejected op=" + op + " stage=rejected act=" + action + " reason=" + reason);
+        }
+
+        void ServiceMemoryPose(bool enabled)
+        {
+            if (poseMimic == null)
+            {
+                if (poseAnimator != null) ReleaseMemoryPose();
+                return;
+            }
+            if (!enabled || Time.time >= poseUntil || !PoseSafe(poseMimic)
+                || poseAnimator == null || !poseAnimator.GetBool(poseParameter)
+                || !(bool)memoryCrouch.GetValue(poseMimic))
+                ReleaseMemoryPose();
+        }
+
+        void ReleaseMemoryPose()
+        {
+            if (poseMimic != null && poseMimic.IsOwner && poseAnimator != null
+                && !poseMimic.isEnemyDead && !poseMimic.inSpecialAnimation && poseMimic.targetPlayer == null
+                && poseAnimator.GetBool(poseParameter) && (bool)memoryCrouch.GetValue(poseMimic))
+            {
+                memoryCrouch.SetValue(poseMimic, false);
+                poseAnimator.SetBool(poseParameter, false);
+            }
+            if (poseOperation != null)
+                Logger.LogInfo("CEGA outcome: Mimic.MemoryReleased op=" + poseOperation + " stage=released act=crouch");
+            poseMimic = null;
+            poseAnimator = null;
+            poseOperation = null;
         }
 
         MemoryPhase PhaseOf(MaskedPlayerEnemy mimic)
