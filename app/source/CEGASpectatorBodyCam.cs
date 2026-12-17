@@ -10,6 +10,10 @@ namespace CEGACompany
     public sealed class SpectatorBodyCam : BaseUnityPlugin
     {
         private Camera feed;
+        private Renderer screen;
+        private Material screenMaterial, originalMaterial;
+        private ConfigEntry<string> monitorPath;
+        private ConfigEntry<int> monitorSlot;
         private RenderTexture texture;
         private Camera template;
         private ConfigEntry<int> fps, width;
@@ -21,6 +25,8 @@ namespace CEGACompany
         private PlayerControllerB selected;
         private void Awake()
         {
+            monitorPath = Config.Bind("Display", "MonitorObject", "Cube.001", "Exact ship monitor object name");
+            monitorSlot = Config.Bind("Display", "MonitorMaterialIndex", 2, "Monitor material slot");
             fps = Config.Bind("Camera", "Framerate", 20, "Frames per second");
             width = Config.Bind("Camera", "Resolution", 320, "Texture width");
             fov = Config.Bind("Camera", "FieldOfView", 65f, "Vertical field of view");
@@ -39,7 +45,43 @@ namespace CEGACompany
             if (texture != null) { texture.Release(); Destroy(texture); }
             feed = null; texture = null; template = null; signal = false;
         }
-        private void OnDestroy() { Release(); }
+        private void RestoreMonitor()
+        {
+            if (screen != null && screenMaterial != null)
+            {
+                var slots = screen.sharedMaterials;
+                int i = monitorSlot.Value;
+                if (i >= 0 && i < slots.Length && slots[i] == screenMaterial)
+                { slots[i] = originalMaterial; screen.sharedMaterials = slots; }
+            }
+            if (screenMaterial != null) Destroy(screenMaterial);
+            screen = null; screenMaterial = null; originalMaterial = null;
+        }
+        private void OnDestroy() { RestoreMonitor(); Release(); }
+        private void UpdateMonitor()
+        {
+            if (screen == null)
+            {
+                var obj = GameObject.Find(monitorPath.Value);
+                if (obj == null) return;
+                screen = obj.GetComponent<Renderer>();
+                if (screen == null) return;
+            }
+            var slots = screen.sharedMaterials;
+            int i = monitorSlot.Value;
+            if (i < 0 || i >= slots.Length) return;
+            if (screenMaterial == null)
+            {
+                var shader = Shader.Find("HDRP/Unlit");
+                if (shader == null) return;
+                originalMaterial = slots[i];
+                screenMaterial = new Material(shader);
+                screenMaterial.name = "CEGA Independent Monitor";
+            }
+            screenMaterial.mainTexture = signal ? texture : null;
+            screenMaterial.color = !signal ? Color.black : (mode.Value == "NightVision" ? new Color(0.65f,1f,0.65f,1f) : Color.white);
+            if (slots[i] != screenMaterial) { slots[i] = screenMaterial; screen.sharedMaterials = slots; }
+        }
         private void EnsureCamera(Camera source)
         {
             int w = Mathf.Clamp(width.Value, 160, 1280);
@@ -68,7 +110,7 @@ namespace CEGACompany
             try
             {
                 var round = StartOfRound.Instance;
-                if (round == null || round.localPlayerController == null) { Release(); return; }
+                if (round == null || round.localPlayerController == null) { RestoreMonitor(); Release(); return; }
                 var local = round.localPlayerController;
                 selected = round.mapScreen == null ? null : round.mapScreen.targetedPlayer;
                 if (selected == null) selected = local;
@@ -96,6 +138,7 @@ namespace CEGACompany
             {
                 if (Time.unscaledTime >= nextError) { nextError = Time.unscaledTime + 5f; Logger.LogWarning(ex); }
             }
+            finally { UpdateMonitor(); }
         }
         private void OnGUI()
         {
