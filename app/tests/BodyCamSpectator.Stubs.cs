@@ -1,0 +1,101 @@
+// Compile-time test doubles only. Never include these in a shipped plugin.
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+
+namespace UnityEngine
+{
+    public class Object {}
+    public class Component : Object
+    {
+        public Transform transform { get; set; }
+        public T GetComponent<T>() where T : class { return null; }
+    }
+    public class Behaviour : Component
+    {
+        public bool isActiveAndEnabled { get; set; }
+    }
+    public class Transform : Component {}
+    public class Camera : Behaviour {}
+    public static class Time
+    {
+        public static float unscaledTime { get; set; }
+    }
+}
+
+namespace BepInEx
+{
+    [AttributeUsage(AttributeTargets.Class)]
+    public sealed class BepInPlugin : Attribute
+    {
+        public BepInPlugin(string id, string name, string version) {}
+    }
+    [AttributeUsage(AttributeTargets.Class)]
+    public sealed class BepInDependency : Attribute
+    {
+        public enum DependencyFlags { HardDependency }
+        public BepInDependency(string id, DependencyFlags flags) {}
+    }
+    public class BaseUnityPlugin
+    {
+        protected readonly ManualLogSource Logger = new ManualLogSource();
+    }
+    public sealed class ManualLogSource
+    {
+        public void LogInfo(object info) {}
+        public void LogWarning(object info) {}
+        public void LogError(object info) {}
+    }
+}
+
+namespace HarmonyLib
+{
+    public sealed class Harmony
+    {
+        public Harmony(string id) {}
+        public void Patch(MethodInfo method, HarmonyMethod prefix = null, HarmonyMethod postfix = null) {}
+        public void UnpatchSelf() {}
+    }
+    public sealed class HarmonyMethod : Attribute
+    {
+        public HarmonyMethod(Type type, string name) {}
+    }
+    public static class AccessTools
+    {
+        public static Type TypeByName(string name) { return null; }
+        public static FieldInfo Field(Type type, string name) { return null; }
+        public static PropertyInfo Property(Type type, string name) { return null; }
+        public static MethodInfo Method(Type type, string name, Type[] args) { return null; }
+    }
+}
+
+namespace GameNetcodeStuff
+{
+    public class PlayerControllerB : UnityEngine.Behaviour
+    {
+        public bool isPlayerDead;
+        public bool isPlayerControlled;
+    }
+}
+
+public sealed class RadarTarget
+{
+    public UnityEngine.Transform transform;
+}
+
+public sealed class ManualCameraRenderer : UnityEngine.Behaviour
+{
+    public GameNetcodeStuff.PlayerControllerB targetedPlayer;
+    public List<RadarTarget> radarTargets;
+    public int targetTransformIndex;
+}
+
+public sealed class RadarBoosterItem : UnityEngine.Behaviour {}
+
+public sealed class StartOfRound
+{
+    public static StartOfRound Instance;
+    public GameNetcodeStuff.PlayerControllerB localPlayerController;
+    public GameNetcodeStuff.PlayerControllerB[] allPlayerScripts;
+    public UnityEngine.Camera spectateCamera;
+}
