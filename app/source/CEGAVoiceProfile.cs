@@ -375,7 +375,7 @@ namespace CEGACompany
             }
             ConfigureEmitter(source);
             if (attempting != null) VoicePolicy.Speech.Select(VoicePolicy.Profile(attempting.GetType().Name));
-            source.PlayOneShot(played, scale);
+            source.PlayOneShot(played, scale * UnityEngine.Random.Range(0.95f, 1.05f));
             if (attempting != null) VoicePolicy.Speech.Mark(VoicePolicy.Profile(attempting.GetType().Name), "submitted");
             NoteSuccess(attempting);
             NotePlay(plan);
@@ -452,7 +452,7 @@ namespace CEGACompany
             try
             {
                 ConfigureEmitter(source);
-                source.PlayOneShot(clip, scale);
+                source.PlayOneShot(clip, scale * UnityEngine.Random.Range(0.95f, 1.05f));
             }
             catch (Exception)
             {
