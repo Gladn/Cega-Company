@@ -2216,6 +2216,7 @@ Zap gun=Электрошокер
 at a time. Please pick up your items when they land!=Заберите их, когда капсула сядет.
 extension ladder=Выдвижная лестница
 use Ladder=Залезть
+r:"(?i)^Hazard level:[ \t]*(\S+)$"=РИСК: $1
 r:"(?i)^Enter\s*:\s*(\[[^\]]+\])$"=Войти : $1
 r:"(?i)^Days on the job:[ \t]*(\d+)$"=Дней отработано: $1
 r:"(?i)^Scrap value collected:[ \t]*(\d+)$"=Стоимость собранного лома: $1
