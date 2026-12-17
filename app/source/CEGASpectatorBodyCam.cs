@@ -28,7 +28,9 @@ namespace CEGACompany
         private float nextFrame, nextError;
         private bool signal, frameReady;
         private float lastRendered, nextSearch, nextRepair, nextStats;
-        private int rendered;
+        private int rendered, stallRebuilds;
+        private bool stallNoted, materialApplied, sampledPower = true;
+        private float nextPowerSample, nextMaterialCheck;
         private Transform previousPose;
         private PlayerControllerB previousTarget;
         private string previousKind;
@@ -38,6 +40,7 @@ namespace CEGACompany
         {
             if (camera != feed || !signal) return;
             frameReady = true; lastRendered = Time.unscaledTime; rendered++;
+            stallRebuilds = 0; stallNoted = false;
         }
         private void ReportError(Exception ex)
         {
@@ -51,6 +54,8 @@ namespace CEGACompany
         private bool IsMonitorPowered(ManualCameraRenderer map)
         {
             if (map == null) return true;
+            if (powerResolved && Time.unscaledTime < nextPowerSample) return sampledPower;
+            nextPowerSample = Time.unscaledTime + 0.5f;
             if (!powerResolved)
             {
                 powerResolved = true;
@@ -66,7 +71,13 @@ namespace CEGACompany
                 Logger.LogWarning("CEGA monitor power state unavailable; keeping feed enabled.");
             }
             if (lastPower != powered) { lastPower = powered; Logger.LogInfo("CEGA monitor power: " + powered); }
+            sampledPower = powered;
             return powered;
+        }
+        private void ForgetRound()
+        {
+            previousTarget = null; previousPose = null; previousKind = null; selected = null;
+            stallRebuilds = 0; stallNoted = false;
         }
         private void Awake()
         {
@@ -99,7 +110,7 @@ namespace CEGACompany
                 { slots[i] = originalMaterial; screen.sharedMaterials = slots; }
             }
             if (screenMaterial != null) Destroy(screenMaterial);
-            screen = null; screenMaterial = null; originalMaterial = null; ownedSlot = -1;
+            screen = null; screenMaterial = null; originalMaterial = null; ownedSlot = -1; materialApplied = false;
         }
         private void OnDestroy() { RestoreMonitor(); Release(); }
         private Color DisplayTint()
@@ -121,6 +132,15 @@ namespace CEGACompany
                 screen = obj.GetComponent<Renderer>();
                 if (screen == null) return;
             }
+            var desiredTexture = signal && frameReady ? texture : null;
+            var desiredColor = signal && frameReady ? DisplayTint() : Color.black;
+            if (screenMaterial != null)
+            {
+                if (screenMaterial.mainTexture != desiredTexture) screenMaterial.mainTexture = desiredTexture;
+                if (screenMaterial.color != desiredColor) screenMaterial.color = desiredColor;
+            }
+            if (materialApplied && Time.unscaledTime < nextMaterialCheck) return;
+            nextMaterialCheck = Time.unscaledTime + 1f;
             var slots = screen.sharedMaterials;
             int i = monitorSlot.Value;
             if (i < 0 || i >= slots.Length) return;
@@ -132,12 +152,11 @@ namespace CEGACompany
                 ownedSlot = i;
                 screenMaterial = new Material(shader);
                 screenMaterial.name = "CEGA Independent Monitor";
+                if (screenMaterial.mainTexture != desiredTexture) screenMaterial.mainTexture = desiredTexture;
+                if (screenMaterial.color != desiredColor) screenMaterial.color = desiredColor;
             }
-            var desiredTexture = signal && frameReady ? texture : null;
-            var desiredColor = signal && frameReady ? DisplayTint() : Color.black;
-            if (screenMaterial.mainTexture != desiredTexture) screenMaterial.mainTexture = desiredTexture;
-            if (screenMaterial.color != desiredColor) screenMaterial.color = desiredColor;
             if (slots[i] != screenMaterial) { slots[i] = screenMaterial; screen.sharedMaterials = slots; }
+            materialApplied = slots[i] == screenMaterial;
         }
         private void EnsureCamera(Camera source)
         {
@@ -168,7 +187,7 @@ namespace CEGACompany
             try
             {
                 var round = StartOfRound.Instance;
-                if (round == null || round.localPlayerController == null) { RestoreMonitor(); Release(); return; }
+                if (round == null || round.localPlayerController == null) { ForgetRound(); RestoreMonitor(); Release(); return; }
                 var local = round.localPlayerController;
                 if (!enableCamera.Value || !IsMonitorPowered(round.mapScreen)) { frameReady = false; return; }
                 selected = round.mapScreen == null ? local : round.mapScreen.targetedPlayer;
@@ -193,13 +212,23 @@ namespace CEGACompany
                 {
                     previousTarget = selected; previousKind = targetKind; previousPose = pose;
                     frameReady = false; lastRendered = Time.unscaledTime;
-                    Logger.LogInfo("CEGA radar target: " + selected.playerUsername + " (" + targetKind + ")");
+                    Logger.LogInfo("CEGA radar target: slot " + selected.playerClientId + " (" + targetKind + ")");
                 }
                 if (pose == null) { frameReady = false; return; }
                 if (feed != null && Time.unscaledTime - lastRendered > 3f && Time.unscaledTime >= nextRepair)
                 {
-                    nextRepair = Time.unscaledTime + 10f;
-                    Logger.LogWarning("CEGA render watchdog: rebuilding stalled feed"); Release();
+                    if (SpectatorFeedWatchdog.ShouldRebuild(stallRebuilds))
+                    {
+                        stallRebuilds++;
+                        nextRepair = Time.unscaledTime + 10f;
+                        Logger.LogWarning("CEGA render watchdog: rebuilding stalled feed");
+                        Release();
+                    }
+                    else if (!stallNoted)
+                    {
+                        stallNoted = true;
+                        Logger.LogWarning("CEGA render watchdog: feed stayed stalled; not rebuilding again");
+                    }
                 }
                 EnsureCamera(source);
                 feed.transform.SetPositionAndRotation(pose.position, pose.rotation);

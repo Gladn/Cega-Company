@@ -12,9 +12,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Spectator target policy fixture failed.' }
 
     $source = Get-Content -LiteralPath (Join-Path $root 'app\source\CEGASpectatorBodyCam.cs') -Raw
-    foreach ($required in @('new RenderTexture','AddComponent<Camera>','targetedPlayer','sharedMaterials','DisplayTint','RestoreMonitor','DisableCameraWhileTargetIsOnShip','IsMonitorPowered(round.mapScreen)','isScreenOn','selected.redirectToEnemy.eye','targetKind = "redirected enemy"','texture.IsCreated()','RenderPipelineManager.endCameraRendering += OnRendered','RenderPipelineManager.endCameraRendering -= OnRendered','signal && frameReady','CEGA render watchdog','catch (Exception ex) { ReportError(ex); }')) {
+    foreach ($required in @('new RenderTexture','AddComponent<Camera>','targetedPlayer','sharedMaterials','DisplayTint','RestoreMonitor','ForgetRound','ShouldRebuild','DisableCameraWhileTargetIsOnShip','IsMonitorPowered(round.mapScreen)','isScreenOn','selected.redirectToEnemy.eye','targetKind = "redirected enemy"','texture.IsCreated()','RenderPipelineManager.endCameraRendering += OnRendered','RenderPipelineManager.endCameraRendering -= OnRendered','signal && frameReady','CEGA render watchdog: rebuilding stalled feed','not rebuilding again','CEGA radar target: slot ','catch (Exception ex) { ReportError(ex); }')) {
         if (!$source.Contains($required)) { throw "Standalone camera contract missing: $required" }
     }
+    if ($source.Contains('playerUsername')) { throw 'BodyCam log records a player name.' }
     foreach ($list in @('app\mods.txt','app\MODS-LOCK.txt')) {
         if ((Get-Content -LiteralPath (Join-Path $root $list) -Raw) -match 'Zaggy1024-OpenBodyCams-') { throw 'Stock package still declared.' }
     }
