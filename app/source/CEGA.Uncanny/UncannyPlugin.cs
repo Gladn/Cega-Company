@@ -91,6 +91,9 @@ namespace CEGACompany
         float pulseGap;
         AudioSource pulseSource;
         AudioClip pulseClip;
+        float seriesVolume;
+        Vector3 runOrigin;
+        Vector3 runEnd;
         AudioClip[] stepClips;
         int stepGeneration = -1;
         int stepProbes;
@@ -293,7 +296,9 @@ namespace CEGACompany
                 {
                     try
                     {
-                        Play(pulseSource, nextClip, 0.75f, false);
+                        if (series.Effect == HorrorEvents.Run)
+                            pulseSource.transform.position = Vector3.Lerp(runOrigin, runEnd, (float)series.Actual / Math.Max(1, series.Planned - 1));
+                        Play(pulseSource, nextClip, seriesVolume, false);
                         series.NotePlayback(true, now);
                         int slot = VoiceSlot(pulseSource);
                         if (leases != null) leases.NotePlay(slot, audioGeneration);
@@ -552,13 +557,20 @@ namespace CEGACompany
             source.transform.SetParent(rig.transform, false);
             source.transform.position = spot;
             source.maxDistance = 18f;
-            float volume = id == HorrorEvents.Meow ? catLoudness : (id == HorrorEvents.Footsteps || id == HorrorEvents.Run ? 0.75f : 0.35f);
+            float volume = id == HorrorEvents.Meow ? catLoudness : (id == HorrorEvents.Footsteps || id == HorrorEvents.Run ? 0.35f + 0.40f * ((NextRoll() % 1024) / 1023f) : 0.35f);
             int pulses = HorrorEvents.SequenceCount(id);
             int voiceSlot = VoiceSlot(source);
+            if (pulses > 1 && series.Open) return false;
             if (leases == null || !leases.Reserve(voiceSlot, id + 1, audioGeneration, pulses, false)) return false;
             if (pulses > 1 && !series.Begin(id, audioGeneration, voiceSlot, source.enabled, clip != null, Time.time)) return false;
             try
             {
+                if (id == HorrorEvents.Run)
+                {
+                    runOrigin = local.transform.position - local.transform.forward * 12f + Vector3.up;
+                    runEnd = local.transform.position - local.transform.forward * 3f + Vector3.up;
+                    source.transform.position = runOrigin;
+                }
                 Play(source, clip, volume, false);
             }
             catch (Exception)
@@ -572,6 +584,7 @@ namespace CEGACompany
             {
                 series.NotePlayback(true, Time.time);
                 pulseSource = source;
+                seriesVolume = volume;
                 pulseClip = clip;
                 pulseLeft = 0;
             }
