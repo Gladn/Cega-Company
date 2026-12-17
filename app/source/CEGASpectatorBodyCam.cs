@@ -1,4 +1,5 @@
 using System;
+using System.Reflection;
 using BepInEx;
 using BepInEx.Configuration;
 using UnityEngine;
@@ -6,7 +7,7 @@ using GameNetcodeStuff;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.bodycamspectator", "CEGA BodyCam", "2.0.1")]
+    [BepInPlugin("cega.company.bodycamspectator", "CEGA BodyCam", "2.0.2")]
     public sealed class SpectatorBodyCam : BaseUnityPlugin
     {
         private Camera feed;
@@ -26,6 +27,30 @@ namespace CEGACompany
         private float nextFrame, nextError;
         private bool signal;
         private PlayerControllerB selected;
+        private FieldInfo powerField;
+        private PropertyInfo powerProperty;
+        private bool powerResolved, powerWarning;
+        private bool? lastPower;
+        private bool IsMonitorPowered(ManualCameraRenderer map)
+        {
+            if (map == null) return true;
+            if (!powerResolved)
+            {
+                powerResolved = true;
+                powerField = HarmonyLib.AccessTools.Field(typeof(ManualCameraRenderer), "isScreenOn");
+                powerProperty = HarmonyLib.AccessTools.Property(typeof(ManualCameraRenderer), "isScreenOn");
+            }
+            bool powered = true;
+            if (powerField != null && powerField.FieldType == typeof(bool)) powered = (bool)powerField.GetValue(map);
+            else if (powerProperty != null && powerProperty.PropertyType == typeof(bool)) powered = (bool)powerProperty.GetValue(map, null);
+            else if (!powerWarning)
+            {
+                powerWarning = true;
+                Logger.LogWarning("CEGA monitor power state unavailable; keeping feed enabled.");
+            }
+            if (lastPower != powered) { lastPower = powered; Logger.LogInfo("CEGA monitor power: " + powered); }
+            return powered;
+        }
         private void Awake()
         {
             monitorPath = Config.Bind("Display", "MonitorObject", "Cube.001", "Exact ship monitor object name");
@@ -39,7 +64,7 @@ namespace CEGACompany
             originalWhenDisabled = Config.Bind("Display", "DisplayOriginalScreenWhenDisabled", true, "Restore original screen when disabled");
             brightness = Config.Bind("Display", "Brightness", 1f, "Display tint multiplier");
             mode = Config.Bind("Display", "VisualMode", "NightVision", "Natural or NightVision");
-            Logger.LogInfo("CEGA BodyCam 2.0.1: independent camera; no antenna or OpenBodyCams dependency.");
+            Logger.LogInfo("CEGA BodyCam 2.0.2: independent camera; no antenna or OpenBodyCams dependency.");
         }
         private void Release()
         {
@@ -122,23 +147,32 @@ namespace CEGACompany
                 var round = StartOfRound.Instance;
                 if (round == null || round.localPlayerController == null) { RestoreMonitor(); Release(); return; }
                 var local = round.localPlayerController;
-                if (!enableCamera.Value) return;
+                if (!enableCamera.Value || !IsMonitorPowered(round.mapScreen)) return;
                 selected = round.mapScreen == null ? local : round.mapScreen.targetedPlayer;
                 if (selected == null) return; // radar booster or missing target: no signal, never silently select local
                 if (disableOnShip.Value && selected.isInHangarShipRoom) return;
-                string targetName = selected.playerUsername + (selected.isPlayerDead ? " (dead)" : "");
-                if (lastTarget != targetName) { lastTarget = targetName; Logger.LogInfo("CEGA radar target: " + targetName); }
                 Camera source = local.gameplayCamera;
                 if (source == null) return;
                 Transform pose = null;
+                string targetKind = "missing";
+                bool corpse = false;
                 if (!selected.isPlayerDead && selected.gameplayCamera != null)
-                    pose = selected.gameplayCamera.transform;
+                { pose = selected.gameplayCamera.transform; targetKind = "player"; }
+                else if (selected.isPlayerDead && selected.redirectToEnemy != null && selected.redirectToEnemy.gameObject.activeInHierarchy)
+                {
+                    pose = selected.redirectToEnemy.eye;
+                    if (pose == null) pose = selected.redirectToEnemy.transform;
+                    targetKind = "redirected enemy";
+                }
                 else if (selected.deadBody != null && selected.deadBody.gameObject.activeInHierarchy)
-                    pose = selected.deadBody.transform;
+                { pose = selected.deadBody.transform; corpse = true; targetKind = "corpse"; }
+                string targetName = selected.playerUsername + " (" + targetKind + ")";
+                if (lastTarget != targetName) { lastTarget = targetName; Logger.LogInfo("CEGA radar target: " + targetName); }
                 if (pose == null) return;
                 EnsureCamera(source);
                 feed.transform.SetPositionAndRotation(pose.position, pose.rotation);
-                if (selected.isPlayerDead) feed.transform.position += Vector3.up * 0.3f;
+                if (corpse) feed.transform.position += Vector3.up * 0.3f;
+                else if (targetKind == "redirected enemy") feed.transform.position += pose.forward * 0.15f;
                 feed.fieldOfView = Mathf.Clamp(fov.Value, 40f, 120f);
                 feed.farClipPlane = Mathf.Clamp(distance.Value, 5f, 100f);
                 signal = true;
