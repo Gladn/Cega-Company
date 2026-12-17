@@ -11,6 +11,12 @@ try {
     & $out
     if ($LASTEXITCODE -ne 0) { throw 'Spectator target policy fixture failed.' }
 
+    # Compile the actual plugin source against isolated Unity/BepInEx/Harmony stubs.
+    # This proves syntax/reference wiring, but does NOT prove gameplay/rendering.
+    $library = Join-Path $fixture 'SpectatorBridge.dll'
+    & $compiler /nologo /target:library /optimize+ ('/out:'+$library) (Join-Path $root 'app\source\CEGASpectatorFeedPolicy.cs') (Join-Path $root 'app\source\CEGASpectatorBodyCam.cs') (Join-Path $PSScriptRoot 'BodyCamSpectator.Stubs.cs')
+    if ($LASTEXITCODE -ne 0) { throw 'Spectator BodyCam plugin failed to compile against fixture API.' }
+
     $stock = Join-Path $root 'app\extras\BepInEx\config\Zaggy1024.OpenBodyCams.cfg'
     $config = Get-Content -LiteralPath $stock -Raw
     if ($config -notmatch '(?m)^Enabled = false\s*$') { throw 'Stock camera purchase was re-enabled.' }
