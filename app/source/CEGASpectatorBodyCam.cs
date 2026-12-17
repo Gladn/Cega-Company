@@ -6,7 +6,7 @@ using GameNetcodeStuff;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.bodycamspectator", "CEGA BodyCam", "2.0.0")]
+    [BepInPlugin("cega.company.bodycamspectator", "CEGA BodyCam", "2.0.1")]
     public sealed class SpectatorBodyCam : BaseUnityPlugin
     {
         private Camera feed;
@@ -18,9 +18,8 @@ namespace CEGACompany
         private Camera template;
         private ConfigEntry<int> fps, width;
         private ConfigEntry<float> fov, distance;
-        private ConfigEntry<bool> preview, enableCamera, disableOnShip, originalWhenDisabled;
+        private ConfigEntry<bool> enableCamera, disableOnShip, originalWhenDisabled;
         private ConfigEntry<float> brightness;
-        private bool inputFailed;
         private int ownedSlot = -1;
         private string lastTarget;
         private ConfigEntry<string> mode;
@@ -39,15 +38,8 @@ namespace CEGACompany
             disableOnShip = Config.Bind("Camera", "DisableCameraWhileTargetIsOnShip", false, "Pause ship targets");
             originalWhenDisabled = Config.Bind("Display", "DisplayOriginalScreenWhenDisabled", true, "Restore original screen when disabled");
             brightness = Config.Bind("Display", "Brightness", 1f, "Display tint multiplier");
-            preview = Config.Bind("Display", "PreviewEnabled", true, "F8 toggles preview");
             mode = Config.Bind("Display", "VisualMode", "NightVision", "Natural or NightVision");
-            Logger.LogInfo("CEGA BodyCam 2.0: independent camera; no antenna or OpenBodyCams dependency.");
-        }
-        private void Update()
-        {
-            if (inputFailed) return;
-            try { if (Input.GetKeyDown(KeyCode.F8)) preview.Value = !preview.Value; }
-            catch (Exception ex) { inputFailed = true; Logger.LogWarning("Preview hotkey unavailable: " + ex.Message); }
+            Logger.LogInfo("CEGA BodyCam 2.0.1: independent camera; no antenna or OpenBodyCams dependency.");
         }
         private void Release()
         {
@@ -161,20 +153,6 @@ namespace CEGACompany
                 if (Time.unscaledTime >= nextError) { nextError = Time.unscaledTime + 5f; Logger.LogWarning(ex); }
             }
             finally { if (StartOfRound.Instance != null && StartOfRound.Instance.localPlayerController != null) UpdateMonitor(); }
-        }
-        private void OnGUI()
-        {
-            if (!preview.Value) return;
-            var rect = new Rect(16, 48, 320, 240);
-            if (!signal || texture == null) { GUI.Label(rect, "CEGA BODYCAM - NO SIGNAL"); return; }
-            var old = GUI.color;
-            try
-            {
-                GUI.color = DisplayTint();
-                GUI.DrawTexture(rect, texture, ScaleMode.ScaleToFit, false);
-            }
-            finally { GUI.color = old; }
-            GUI.Label(new Rect(16, 24, 360, 24), "CEGA BodyCam (F8)");
         }
     }
 }
