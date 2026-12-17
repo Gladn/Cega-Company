@@ -15,8 +15,9 @@ foreach ($line in @('EnableCamera = true','DisableCameraWhileTargetIsOnShip = fa
 }
 if (Test-Path -LiteralPath (Join-Path $ReleaseRoot 'extras/BepInEx/config/Zaggy1024.OpenBodyCams.cfg')) { throw 'Stock OpenBodyCams config is still packaged.' }
 $configuration=Get-Content -LiteralPath (Join-Path $ReleaseRoot 'CONFIGURATION.md') -Raw -Encoding UTF8
-if ($configuration -notmatch 'ShipUpgrade Enabled = false') { throw 'CONFIGURATION.md does not say the antenna is disabled.' }
+if ($configuration -notmatch 'EnableCamera = true') { throw 'CONFIGURATION.md does not keep the camera enabled.' }
 if ($configuration -notmatch 'DisableCameraWhileTargetIsOnShip = false') { throw 'CONFIGURATION.md still turns the body cam off on the ship.' }
+if ($configuration -notmatch 'cega\.company\.bodycamspectator\.cfg') { throw 'CONFIGURATION.md does not name the spectator preset.' }
 Write-Host 'PASS: body cam feed selection, player head offset, face filter and always-on preset.'
 $crew=Join-Path $fixture 'CrewLook.exe'
 & $compiler /nologo /target:exe ('/out:'+$crew) (Join-Path $ReleaseRoot 'source/CEGACrewLook.cs') (Join-Path $PSScriptRoot 'CrewLook.Harness.cs')
