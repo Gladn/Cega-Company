@@ -270,9 +270,26 @@ namespace CEGACompany
             return baseGap * (1f - 0.20f * fear);
         }
 
+        public const int VoiceHorror = 4;
+        public const float VoiceCooldown = 90f;
+
+        public static bool IsVoiceHorror(int id)
+        {
+            return id >= HorrorEvents.GirlLaugh && id <= HorrorEvents.Crying;
+        }
+
+        public static int VoiceChance(float insanity)
+        {
+            if (insanity >= 0.90f) return 15;
+            if (insanity >= 0.80f) return 12;
+            if (insanity >= 0.60f) return 8;
+            return insanity >= 0.45f ? 5 : 0;
+        }
+
         public static int Channel(int id)
         {
-            if (id == HorrorEvents.Run || id == HorrorEvents.Breath || (id >= HorrorEvents.GirlLaugh && id <= HorrorEvents.Crying)) return 1;
+            if (IsVoiceHorror(id)) return VoiceHorror;
+            if (id == HorrorEvents.Run || id == HorrorEvents.Breath) return 1;
             if (HorrorEvents.Visual(id)) return 2;
             if (id >= 0 && id < HorrorEvents.Count) return 0;
             return -1;
@@ -301,7 +318,9 @@ namespace CEGACompany
 
         public static float Cooldown(int id)
         {
-            if (id >= HorrorEvents.GirlLaugh && id <= HorrorEvents.Crying) return 45f;
+            if (id == HorrorEvents.GirlLaugh) return 120f;
+            if (id == HorrorEvents.Crying) return 150f;
+            if (id == HorrorEvents.Whisper) return 240f;
             if (id == HorrorEvents.Footsteps) return 20f;
             if (id == HorrorEvents.Run) return 35f;
             if (id == HorrorEvents.Monster) return 45f;
@@ -324,6 +343,19 @@ namespace CEGACompany
         public static int PickWeighted(float insanity, int roll, bool audio, bool visuals, int[] eligible, bool[] ready, int[] recent, float[] since, bool sequence)
         {
             if (eligible == null || ready == null || !HallucinationsOpen(true, insanity)) return -1;
+            // Independent category gate: never renormalize voices when other assets are missing.
+            uint random = unchecked((uint)roll);
+            if (random % 100u < (uint)VoiceChance(insanity))
+            {
+                bool blocked = recent != null && recent.Length > 0 && IsVoiceHorror(recent[0]);
+                for (int i = HorrorEvents.GirlLaugh; since != null && i <= HorrorEvents.Crying && i < since.Length; i++)
+                    if (since[i] < VoiceCooldown) blocked = true;
+                if (!blocked)
+                {
+                    int voices = Fill(VoiceHorror, insanity, audio, visuals, eligible, ready, recent, since, true);
+                    if (voices > 0) return eligible[(int)((random / 100u) % (uint)voices)];
+                }
+            }
             int stage = Stage(insanity);
             int total = 0;
             int ambient = WeightFor(0, stage, insanity, audio, visuals, ready, recent, since, sequence);
@@ -332,7 +364,7 @@ namespace CEGACompany
             int chained = WeightFor(3, stage, insanity, audio, visuals, ready, recent, since, sequence);
             total = ambient + psychological + visual + chained;
             if (total <= 0) return -1;
-            if (roll < 0) roll = -roll;
+            roll = (int)(random / 100u);
             int pick = roll % total;
             int chosen = 0;
             if (pick >= ambient) chosen = 1;
