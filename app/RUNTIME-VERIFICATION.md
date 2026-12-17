@@ -91,8 +91,9 @@ Implementation: PARTIAL (обычное мяуканье только из `nois
 
 ### RV-BABOON-01 — Страх от крика
 Связанные ID: GAME-09, RT-08
-Implementation: CODE_FIXED; fixture: PASS (`Baboon.Tests.ps1`); telemetry: PARTIAL (`Baboon.MoodChanged`); runtime: WAITING_GAMEPLAY_LOGS
-PASS: смена stage после крика и возврат после тишины. Рация не должна менять stage.
+Implementation: CODE_FIXED; fixture: PASS (`Baboon.Tests.ps1`); telemetry: PARTIAL (переходы есть, допуск голоса и фактический отход не подтверждаются); runtime: WAITING_GAMEPLAY_LOGS
+Повторная атака одиночного моба: INSUFFICIENT_EVIDENCE. [Матрица и требования к диагностике](specs/BABOON_VOICE_RUNTIME_VERIFICATION.md).
+PASS: коррелированный сигнал, ожидаемый переход и наблюдаемый отход при достижении порога. После тишины страх спадает, а рация не меняет stage.
 Ручное: выглядит ли отход правдоподобно. Координаты в лог не пишутся.
 
 ### RV-NAV-01 — Нечитаемая сетка
