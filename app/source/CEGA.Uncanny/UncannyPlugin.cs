@@ -1891,7 +1891,7 @@ namespace CEGACompany
                 new string[] { "PossessedLaugh_01" },
                 new string[] { "GirlCrying_01", "GirlCrying_02", "GirlCrying_03", "GirlCrying_04" },
                 new string[0],
-                new string[] { "530075__magnuswaker__metal-scrape", "MetalScrape_03", "MetalScrape_07" }
+                new string[] { "MetalScrape_01", "MetalScrape_03", "MetalScrape_07" }
             };
             for (int group = 0; group < names.Length; group++)
             {
