@@ -266,6 +266,26 @@ namespace CEGACompany
                 }
                 if (choice == "transient") pendingBroadcast = null;
             }
+            // Ordinary creatures keep native samples when available, otherwise use
+            // the existing enabled CEGA library with a separate clip per emitter.
+            if (attempting != null && !(attempting is MaskedPlayerEnemy) &&
+                (!__result || __0 == null) && LibraryEnabled &&
+                VoicePolicy.Profile(attempting.GetType().Name) != "Silent")
+            {
+                Emitter emitter;
+                if (emitters.TryGetValue(attempting, out emitter) && emitter.Source != null)
+                {
+                    int owner = emitter.Source.GetInstanceID();
+                    AudioClip fallback = VoiceLibrary.LibraryVoiceAllowed(owner) ? VoiceLibrary.ChooseClip(owner) : null;
+                    if (fallback != null)
+                    {
+                        __0 = fallback;
+                        __result = fromLibrary = true;
+                        __1 = false;
+                        if (log != null) log.LogInfo("CEGA outcome: CreatureVoice.LibraryFallback enemyType=" + attempting.GetType().Name + " stage=selected");
+                    }
+                }
+            }
             SampleTaken(__result, ref __1);
             if (fromLibrary) normalizeSample = LegacyNormalize();
             if (!__result && attempting != null && !accounted)
