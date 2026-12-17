@@ -68,7 +68,10 @@ function Assert-CegaBuild([string]$BepRoot, [string[]]$PackageIds) {
         'config\TestAccount666.GoodItemScan.cfg',
         'config\Zaggy1024.OpenBodyCams.cfg'
     )
-    # The CEGA Body Cam Harmony wrapper is retired; ship only upstream OpenBodyCams.\r\n    $retired = @(Get-ChildItem -LiteralPath (Join-Path $BepRoot 'plugins') -Filter 'CEGABodyCam.dll' -Recurse -File -ErrorAction SilentlyContinue)\r\n    if ($retired.Count -gt 0) { throw 'Retired CEGA Body Cam DLL must not be packaged.' }\r\n    foreach ($relative in $newFiles) {
+    # Stock OpenBodyCams is the sole camera implementation in this rollback candidate.
+    $retired = @(Get-ChildItem -LiteralPath (Join-Path $BepRoot 'plugins') -Filter 'CEGABodyCam.dll' -Recurse -File -ErrorAction SilentlyContinue)
+    if ($retired.Count -gt 0) { throw 'Retired CEGA Body Cam DLL must not be packaged.' }
+    foreach ($relative in $newFiles) {
         if (!(Test-Path -LiteralPath (Join-Path $BepRoot $relative) -PathType Leaf)) { throw "Cega file missing: $relative" }
     }
     foreach ($id in @('ALAN_TEAM-SkinwalkersCompat-2.1.5','VirusTLNR-LethalIntelligenceExperimental-0.4.9','slayer6409-NightOfTheLivingMimic-1.2.1','VirusTLNR-MaskedInvisFix-0.0.3','Generic_GMD-Generic_Interiors-5.2.1','Magic_Wesley-WesleysInteriors-5.0.19','Beaniebe-Deepcore_Mines-1.0.9','KayNetsua-E_Gypt_Moon-2.0.27','DistinctBlaze-DistinctMoonVariety-3.0.5')) {
