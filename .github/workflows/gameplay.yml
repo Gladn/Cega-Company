@@ -19,6 +19,7 @@ on:
       - app/tests/Baboon.Harness.cs
       - app/tests/Uncanny.Harness.cs
       - app/tests/BodyCam.Tests.ps1
+      - app/tests/BodyCamPackage.Tests.ps1
       - app/tests/BodyCam.Harness.cs
       - app/tests/CarriedLoot.Harness.cs
       - .github/workflows/gameplay.yml
@@ -40,6 +41,7 @@ on:
       - app/tests/Baboon.Harness.cs
       - app/tests/Uncanny.Harness.cs
       - app/tests/BodyCam.Tests.ps1
+      - app/tests/BodyCamPackage.Tests.ps1
       - app/tests/BodyCam.Harness.cs
       - app/tests/CarriedLoot.Harness.cs
       - .github/workflows/gameplay.yml
@@ -78,6 +80,9 @@ jobs:
       - name: Body cam and carried loot fixtures
         shell: pwsh
         run: ./app/tests/BodyCam.Tests.ps1
+      - name: Stock BodyCam packaging regression
+        shell: pwsh
+        run: ./app/tests/BodyCamPackage.Tests.ps1
       - name: Baboon fear fixture
         shell: pwsh
         run: ./app/tests/Baboon.Tests.ps1
