@@ -33,7 +33,7 @@ function Assert-CegaBuild([string]$BepRoot, [string[]]$PackageIds) {
     }
     if (@($PackageIds | Where-Object { $_ -like '*-BepInExPack-*' }).Count -ne 1) { throw 'Expected exactly one BepInEx loader package.' }
     if ($PackageIds -notcontains 'mattymatty-MonkeyInjectionLibrary-1.0.3') { throw 'Required InjectionLibrary 1.0.3 is missing.' }
-    $more = Join-Path $BepRoot 'plugins\notnotnotswipez-MoreCompany\MoreCompany.dll'
+    $more = Join-Path $BepRoot 'plugins\r\notnotnotswipez-MoreCompany\MoreCompany.dll'
     if (!(Test-Path -LiteralPath $more -PathType Leaf)) { throw 'MoreCompany is missing from the built pack.' }
     $required = @{
         'mrgrm7-LethalCasino-1.1.3' = 'plugins\mrgrm7-LethalCasino\mrgrm7.LethalCasino.dll'
@@ -66,9 +66,11 @@ function Assert-CegaBuild([string]$BepRoot, [string[]]$PackageIds) {
         'plugins\CEGACompany\CEGACompany.dll',
         'plugins\CEGACompany\cega-company.png',
         'config\TestAccount666.GoodItemScan.cfg',
-        'plugins\CEGABodyCam\CEGABodyCam.dll',
         'config\Zaggy1024.OpenBodyCams.cfg'
     )
+    # Stock OpenBodyCams is the sole camera implementation in this rollback candidate.
+    $retired = @(Get-ChildItem -LiteralPath (Join-Path $BepRoot 'plugins') -Filter 'CEGABodyCam.dll' -Recurse -File -ErrorAction SilentlyContinue)
+    if ($retired.Count -gt 0) { throw 'Retired CEGA Body Cam DLL must not be packaged.' }
     foreach ($relative in $newFiles) {
         if (!(Test-Path -LiteralPath (Join-Path $BepRoot $relative) -PathType Leaf)) { throw "Cega file missing: $relative" }
     }
@@ -313,12 +315,12 @@ function Assert-CegaBuild([string]$BepRoot, [string[]]$PackageIds) {
         if (!(Get-ChildItem -LiteralPath (Join-Path $BepRoot ('plugins\'+$pair[0])) -Recurse -File -Filter $pair[1])) { throw "Research/contracts DLL missing: $($pair[1])" }
     }
     $rnd=Join-Path $BepRoot 'plugins\9_7_8-CompanyRnD'
-    $rndConfig=Get-Content -LiteralPath (Join-Path $BepRoot 'config\nine78.companyrnd.cfg') -Raw
+    $rndConfig=Get-Content -LiteralPath (Join-Path $BepRoot 'config\r\nine78.companyrnd.cfg') -Raw
     foreach ($setting in @('PriceMultiplier = 1.25','CostCurveBase = 2','GlobalPriceMultiplier = n')) {
         if (!$rndConfig.Contains($setting)) { throw "CompanyRnD economy setting missing: $setting" }
     }
     foreach ($gear in @('Featherfall','Plating','Hushed Steps','Low Profile','Headlamp','Wayfinder','Fog Vision')) {
-        if ($rndConfig -notmatch ('(?m)^\[Gear - '+[regex]::Escape($gear)+'\]\s*\r?\nScope = Individual\s*$')) { throw "CompanyRnD individual scope missing: $gear" }
+        if ($rndConfig -notmatch ('(?m)^\[Gear - '+[regex]::Escape($gear)+'\]\s*\r?\r\nScope = Individual\s*$')) { throw "CompanyRnD individual scope missing: $gear" }
     }
     $fearCompatibility=Join-Path $BepRoot 'plugins\CEGAFearCompatibility\CEGAFearCompatibility.dll'
     if (!(Test-Path -LiteralPath $fearCompatibility -PathType Leaf)) { throw 'Fear player guard is missing.' }
