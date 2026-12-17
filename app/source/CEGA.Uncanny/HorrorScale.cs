@@ -301,7 +301,7 @@ namespace CEGACompany
             if (id == HorrorEvents.PossessedLaugh) return 0.80f;
             if (id == HorrorEvents.Crying) return 0.60f;
             if (id == HorrorEvents.Knocking) return 0.25f;
-            if (id == HorrorEvents.MetalScrape) return 0.35f;
+            if (id == HorrorEvents.MetalScrape) return 0.50f;
             if (id == HorrorEvents.Meow) return 0.25f;
             if (id == HorrorEvents.Run || id == HorrorEvents.Flash) return 0.35f;
             if (id == HorrorEvents.Radio) return 0.45f;
@@ -321,6 +321,7 @@ namespace CEGACompany
             if (id == HorrorEvents.GirlLaugh) return 120f;
             if (id == HorrorEvents.Crying) return 150f;
             if (id == HorrorEvents.PossessedLaugh) return 240f;
+            if (id == HorrorEvents.MetalScrape) return 120f;
             if (id == HorrorEvents.Footsteps) return 20f;
             if (id == HorrorEvents.Run) return 35f;
             if (id == HorrorEvents.Monster) return 45f;
@@ -1406,7 +1407,7 @@ namespace CEGACompany
         static readonly float[] minimum = new float[]
         {
             0.20f, 0.20f, 0.20f, 0.20f, 0.20f, 0.20f, 0.20f, 0.20f, 0.20f, 0.20f,
-            0.40f, 0.40f, 0.60f, 0.60f, 0.70f, 0.80f, 0.45f, 0.80f, 0.60f, 0.25f, 0.35f
+            0.40f, 0.40f, 0.60f, 0.60f, 0.70f, 0.80f, 0.45f, 0.80f, 0.60f, 0.25f, 0.50f
         };
         static readonly bool[] visual = new bool[]
         {
@@ -1499,7 +1500,7 @@ namespace CEGACompany
             if (id == Ladder) return "ladder";
             if (id == Crowbar) return "tool_hit";
             if (id == Breath) return "breath";
-            if (id >= GirlLaugh && id < Count) return "procedural_audio";
+            if (id >= GirlLaugh && id < Count) return "recorded_audio";
             return "render_copy";
         }
 
