@@ -9,16 +9,20 @@ namespace UnityEngine
     public class Component : Object
     {
         public Transform transform { get; set; }
+        public Component GetComponent(Type type) { return null; }
         public T GetComponent<T>() where T : class { return null; }
     }
     public class Behaviour : Component
     {
         public bool isActiveAndEnabled { get; set; }
     }
-    public class Transform : Component {}
-    public class Camera : Behaviour { public bool enabled; public int cullingMask; public RenderTexture targetTexture; }
+    public class Transform : Component { public object position, rotation; }
+    public struct Color32 { public byte r,g,b,a; }
+    public enum TextureFormat { RGBA32 }
+    public static class SystemInfo { public static bool supportsAsyncGPUReadback; }
+    public class Camera : Behaviour { public bool enabled; public float nearClipPlane, farClipPlane; public int cullingMask; public RenderTexture targetTexture; }
     public class Texture : Object {}
-    public class Renderer : Component { public Material[] materials; }
+    public class Renderer : Component { public Material[] materials, sharedMaterials; }
     public class Material : Object { public bool HasProperty(string slot) { return false; } public Texture GetTexture(string slot) { return null; } public void SetTexture(string slot, Texture texture) {} }
     public class RenderTexture : Texture { public bool IsCreated() { return true; } }
     public static class Time
@@ -116,3 +120,5 @@ namespace UnityEngine.Rendering
         public static void Emit(UnityEngine.Camera camera) { if (endCameraRendering != null) endCameraRendering(new ScriptableRenderContext(), camera); }
     }
 }
+
+namespace UnityEngine.Rendering { public struct AsyncGPUReadbackRequest { public bool hasError; public T[] GetData<T>() { return new T[0]; } } public static class AsyncGPUReadback { public static void Request(UnityEngine.Texture t, int mip, UnityEngine.TextureFormat format, System.Action<AsyncGPUReadbackRequest> callback) {} } }
