@@ -279,6 +279,12 @@ namespace CEGACompany
             PollStress(Time.realtimeSinceStartup);
             bool report = ReportMood(Time.realtimeSinceStartup);
             mood.SetConsent(report);
+            if (!report)
+            {
+                stressSamples = 0; stressSum = 0f; stressWindowPeak = stressWindowStart = stress.Value;
+                stressWindowShocks = stress.Shocks;
+                nextStressReport = Time.realtimeSinceStartup + 15f;
+            }
             if (MoodSampler.ShouldRead(horrorEnabled.Value, report) || roundEnded)
                 PublishSample(realMs, StartOfRound.Instance, StartOfRound.Instance == null ? null : StartOfRound.Instance.localPlayerController, report, roundEnded);
             bool horror = horrorEnabled.Value;
@@ -967,8 +973,12 @@ namespace CEGACompany
         bool StressDaylight()
         {
             if (TimeOfDay.Instance == null || dayFractionField == null) return false;
-            object raw = dayFractionField.GetValue(TimeOfDay.Instance);
-            return raw is float && (float)raw >= 0f && (float)raw < 0.75f;
+            try
+            {
+                object raw = dayFractionField.GetValue(TimeOfDay.Instance);
+                return raw is float && (float)raw >= 0f && (float)raw < 0.75f;
+            }
+            catch (Exception) { return false; }
         }
 
         void PollStress(float now)
@@ -981,7 +991,7 @@ namespace CEGACompany
                 stressPeak = stressSum = stressWindowPeak = stressWindowStart = 0f;
                 stressSamples = stressWindowShocks = 0; stressPeakValid = stressChase = stressDamage = false;
                 nextStressPoll = now; nextStressReport = now + 15f;
-                lastHealth = -1; damageUntil = -1f;
+                if (stressEnabled.Value) { lastHealth = -1; damageUntil = -1f; }
             }
             if (!active || now < nextStressPoll) return;
             nextStressPoll = now + 0.1f;
@@ -1045,7 +1055,7 @@ namespace CEGACompany
                     stressPeakValid || fear.Valid, Math.Max(stressPeak, fear.Valid ? fear.Normalized : 0f),
                     StressAccumulator.Bounded(recovery, 0f, 0.05f), stressChase || stressDamage, stressGain.Value);
                 stressPeak = 0f; stressPeakValid = false;
-                stressSamples++; stressSum += stress.Value; stressWindowPeak = Math.Max(stressWindowPeak, stress.Value);
+                if (report) { stressSamples++; stressSum += stress.Value; stressWindowPeak = Math.Max(stressWindowPeak, stress.Value); }
                 if (report && sample.SampleTime >= nextStressReport)
                 {
                     nextStressReport = sample.SampleTime + 15f;
