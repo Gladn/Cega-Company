@@ -61,6 +61,7 @@ namespace CEGACompany
             NetworkManager manager = NetworkManager.Singleton;
             if (manager == null || !manager.IsListening || manager.CustomMessagingManager == null)
             {
+                if (boundManager != null || handled != null) Detach();
                 announced = false;
                 shelfCursor = 0;
                 bags.Clear();
@@ -272,7 +273,9 @@ namespace CEGACompany
             if (chunks == null || manager == null || !manager.IsListening || !manager.IsServer) return;
             IReadOnlyList<ulong> clients = manager.ConnectedClientsIds;
             if (log == null) log = BepInEx.Logging.Logger.CreateLogSource("CEGA Mimic Balance");
-            int op = VoiceProfile.CurrentPlaybackOp;
+            VoiceLibrary.WireClip playback = VoiceLibrary.Unpack(chunks);
+            if (playback == null || playback.Kind != 3 || playback.Generation != VoiceLibrary.SharedEpoch) return;
+            int op = playback.PlaybackOp;
             int peers = 0;
             int admitted = 0;
             for (int i = 0; i < clients.Count; i++)
@@ -280,7 +283,7 @@ namespace CEGACompany
                 if (clients[i] == manager.LocalClientId) continue;
                 peers++;
                 string reason;
-                if (!outbound.Admit(clients[i], lobbyGeneration, op, true, VoiceLibrary.SharedEpoch, chunks, Time.unscaledTime, out reason))
+                if (!outbound.Admit(clients[i], lobbyGeneration, op, true, playback.Generation, chunks, Time.unscaledTime, out reason))
                 {
                     log.LogInfo("CEGA outcome: Voice.TransferRejected op=voice-" + op.ToString() + " stage=failed reason=" + (reason ?? "queue_full"));
                     continue;
