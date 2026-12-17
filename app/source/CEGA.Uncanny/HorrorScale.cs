@@ -1970,4 +1970,14 @@ namespace CEGACompany
             return distance <= 2f;
         }
     }
+    public static class InsanityGrowth
+    {
+        public static float Scale(float amount, float multiplier)
+        {
+            if (amount <= 0f || float.IsNaN(amount) || float.IsInfinity(amount)) return amount;
+            if (float.IsNaN(multiplier) || float.IsInfinity(multiplier) || multiplier < 1f || multiplier > 2f) return amount;
+            float scaled = amount * multiplier;
+            return float.IsInfinity(scaled) ? amount : scaled;
+        }
+    }
 }
