@@ -3,11 +3,12 @@ using System.Reflection;
 using BepInEx;
 using BepInEx.Configuration;
 using UnityEngine;
+using UnityEngine.Rendering;
 using GameNetcodeStuff;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.bodycamspectator", "CEGA BodyCam", "2.0.2")]
+    [BepInPlugin("cega.company.bodycamspectator", "CEGA BodyCam", "2.0.3")]
     public sealed class SpectatorBodyCam : BaseUnityPlugin
     {
         private Camera feed;
@@ -22,10 +23,26 @@ namespace CEGACompany
         private ConfigEntry<bool> enableCamera, disableOnShip, originalWhenDisabled;
         private ConfigEntry<float> brightness;
         private int ownedSlot = -1;
-        private string lastTarget;
+        
         private ConfigEntry<string> mode;
         private float nextFrame, nextError;
-        private bool signal;
+        private bool signal, frameReady;
+        private float lastRendered, nextSearch, nextRepair, nextStats;
+        private int rendered;
+        private Transform previousPose;
+        private PlayerControllerB previousTarget;
+        private string previousKind;
+        private void OnEnable() { RenderPipelineManager.endCameraRendering += OnRendered; }
+        private void OnDisable() { RenderPipelineManager.endCameraRendering -= OnRendered; RestoreMonitor(); Release(); }
+        private void OnRendered(ScriptableRenderContext context, Camera camera)
+        {
+            if (camera != feed || !signal) return;
+            frameReady = true; lastRendered = Time.unscaledTime; rendered++;
+        }
+        private void ReportError(Exception ex)
+        {
+            if (Time.unscaledTime >= nextError) { nextError = Time.unscaledTime + 5f; Logger.LogWarning(ex); }
+        }
         private PlayerControllerB selected;
         private FieldInfo powerField;
         private PropertyInfo powerProperty;
@@ -64,13 +81,13 @@ namespace CEGACompany
             originalWhenDisabled = Config.Bind("Display", "DisplayOriginalScreenWhenDisabled", true, "Restore original screen when disabled");
             brightness = Config.Bind("Display", "Brightness", 1f, "Display tint multiplier");
             mode = Config.Bind("Display", "VisualMode", "NightVision", "Natural or NightVision");
-            Logger.LogInfo("CEGA BodyCam 2.0.2: independent camera; no antenna or OpenBodyCams dependency.");
+            Logger.LogInfo("CEGA BodyCam 2.0.3: independent camera; no antenna or OpenBodyCams dependency.");
         }
         private void Release()
         {
             if (feed != null) { feed.enabled = false; Destroy(feed.gameObject); }
             if (texture != null) { texture.Release(); Destroy(texture); }
-            feed = null; texture = null; template = null; signal = false;
+            feed = null; texture = null; template = null; signal = false; frameReady = false; nextFrame = 0;
         }
         private void RestoreMonitor()
         {
@@ -96,6 +113,9 @@ namespace CEGACompany
             if (ownedSlot >= 0 && ownedSlot != monitorSlot.Value) RestoreMonitor();
             if (screen == null)
             {
+                if (Time.unscaledTime < nextSearch) return;
+                nextSearch = Time.unscaledTime + 1f;
+                if (screenMaterial != null) RestoreMonitor();
                 var obj = GameObject.Find(monitorPath.Value);
                 if (obj == null) return;
                 screen = obj.GetComponent<Renderer>();
@@ -113,14 +133,16 @@ namespace CEGACompany
                 screenMaterial = new Material(shader);
                 screenMaterial.name = "CEGA Independent Monitor";
             }
-            screenMaterial.mainTexture = signal ? texture : null;
-            screenMaterial.color = !signal ? Color.black : DisplayTint();
+            var desiredTexture = signal && frameReady ? texture : null;
+            var desiredColor = signal && frameReady ? DisplayTint() : Color.black;
+            if (screenMaterial.mainTexture != desiredTexture) screenMaterial.mainTexture = desiredTexture;
+            if (screenMaterial.color != desiredColor) screenMaterial.color = desiredColor;
             if (slots[i] != screenMaterial) { slots[i] = screenMaterial; screen.sharedMaterials = slots; }
         }
         private void EnsureCamera(Camera source)
         {
             int w = Mathf.Clamp(width.Value, 160, 1280);
-            if (feed != null && template == source && texture != null && texture.width == w) return;
+            if (feed != null && template == source && texture != null && texture.width == w && texture.IsCreated()) return;
             Release();
             var go = new GameObject("CEGA Independent BodyCam");
             go.SetActive(false);
@@ -131,7 +153,8 @@ namespace CEGACompany
             if (hd != null) go.AddComponent(hd);
             texture = new RenderTexture(w, w * 3 / 4, 24);
             texture.name = "CEGA Independent Feed";
-            texture.Create();
+            if (!texture.Create()) { Release(); throw new InvalidOperationException("CEGA RenderTexture creation failed"); }
+            lastRendered = Time.unscaledTime;
             feed.targetTexture = texture;
             feed.stereoTargetEye = StereoTargetEyeMask.None;
             template = source;
@@ -147,7 +170,7 @@ namespace CEGACompany
                 var round = StartOfRound.Instance;
                 if (round == null || round.localPlayerController == null) { RestoreMonitor(); Release(); return; }
                 var local = round.localPlayerController;
-                if (!enableCamera.Value || !IsMonitorPowered(round.mapScreen)) return;
+                if (!enableCamera.Value || !IsMonitorPowered(round.mapScreen)) { frameReady = false; return; }
                 selected = round.mapScreen == null ? local : round.mapScreen.targetedPlayer;
                 if (selected == null) return; // radar booster or missing target: no signal, never silently select local
                 if (disableOnShip.Value && selected.isInHangarShipRoom) return;
@@ -166,9 +189,18 @@ namespace CEGACompany
                 }
                 else if (selected.deadBody != null && selected.deadBody.gameObject.activeInHierarchy)
                 { pose = selected.deadBody.transform; corpse = true; targetKind = "corpse"; }
-                string targetName = selected.playerUsername + " (" + targetKind + ")";
-                if (lastTarget != targetName) { lastTarget = targetName; Logger.LogInfo("CEGA radar target: " + targetName); }
-                if (pose == null) return;
+                if (previousTarget != selected || previousKind != targetKind || previousPose != pose)
+                {
+                    previousTarget = selected; previousKind = targetKind; previousPose = pose;
+                    frameReady = false; lastRendered = Time.unscaledTime;
+                    Logger.LogInfo("CEGA radar target: " + selected.playerUsername + " (" + targetKind + ")");
+                }
+                if (pose == null) { frameReady = false; return; }
+                if (feed != null && Time.unscaledTime - lastRendered > 3f && Time.unscaledTime >= nextRepair)
+                {
+                    nextRepair = Time.unscaledTime + 10f;
+                    Logger.LogWarning("CEGA render watchdog: rebuilding stalled feed"); Release();
+                }
                 EnsureCamera(source);
                 feed.transform.SetPositionAndRotation(pose.position, pose.rotation);
                 if (corpse) feed.transform.position += Vector3.up * 0.3f;
@@ -176,6 +208,11 @@ namespace CEGACompany
                 feed.fieldOfView = Mathf.Clamp(fov.Value, 40f, 120f);
                 feed.farClipPlane = Mathf.Clamp(distance.Value, 5f, 100f);
                 signal = true;
+                if (Time.unscaledTime >= nextStats)
+                {
+                    Logger.LogInfo("CEGA render health: completed frames=" + rendered + ", ready=" + frameReady);
+                    rendered = 0; nextStats = Time.unscaledTime + 15f;
+                }
                 if (Time.unscaledTime >= nextFrame)
                 {
                     nextFrame = Time.unscaledTime + 1f / Mathf.Clamp(fps.Value, 1, 60);
@@ -184,9 +221,13 @@ namespace CEGACompany
             }
             catch (Exception ex)
             {
-                if (Time.unscaledTime >= nextError) { nextError = Time.unscaledTime + 5f; Logger.LogWarning(ex); }
+                signal = false; frameReady = false; ReportError(ex);
             }
-            finally { if (StartOfRound.Instance != null && StartOfRound.Instance.localPlayerController != null) UpdateMonitor(); }
+            finally
+            {
+                try { if (StartOfRound.Instance != null && StartOfRound.Instance.localPlayerController != null) UpdateMonitor(); }
+                catch (Exception ex) { ReportError(ex); }
+            }
         }
     }
 }
