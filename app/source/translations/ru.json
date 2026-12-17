@@ -231,6 +231,7 @@
     "Battery low": "Батарея разряжается",
     "Inventory full": "Нет места в инвентаре",
     "Hands full": "Руки заняты",
+    "[Hands full]": "[Руки заняты]",
     "Locked door": "Запертая дверь",
     "Door locked": "Дверь заперта",
     "Unlock door": "Отпереть дверь",
