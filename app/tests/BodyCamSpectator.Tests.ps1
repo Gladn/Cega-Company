@@ -35,6 +35,18 @@ try {
         'ForceTargetInvalid','CurrentTarget','SyncBodyCamToRadarMap')) {
         if (!$source.Contains($required)) { throw "Spectator bridge API missing: $required" }
     }
+    foreach ($relative in @('app\source\Build-SpectatorBodyCam.ps1',
+                             'app\source\Test-Install-SpectatorBodyCam.ps1',
+                             'app\tests\BodyCamPackage.Tests.ps1')) {
+        $tokens = $null
+        $errors = $null
+        [System.Management.Automation.Language.Parser]::ParseFile(
+            (Join-Path $root $relative), [ref]$tokens, [ref]$errors) | Out-Null
+        if ($errors -and $errors.Count -gt 0) {
+            throw "PowerShell parse failed for $relative : $($errors[0].Message)"
+        }
+    }
+
     Write-Host 'PASS: spectator patch stays isolated from the render stack.'
 }
 finally {
