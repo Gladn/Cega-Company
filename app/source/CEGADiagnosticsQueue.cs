@@ -194,11 +194,11 @@ namespace CEGACompany
                 || name == "Uncanny.HallucinationRejected" || name == "Uncanny.HallucinationStarted"
                 || name == "Uncanny.AdapterStatus" || name == "Voice.TransferRejected"
                 || name == "CreatureVoice.AdapterStatus" || name == "Horror.Rejected" || name == "Horror.Started"
-                || name == "Fear.SourceStatus" || name == "Insanity.SourceStatus" || name == "Horror.IntensityWindow"
+                || name == "Fear.SourceStatus" || name == "Fear.StateChanged" || name == "Insanity.SourceStatus" || name == "Insanity.StageChanged" || name == "Horror.IntensityWindow"
                 || name == "Horror.LevelChanged" || name == "Horror.GateWindow" || name == "Horror.RoundSummary" || name == "Horror.SamplingGap"
                 || name == "Voice.PlayResult" || name == "BodyCam.CullingStatus" || name == "BodyCam.RenderStatus" || name == "CreatureVoice.Config"
                 || name == "AudioPool.Window" || name == "Mimic.PersonalityAssigned" || name == "Mimic.BehaviorChanged"
-                || name == "BodyCam.RecoveryExhausted" || name == "Baboon.MovementResult" || name == "Carry.VisualReady"
+                || name == "BodyCam.RecoveryExhausted" || name == "BodyCam.RecoveryCancelled" || name == "BodyCam.TargetChanged" || name == "Baboon.MovementResult" || name == "Carry.VisualReady"
                 || name == "Voice.TransferCompleted" || name == "Voice.TransferFailed" || name == "Voice.TransferExpired" || name == "Voice.TransferCancelled"
                 || name == "Horror.Ended" || name == "Baboon.PaceResult" || name == "BodyCam.RecoveryFailed" || name == "BodyCam.RecoveryCompleted"
                 || name == "Voice.DuplicateRejected" || name == "Horror.VisibilityStatus" || name == "Horror.Ended";
@@ -217,7 +217,9 @@ namespace CEGACompany
                 || key == "packetEpoch" || key == "currentEpoch"
                 || key == "requestedBoostDb" || key == "appliedBoostDb" || key == "referenceVerified" || key == "headroomLimited"
                 || key == "inputPeak" || key == "activeRms" || key == "sourceKind" || key == "readStatus" || key == "scaleVerified"
-                || key == "sampleCount" || key == "unavailableCount" || key == "belowCount" || key == "personality";
+                || key == "sampleCount" || key == "unavailableCount" || key == "belowCount" || key == "personality"
+                || key == "trigger" || key == "revision" || key == "terminal" || key == "effect"
+                || key == "previousState" || key == "currentState" || key == "policyVersion";
         }
 
         static bool MoodField(string key)
@@ -279,7 +281,7 @@ namespace CEGACompany
 
         static bool IsBool(string key, string value)
         {
-            if (key != "referenceVerified" && key != "headroomLimited" && key != "scaleVerified") return false;
+            if (key != "referenceVerified" && key != "headroomLimited" && key != "scaleVerified" && key != "terminal") return false;
             return value == "true" || value == "false";
         }
 
@@ -305,7 +307,8 @@ namespace CEGACompany
             if (key != "attempts" && key != "pulses" && key != "chunks" && key != "peers" && key != "price" && key != "pack"
                 && key != "plannedPulses" && key != "actualPulses" && key != "completed" && key != "cancelled"
                 && key != "expired" && key != "poolCapacity" && key != "held" && key != "free"
-                && key != "packetEpoch" && key != "currentEpoch"
+                && key != "packetEpoch" && key != "currentEpoch" && key != "revision"
+                && key != "previousState" && key != "currentState"
                 && key != "requestedBoostDb" && key != "appliedBoostDb"
                 && key != "sampleCount" && key != "unavailableCount" && key != "belowCount"
                 && key != "expectedSamples" && key != "fearValid" && key != "insanityValid" && key != "from"

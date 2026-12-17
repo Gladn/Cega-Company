@@ -213,7 +213,7 @@ namespace CEGACompany
                 deniedCount[index]++;
                 if (reason == "fairness") denyFair[index]++;
                 else if (reason == "out_of_range") denyRange[index]++;
-                else if (reason == "no_sample") denySample[index]++;
+                else if (reason == "no_sample" || reason == "library_empty" || reason == "native_sample_missing" || reason == "donor_mismatch") denySample[index]++;
                 else if (reason == "invalid_clip") denyClip[index]++;
                 else if (reason == "source_inactive") denyInactive[index]++;
                 else if (reason == "wrong_authority") denyAuthority[index]++;
@@ -257,10 +257,19 @@ namespace CEGACompany
         internal static float RetrySeconds(string reason)
         {
             if (reason == "silent") return 300f;
-            if (reason == "out_of_range" || reason == "no_player") return 8f;
-            if (reason == "no_sample" || reason == "donor_mismatch" || reason == "invalid_clip") return 5f;
-            if (reason == "fairness") return 1f;
+            if (reason == "library_empty" || reason == "native_sample_missing") return 20f;
+            if (reason == "no_sample" || reason == "donor_mismatch" || reason == "invalid_clip" || reason == "no_activity" || reason == "source_inactive") return 12f;
+            if (reason == "out_of_range" || reason == "no_player" || reason == "distance_rejected" || reason == "cooldown") return 8f;
             return 8f;
+        }
+
+        internal static string SampleFailure(bool clipPresent, bool clipValid, bool donorMatches, bool libraryReady, bool mimic)
+        {
+            if (clipPresent && !donorMatches) return "donor_mismatch";
+            if (clipPresent && !clipValid) return "invalid_clip";
+            if (mimic && !libraryReady) return "library_empty";
+            if (!clipPresent) return "native_sample_missing";
+            return "no_sample";
         }
 
         internal static float Earlier(float nativeDue, float retryDue)
@@ -298,13 +307,10 @@ namespace CEGACompany
 
         internal sealed class VoiceAdmission
         {
-            readonly int[] tokens = new int[128];
-            readonly int[] generations = new int[128];
-            readonly int[] epochs = new int[128];
-            readonly long[] due = new long[128];
-            readonly long[] expires = new long[128];
-            readonly bool[] ready = new bool[128];
-            int count;
+            int leaseToken;
+            int leaseLobby;
+            int leaseEpoch;
+            long leaseUntil;
 
             public bool Admit(int token, int generation, long nowMs, bool alive)
             {
@@ -313,64 +319,23 @@ namespace CEGACompany
 
             public bool Admit(int token, int lobby, int epoch, long nowMs, bool alive)
             {
-                for (int i = 0; i < count; )
+                if (leaseToken != 0 && (nowMs >= leaseUntil || leaseLobby != lobby || leaseEpoch != epoch)) leaseToken = 0;
+                if (!alive)
                 {
-                    if (expires[i] <= nowMs || generations[i] != lobby || epochs[i] != epoch) { Drop(i); continue; }
-                    i++;
+                    Release(token);
+                    return false;
                 }
-                if (!alive) { Remove(token); return false; }
-                int index = Find(token);
-                if (index < 0)
-                {
-                    if (count >= tokens.Length) return false;
-                    index = count++;
-                    tokens[index] = token;
-                    generations[index] = lobby;
-                    epochs[index] = epoch;
-                    due[index] = nowMs;
-                }
-                expires[index] = nowMs + 2000;
-                ready[index] = true;
-                int winner = -1;
-                long best = long.MaxValue;
-                for (int i = 0; i < count; i++)
-                {
-                    if (!ready[i] || expires[i] <= nowMs) continue;
-                    if (due[i] < best) { best = due[i]; winner = i; }
-                }
-                return winner >= 0 && tokens[winner] == token;
+                if (leaseToken != 0 && leaseToken != token) return false;
+                leaseToken = token;
+                leaseLobby = lobby;
+                leaseEpoch = epoch;
+                leaseUntil = nowMs + 2000;
+                return true;
             }
 
             public void Release(int token)
             {
-                Remove(token);
-            }
-
-            void Remove(int token)
-            {
-                for (int i = 0; i < count; )
-                {
-                    if (tokens[i] == token) { Drop(i); continue; }
-                    i++;
-                }
-            }
-
-            int Find(int token)
-            {
-                for (int i = 0; i < count; i++) if (tokens[i] == token) return i;
-                return -1;
-            }
-
-            void Drop(int index)
-            {
-                int last = count - 1;
-                tokens[index] = tokens[last];
-                generations[index] = generations[last];
-                epochs[index] = epochs[last];
-                due[index] = due[last];
-                expires[index] = expires[last];
-                ready[index] = ready[last];
-                count--;
+                if (leaseToken == token) leaseToken = 0;
             }
         }
 
@@ -567,6 +532,9 @@ namespace CEGACompany
                 double sum = 0d;
                 float minAc = float.MaxValue;
                 float maxAc = 0f;
+                float top = 0f;
+                float second = 0f;
+                int topFrames = 0;
                 for (int offset = 0; offset < pcm.Length; )
                 {
                     int remain = pcm.Length - offset;
@@ -576,14 +544,23 @@ namespace CEGACompany
                     if (used < channels) break;
                     double mean = 0d;
                     int samples = used / channels;
+                    float framePeak = 0f;
                     for (int i = 0; i < used; i++)
                     {
                         float sample = pcm[offset + i];
                         if (float.IsNaN(sample) || float.IsInfinity(sample)) { peak = float.NaN; activity = "invalid"; return; }
                         float abs = sample < 0f ? -sample : sample;
-                        if (abs > peak) peak = abs;
+                        if (abs > framePeak) framePeak = abs;
                         mean += sample;
                     }
+                    if (framePeak > top)
+                    {
+                        second = top;
+                        top = framePeak;
+                        topFrames = 1;
+                    }
+                    else if (framePeak == top) topFrames++;
+                    else if (framePeak > second) second = framePeak;
                     mean /= used;
                     double energy = 0d;
                     for (int i = 0; i < used; i++)
@@ -600,6 +577,8 @@ namespace CEGACompany
                     if (samples < 1) break;
                 }
                 if (frames == 0) return;
+                peak = top;
+                if (topFrames == 1 && second > 0f && top > second * 4f) peak = second;
                 rms = (float)(sum / frames);
                 if (peak < 0.00001f || maxAc < 0.00001f) activity = "no_signal";
                 else if (frames >= 2 && maxAc - minAc > maxAc * 0.25f) activity = "plausible";
@@ -612,7 +591,7 @@ namespace CEGACompany
                 plan.Volume = 1f;
                 plan.Pitch = 1f;
                 plan.Gain = 1f;
-                plan.ReferenceStage = "encoder_input";
+                plan.ReferenceStage = "local_spatial";
                 plan.RequestedBoostDb = mimic ? VoiceMatch.ClampBoostDb(boostDb) : 0f;
                 plan.Peak = peak;
                 plan.ActiveRms = rms;

@@ -108,7 +108,8 @@ namespace CEGACompany
             if (!facts.TargetMatches && !facts.RedirectAccepted) return "target_mismatch";
             if (!facts.TextureCreated) return "texture_not_created";
             if (!facts.MaterialPresent) return "material_missing";
-            if (!facts.MaterialMatches || !facts.TextureMatches) return "texture_mismatch";
+            if (!facts.MaterialMatches) return "material_mismatch";
+            if (!facts.TextureMatches) return "texture_mismatch";
             return null;
         }
 
@@ -132,6 +133,41 @@ namespace CEGACompany
             if (!textureReady) return "texture_missing";
             if (!rendererReady) return "renderer_missing";
             return "ready";
+        }
+
+        public struct FeedKey
+        {
+            public int Player;
+            public int Actual;
+            public int Attachment;
+            public int Mode;
+        }
+
+        public static bool SameFeed(FeedKey left, FeedKey right)
+        {
+            return left.Player == right.Player && left.Actual == right.Actual && left.Attachment == right.Attachment && left.Mode == right.Mode;
+        }
+
+        public static int NextRevision(int revision, bool hadKey, FeedKey previous, FeedKey next)
+        {
+            if (!hadKey) return revision < 1 ? 1 : revision;
+            if (SameFeed(previous, next)) return revision;
+            if (revision == int.MaxValue) return 1;
+            return revision + 1;
+        }
+
+        public static int SelectedIndex(int radar, int local, int count)
+        {
+            if (count < 1) return -1;
+            if (radar >= 0 && radar < count) return radar;
+            if (local >= 0 && local < count) return local;
+            return -1;
+        }
+
+        public static string Transition(bool awaiting, int operationRevision, int feedRevision)
+        {
+            if (awaiting && feedRevision != operationRevision) return "superseded";
+            return null;
         }
 
         public static bool AcceptRedirect(bool desiredDead, bool sameObject, bool actualIsLocalSpectator, bool actualIsMimicOfDesired)
@@ -269,6 +305,7 @@ namespace CEGACompany
     {
         public readonly RecoverySeries Series = new RecoverySeries();
         public int Heavy;
+        public int OperationRevision;
         public string LastFingerprint = "";
         public string LastTrigger = "";
 
@@ -419,6 +456,11 @@ namespace CEGACompany
         public void ObserveBegin(int receiver, int camera, int texture, int generation, int frame, float now)
         {
             if (!Accept(receiver, camera, texture, generation, "begin_without_pass")) return;
+            if (frame < openFrame || frame > openFrame + 1)
+            {
+                RejectReason = "frame_mismatch";
+                return;
+            }
             began = true;
             Stage = 2;
             Frame = frame;
@@ -432,6 +474,11 @@ namespace CEGACompany
                 return;
             }
             if (!Same(receiver, camera, texture, generation)) return;
+            if (frame < openFrame || frame > openFrame + 1)
+            {
+                RejectReason = "frame_mismatch";
+                return;
+            }
             Stage = 3;
             Frame = frame;
             CompletedAt = now;
@@ -450,14 +497,12 @@ namespace CEGACompany
             RejectReason = "";
         }
 
-        public void FailCulling()
+            public void FailCulling()
         {
             failed = true;
             CullingFailed = true;
             open = false;
             began = false;
-            completed = false;
-            donePass = 0;
             Stage = 0;
             RejectReason = BodyCamFeed.CullingFaultReason(true, false);
         }
@@ -468,6 +513,14 @@ namespace CEGACompany
             if (donePass != nextPass) return false;
             if (receiver != doneReceiver || camera != doneCamera || texture != doneTexture || generation != doneGeneration) return false;
             if (doneStarted < startedAfter) return false;
+            if (now - doneCompleted > maxAge) return false;
+            return true;
+        }
+
+        public bool HasRecentValidPass(int receiver, int camera, int texture, int generation, float now, float maxAge)
+        {
+            if (donePass == 0) return false;
+            if (receiver != doneReceiver || camera != doneCamera || texture != doneTexture || generation != doneGeneration) return false;
             if (now - doneCompleted > maxAge) return false;
             return true;
         }

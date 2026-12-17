@@ -203,6 +203,185 @@ namespace CEGACompany
         }
     }
 
+    public static class MoodPolicy
+    {
+        public const string Version = "mood-overhaul-v1";
+
+        public static bool HallucinationsOpen(bool insanityValid, float insanity)
+        {
+            if (!insanityValid || float.IsNaN(insanity) || float.IsInfinity(insanity)) return false;
+            return insanity >= 0.20f;
+        }
+
+        public static int NextFear(int held, float fear)
+        {
+            if (float.IsNaN(fear) || float.IsInfinity(fear) || fear < 0f) return held < 0 ? 0 : held;
+            if (fear > 1f) fear = 1f;
+            int state = held < 0 || held > 4 ? 0 : held;
+            while (state < 4 && fear >= FearEnter(state + 1)) state++;
+            while (state > 0 && fear < FearExit(state)) state--;
+            return state;
+        }
+
+        static float FearEnter(int state)
+        {
+            if (state <= 1) return 0.01f;
+            if (state == 2) return 0.25f;
+            if (state == 3) return 0.50f;
+            return 0.85f;
+        }
+
+        static float FearExit(int state)
+        {
+            if (state <= 1) return 0.005f;
+            if (state == 2) return 0.22f;
+            if (state == 3) return 0.47f;
+            return 0.82f;
+        }
+
+        public static int Stage(float insanity)
+        {
+            if (float.IsNaN(insanity) || insanity < 0.20f) return 0;
+            if (insanity < 0.40f) return 1;
+            if (insanity < 0.60f) return 2;
+            if (insanity < 0.80f) return 3;
+            return 4;
+        }
+
+        public static float SampleGap(float insanity, float unit)
+        {
+            if (float.IsNaN(insanity) || insanity < 0.20f) return 0f;
+            if (float.IsNaN(unit) || unit < 0f) unit = 0f;
+            if (unit > 1f) unit = 1f;
+            float low = 45f;
+            float high = 90f;
+            if (insanity >= 0.80f) { low = 8f; high = 25f; }
+            else if (insanity >= 0.60f) { low = 15f; high = 35f; }
+            else if (insanity >= 0.40f) { low = 25f; high = 50f; }
+            return low + (high - low) * unit;
+        }
+
+        public static float AdjustedGap(float baseGap, bool fearValid, float fear)
+        {
+            if (float.IsNaN(baseGap) || float.IsInfinity(baseGap) || baseGap < 0f) baseGap = 0f;
+            if (!fearValid || float.IsNaN(fear) || float.IsInfinity(fear)) return baseGap;
+            if (fear < 0f) fear = 0f;
+            if (fear > 1f) fear = 1f;
+            return baseGap * (1f - 0.20f * fear);
+        }
+
+        public static int Channel(int id)
+        {
+            if (id == HorrorEvents.Run || id == HorrorEvents.Breath) return 1;
+            if (HorrorEvents.Visual(id)) return 2;
+            if (id >= 0 && id < HorrorEvents.Count) return 0;
+            return -1;
+        }
+
+        public static float MinInsanity(int id)
+        {
+            if (id == HorrorEvents.Meow) return 0.25f;
+            if (id == HorrorEvents.Run || id == HorrorEvents.Flash) return 0.35f;
+            if (id == HorrorEvents.Radio) return 0.45f;
+            if (id == HorrorEvents.Ladder || id == HorrorEvents.Crowbar) return 0.50f;
+            if (id == HorrorEvents.Breath) return 0.60f;
+            if (id == HorrorEvents.Shadow) return 0.40f;
+            if (id == HorrorEvents.Silhouette) return 0.45f;
+            if (id == HorrorEvents.Monster || id == HorrorEvents.Item) return 0.60f;
+            if (id == HorrorEvents.Employee) return 0.70f;
+            if (id == HorrorEvents.Vanish) return 0.80f;
+            if (id == HorrorEvents.Footsteps || id == HorrorEvents.Door || id == HorrorEvents.Drop) return 0.20f;
+            return 1.1f;
+        }
+
+        public static float Cooldown(int id)
+        {
+            if (id == HorrorEvents.Footsteps) return 20f;
+            if (id == HorrorEvents.Run) return 35f;
+            if (id == HorrorEvents.Monster) return 45f;
+            return 8f;
+        }
+
+        public static int GroupWeight(int stage, int channel, bool sequence)
+        {
+            if (stage <= 0 || channel < 0 || channel > 3) return 0;
+            if (channel == 3) return sequence && stage >= 4 ? 15 : 0;
+            if (stage == 1) return channel == 0 ? 100 : 0;
+            if (stage == 2) return channel == 0 ? 40 : channel == 1 ? 45 : 15;
+            if (stage == 3) return channel == 0 ? 25 : channel == 1 ? 45 : 30;
+            if (channel == 0) return 15;
+            if (channel == 1) return 35;
+            if (channel == 2) return 35;
+            return 0;
+        }
+
+        public static int PickWeighted(float insanity, int roll, bool audio, bool visuals, int[] eligible, bool[] ready, int[] recent, float[] since, bool sequence)
+        {
+            if (eligible == null || ready == null || !HallucinationsOpen(true, insanity)) return -1;
+            int stage = Stage(insanity);
+            int total = 0;
+            int ambient = WeightFor(0, stage, insanity, audio, visuals, ready, recent, since, sequence);
+            int psychological = WeightFor(1, stage, insanity, audio, visuals, ready, recent, since, sequence);
+            int visual = WeightFor(2, stage, insanity, audio, visuals, ready, recent, since, sequence);
+            int chained = WeightFor(3, stage, insanity, audio, visuals, ready, recent, since, sequence);
+            total = ambient + psychological + visual + chained;
+            if (total <= 0) return -1;
+            if (roll < 0) roll = -roll;
+            int pick = roll % total;
+            int chosen = 0;
+            if (pick >= ambient) chosen = 1;
+            if (pick >= ambient + psychological) chosen = 2;
+            if (pick >= ambient + psychological + visual) chosen = 3;
+            int count = Fill(chosen, insanity, audio, visuals, eligible, ready, recent, since, true);
+            if (count == 0) count = Fill(chosen, insanity, audio, visuals, eligible, ready, recent, since, false);
+            if (count == 0) return -1;
+            int index = (roll / total) % count;
+            if (index < 0) index += count;
+            return eligible[index];
+        }
+
+        static int WeightFor(int channel, int stage, float insanity, bool audio, bool visuals, bool[] ready, int[] recent, float[] since, bool sequence)
+        {
+            if (CountChannel(channel, insanity, audio, visuals, ready, recent, since, false) == 0) return 0;
+            return GroupWeight(stage, channel, sequence && insanity >= 0.90f);
+        }
+
+        static int CountChannel(int channel, float insanity, bool audio, bool visuals, bool[] ready, int[] recent, float[] since, bool avoidRecent)
+        {
+            int count = 0;
+            for (int i = 0; i < HorrorEvents.Count; i++)
+                if (Accept(i, channel, insanity, audio, visuals, ready, recent, since, avoidRecent)) count++;
+            return count;
+        }
+
+        static int Fill(int channel, float insanity, bool audio, bool visuals, int[] eligible, bool[] ready, int[] recent, float[] since, bool avoidRecent)
+        {
+            int count = 0;
+            for (int i = 0; i < HorrorEvents.Count; i++)
+            {
+                if (!Accept(i, channel, insanity, audio, visuals, ready, recent, since, avoidRecent)) continue;
+                eligible[count] = i;
+                count++;
+            }
+            return count;
+        }
+
+        static bool Accept(int id, int channel, float insanity, bool audio, bool visuals, bool[] ready, int[] recent, float[] since, bool avoidRecent)
+        {
+            if (id < 0 || id >= ready.Length || !ready[id]) return false;
+            if (Channel(id) != channel) return false;
+            if (insanity + 0.0000001f < MinInsanity(id)) return false;
+            if (HorrorEvents.Visual(id)) { if (!visuals) return false; }
+            else if (!audio) return false;
+            if (since != null && id < since.Length && since[id] < Cooldown(id)) return false;
+            if (avoidRecent && recent != null)
+            {
+                for (int i = 0; i < recent.Length; i++) if (recent[i] == id) return false;
+            }
+            return true;
+        }
+    }
+
     public struct MoodSample
     {
         public float SampleTime;
@@ -1246,6 +1425,61 @@ namespace CEGACompany
             return eligible[index];
         }
 
+        public static string EffectName(int id)
+        {
+            if (id == Footsteps) return "Footsteps";
+            if (id == Run) return "Run";
+            if (id == Door) return "Door";
+            if (id == Meow) return "Meow";
+            if (id == Drop) return "Drop";
+            if (id == Flash) return "Flash";
+            if (id == Radio) return "Radio";
+            if (id == Ladder) return "Ladder";
+            if (id == Crowbar) return "Crowbar";
+            if (id == Breath) return "Breath";
+            return "Visual";
+        }
+
+        public static string SourceKind(int id)
+        {
+            if (id == Footsteps || id == Run) return "footsteps";
+            if (id == Door) return "door";
+            if (id == Meow) return "meow";
+            if (id == Drop) return "item_drop";
+            if (id == Flash) return "flashlight";
+            if (id == Radio) return "radio";
+            if (id == Ladder) return "ladder";
+            if (id == Crowbar) return "tool_hit";
+            if (id == Breath) return "breath";
+            return "render_copy";
+        }
+
+        public static string AudioName(int id)
+        {
+            if (id == Footsteps) return "footstep";
+            if (id == Run) return "run";
+            if (id == Door) return "door";
+            if (id == Meow) return "meow";
+            if (id == Drop) return "drop";
+            if (id == Flash) return "flash";
+            if (id == Radio) return "radio";
+            if (id == Ladder) return "ladder";
+            if (id == Crowbar) return "crowbar";
+            if (id == Breath) return "breath";
+            return "audio";
+        }
+
+        public static int StepIndex(int id, int surface, int length)
+        {
+            if (length < 1) return -1;
+            if (surface < 0) surface = 0;
+            int walk = surface % length;
+            if (id == Footsteps) return walk;
+            if (id != Run) return -1;
+            if (length < 2) return -1;
+            return (walk + 1) % length;
+        }
+
         public static int SequenceCount(int id)
         {
             if (id == Run) return 5;
@@ -1287,9 +1521,9 @@ namespace CEGACompany
 
         public static float FailureWait(int failures)
         {
-            if (failures <= 1) return 2f;
-            if (failures == 2) return 5f;
-            return 15f;
+            if (failures <= 1) return 3f;
+            if (failures == 2) return 6f;
+            return 10f;
         }
 
         public static float Life(int id, int roll)
@@ -1307,6 +1541,168 @@ namespace CEGACompany
             if (level == 2) return 25f;
             if (level == 3) return 15f;
             return 8f;
+        }
+    }
+
+    public static class FootstepCatalog
+    {
+        public const string Owner = "StartOfRound";
+        public const string CatalogMember = "footstepSurfaces";
+        public const string ClipMember = "clips";
+        public const string IndexMember = "currentFootstepSurfaceIndex";
+        public const string AbsentMember = "footstepSFX";
+
+        public static string Classify(bool roundPresent, bool memberPresent, bool typeMatches, bool threw, int surfaces, int validClips)
+        {
+            if (!roundPresent) return "round_unavailable";
+            if (!memberPresent) return "member_missing";
+            if (!typeMatches) return "type_mismatch";
+            if (threw) return "read_failed";
+            if (surfaces < 0) return "catalog_missing";
+            if (surfaces == 0) return "catalog_empty";
+            if (validClips <= 0) return "clips_empty";
+            return "ready";
+        }
+
+        public static bool Usable(string reason)
+        {
+            return reason == "ready";
+        }
+
+        public static int Vary(int clipCount, int pulse, int roll)
+        {
+            if (clipCount < 1) return -1;
+            if (clipCount == 1) return 0;
+            int spin = roll < 0 ? 0 : roll % clipCount;
+            int index = pulse + spin;
+            if (index < 0) index = 0;
+            return index % clipCount;
+        }
+
+        public static int ProbeDelay(int attempt)
+        {
+            if (attempt <= 1) return 2;
+            if (attempt == 2) return 5;
+            return 15;
+        }
+
+        public static string ClassifyDetail(bool roundPresent, bool memberPresent, bool typeMatches, bool threw, int surfaces, int validClips, bool clipsMissing, bool destroyedOnly)
+        {
+            if (destroyedOnly && validClips <= 0) return "resource_destroyed";
+            if (clipsMissing) return "clips_missing";
+            if (surfaces > 0 && validClips < 0) return "surface_invalid";
+            return Classify(roundPresent, memberPresent, typeMatches, threw, surfaces, validClips);
+        }
+    }
+
+    public static class AssetAvailability
+    {
+        public static string Category(string name, bool clipFound)
+        {
+            if (clipFound) return "ready";
+            if (name == "GirlLaugh" || name == "Whisper" || name == "Crying" || name == "PhantomVoice" || name == "GirlVisual") return "resource_unavailable";
+            return "clips_missing";
+        }
+    }
+
+    public static class SequencePlan
+    {
+        public static string Start(string name, bool resourceReady, float insanity)
+        {
+            if (float.IsNaN(insanity) || insanity < 0.90f) return "below_threshold";
+            if (name == "S01") return resourceReady ? "footsteps" : "resource_unavailable";
+            if (name == "S02" || name == "S03") return "resource_unavailable";
+            return "unknown";
+        }
+    }
+
+    public sealed class StepSeries
+    {
+        public int Effect = -1;
+        public int Planned;
+        public int Actual;
+        public int Generation;
+        public int Slot = -1;
+        public float NextAt;
+        public bool Open;
+        public string Outcome = "";
+
+        public bool Begin(int effect, int generation, int slot, bool sourceReady, bool clipReady, float now)
+        {
+            if (Open) return false;
+            Effect = effect;
+            Generation = generation;
+            Slot = slot;
+            Planned = HorrorEvents.SequenceCount(effect);
+            if (Planned < 1) Planned = 1;
+            Actual = 0;
+            NextAt = now;
+            if (!sourceReady || !clipReady)
+            {
+                Open = false;
+                Outcome = "rejected";
+                return false;
+            }
+            Open = true;
+            Outcome = "playing";
+            return true;
+        }
+
+        public string Gate(float now, int generation, bool alive, bool sourceReady, bool clipReady)
+        {
+            if (!Open) return Outcome;
+            if (generation != Generation || !alive)
+            {
+                Open = false;
+                Outcome = "cancelled";
+                return Outcome;
+            }
+            if (now + 0.001f < NextAt) return "waiting";
+            if (!sourceReady || !clipReady)
+            {
+                Open = false;
+                Outcome = "failed";
+                return Outcome;
+            }
+            return "due";
+        }
+
+        public string NotePlayback(bool played, float now)
+        {
+            if (!Open) return Outcome;
+            if (!played)
+            {
+                Open = false;
+                Outcome = "failed";
+                return Outcome;
+            }
+            return Commit(now);
+        }
+
+        public string Expire(float now, float deadline)
+        {
+            if (!Open) return Outcome;
+            if (deadline > 0f && now > deadline)
+            {
+                Open = false;
+                Outcome = "expired";
+                return Outcome;
+            }
+            return "playing";
+        }
+
+        public string Commit(float now)
+        {
+            if (!Open) return Outcome;
+            Actual++;
+            if (Actual >= Planned)
+            {
+                Open = false;
+                Outcome = "sequence_submitted";
+                return Outcome;
+            }
+            NextAt = now + HorrorEvents.SequenceGap(Effect);
+            return "playing";
         }
     }
 

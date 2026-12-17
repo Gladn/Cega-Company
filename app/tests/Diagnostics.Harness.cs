@@ -20,6 +20,7 @@ static class DiagnosticsHarness
         if (DiagnosticsText.Outcome("CEGA outcome: Bad<Name op=x", out eventType, out detail)) Fail("unsafe outcome");
         if (DiagnosticsText.Outcome("CEGA outcome: Mimic.VoiceSelected op=76561198000000000 stage=selected", out eventType, out detail) && detail.IndexOf("7656") >= 0) Fail("steam id kept");
         if (!DiagnosticsText.Outcome("CEGA outcome: Mimic.MemoryApplied op=mem-1 stage=applied act=pause", out eventType, out detail) || detail.IndexOf("\"action\":\"pause\"") < 0) Fail("action alias");
+        if (!DiagnosticsText.Outcome("CEGA outcome: BodyCam.RecoverResult op=cam-42 stage=rendered reason=hdrp_callback trigger=death revision=7 terminal=true", out eventType, out detail) || detail.IndexOf("\"trigger\":\"death\"") < 0 || detail.IndexOf("\"revision\":7") < 0 || detail.IndexOf("\"terminal\":true") < 0) Fail("bodycam trigger dropped");
         if (!DiagnosticsText.Outcome("CEGA outcome: Baboon.VoiceWindow op=baboon-window stage=aggregate attempts=2 pack=1", out eventType, out detail) || detail.IndexOf("\"attempts\":2") < 0) Fail("numeric attempts");
         if (DiagnosticsText.Outcome("CEGA outcome: Mimic.VoiceSelected op=voice-1 op=voice-2 stage=selected", out eventType, out detail)) Fail("duplicate op");
         if (!DiagnosticsText.Outcome("CEGA outcome: Baboon.VoiceWindow op=baboon-window stage=aggregate attempts=001", out eventType, out detail) || detail.IndexOf("\"attempts\":001") >= 0 || detail.IndexOf("\"attempts\":\"001\"") < 0) Fail("leading zero");
@@ -127,6 +128,14 @@ static class DiagnosticsHarness
         DiagnosticsOutbox produced = new DiagnosticsOutbox(root, "session-000113", "peer-00001");
         produced.ProductVersion = "1.113";
         string[] lines = {
+            "CEGA outcome: BodyCam.RecoverResult op=cam-42 stage=rendered reason=hdrp_callback trigger=death revision=7 terminal=true",
+            "CEGA outcome: Horror.Started op=horror-r7-42 stage=started reason=audio effect=Footsteps sourceKind=footsteps plannedPulses=4 actualPulses=1",
+            "CEGA outcome: Horror.Ended op=horror-r7-42 stage=ended reason=sequence_submitted effect=Footsteps sourceKind=footsteps plannedPulses=4 actualPulses=4",
+            "CEGA outcome: Horror.Ended op=horror-r7-43 stage=ended reason=cancelled effect=Run sourceKind=footsteps plannedPulses=5 actualPulses=2",
+            "CEGA outcome: Horror.Started op=horror-r7-44 stage=started reason=audio effect=Door sourceKind=door plannedPulses=1 actualPulses=1",
+            "CEGA outcome: Horror.Started op=horror-r7-45 stage=started reason=audio effect=Meow sourceKind=meow plannedPulses=1 actualPulses=1",
+            "CEGA outcome: Horror.Rejected op=horror-asset stage=asset reason=resource_unavailable effect=GirlLaugh sourceKind=girl_laugh",
+            "CEGA outcome: Fear.StateChanged op=fear-stage stage=changed reason=threshold previousState=0 currentState=1",
             "CEGA outcome: Baboon.MovementResult op=baboon-route stage=no_progress reason=no_movement",
             "CEGA outcome: Uncanny.BaitPlayStarted op=bait-1 stage=started sound=Meow",
             "CEGA outcome: Carry.PriceResult op=carry-9 stage=failed reason=price_mismatch price=3",
@@ -146,7 +155,7 @@ static class DiagnosticsHarness
         }
         string producedBatch = produced.Flush();
         string producedText = producedBatch == null ? "" : File.ReadAllText(producedBatch);
-        if (producedBatch == null || producedText.IndexOf("price_mismatch", StringComparison.Ordinal) < 0 || producedText.IndexOf("\"plannedPulses\":4", StringComparison.Ordinal) < 0 || producedText.IndexOf("\"packetEpoch\":1", StringComparison.Ordinal) < 0 || producedText.IndexOf("\"currentEpoch\":2", StringComparison.Ordinal) < 0 || producedText.IndexOf("\"requestedBoostDb\":1", StringComparison.Ordinal) < 0) Fail("producer batch");
+        if (producedBatch == null || producedText.IndexOf("price_mismatch", StringComparison.Ordinal) < 0 || producedText.IndexOf("\"plannedPulses\":4", StringComparison.Ordinal) < 0 || producedText.IndexOf("\"actualPulses\":4", StringComparison.Ordinal) < 0 || producedText.IndexOf("\"sourceKind\":\"footsteps\"", StringComparison.Ordinal) < 0 || producedText.IndexOf("\"sourceKind\":\"meow\"", StringComparison.Ordinal) < 0 || producedText.IndexOf("\"sourceKind\":\"girl_laugh\"", StringComparison.Ordinal) < 0 || producedText.IndexOf("\"effect\":\"Door\"", StringComparison.Ordinal) < 0 || producedText.IndexOf("\"previousState\":0", StringComparison.Ordinal) < 0 || producedText.IndexOf("\"packetEpoch\":1", StringComparison.Ordinal) < 0 || producedText.IndexOf("\"currentEpoch\":2", StringComparison.Ordinal) < 0 || producedText.IndexOf("\"requestedBoostDb\":1", StringComparison.Ordinal) < 0) Fail("producer batch");
         File.Copy(producedBatch, Path.Combine(root, "producer-batch.json"), true);
         Console.WriteLine(path);
     }

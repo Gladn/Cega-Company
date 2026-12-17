@@ -159,6 +159,46 @@ static class BodyCamHarness
         Assert(lights.TryEnd(out restored) && restored.SunEnabled && restored.VolumeWeight == 0.25f && !lights.Open, "The lighting transaction did not restore the first snapshot");
         Assert(!lights.TryEnd(out restored), "A second restore reopened the lighting transaction");
         Assert(BodyCamFeed.RenderExpected("Rendering") && !BodyCamFeed.RenderExpected("Culled") && !BodyCamFeed.RenderExpected("Disabled") && !BodyCamFeed.RenderExpected("TargetDisabledOnShip") && !BodyCamFeed.RenderExpected(""), "A stopped body cam looked like a missing frame");
+        BodyCamFeed.FeedKey alive = new BodyCamFeed.FeedKey();
+        alive.Player = 5;
+        alive.Actual = 5;
+        alive.Attachment = 8;
+        alive.Mode = 1;
+        BodyCamFeed.FeedKey spectator = alive;
+        spectator.Actual = 9;
+        spectator.Mode = 2;
+        Assert(BodyCamFeed.NextRevision(3, true, alive, spectator) == 4 && BodyCamFeed.NextRevision(4, true, spectator, spectator) == 4, "The same player id hid a spectator change");
+        Assert(BodyCamFeed.SelectedIndex(2, 0, 4) == 2 && BodyCamFeed.SelectedIndex(-1, 0, 4) == 0, "A dead radar target was replaced by another living player");
+        Assert(BodyCamFeed.Transition(true, 3, 4) == "superseded" && BodyCamFeed.Transition(true, 4, 4) == null && BodyCamFeed.Transition(false, 3, 4) == null, "An old wait was allowed to finish a new target");
+        Assert(BodyCamFeed.AcceptRedirect(true, false, false, true), "A mimic redirect was rejected");
+        BodyCamFeed.ObservedFeed texture = ReadyObserved();
+        texture.TextureMatches = false;
+        BodyCamFeed.ObservedFeed material = ReadyObserved();
+        material.MaterialMatches = false;
+        Assert(BodyCamFeed.TechnicalReason(texture) == "texture_mismatch" && BodyCamFeed.TechnicalReason(material) == "material_mismatch", "Material and texture failures were the same reason");
+        RenderPassTracker health = new RenderPassTracker();
+        health.ObserveCull(1, 10, 100, 7, 1, 0f);
+        health.ObserveBegin(1, 10, 100, 7, 1, 0.01f);
+        health.ObserveEnd(1, 10, 100, 7, 1, 0.02f);
+        health.ObserveCull(1, 10, 100, 7, 2, 0.05f);
+        Assert(health.HasRecentValidPass(1, 10, 100, 7, 0.05f, 1f) && !health.HasFreshPass(1, 10, 100, 7, 0.04f, 0.05f, 1f), "A new pass erased the last valid frame");
+        RenderPassTracker late = new RenderPassTracker();
+        late.ObserveCull(1, 10, 100, 7, 1, 0f);
+        late.ObserveBegin(1, 10, 100, 7, 4, 0.01f);
+        Assert(late.RejectReason == "frame_mismatch" && late.CompletedAt == 0f, "A callback from another frame joined the pass");
+        RecoveryDispatch death = new RecoveryDispatch();
+        death.ArmRenderWait(1f);
+        death.OperationRevision = 3;
+        Assert(BodyCamFeed.Transition(death.AwaitingRender, death.OperationRevision, 4) == "superseded", "Death during a wait kept the old operation");
+        death.ClearRenderWait();
+        Assert(!death.AwaitingRender && death.Series.Attempts == 0, "Cancelling a superseded wait spent an attempt");
+        for (int i = 0; i < 6; i++)
+        {
+            Assert(death.Admit("recover", false, true, "ready:1", 1, 10f + i * 20f), "Budget entry " + i);
+            death.Finish(false, 10f + i * 20f);
+        }
+        Assert(!death.Admit("watchdog", false, true, "ready:1", 1, 600f), "Ten minutes of the same fault opened another series");
+        Assert(death.Admit("watchdog", false, true, "ready:2", 1, 600f), "A new feed revision did not open a series");
         Console.WriteLine("PASS: body cam stays on another player and keeps a mimic's suit in frame.");
     }
 

@@ -79,7 +79,9 @@ namespace CEGACompany
             harmony.Patch(AccessTools.Method(behaviour, "AttemptPlaySound"),
                 prefix: new HarmonyMethod(typeof(VoiceProfile), "BeforeAttempt"),
                 postfix: new HarmonyMethod(typeof(VoiceProfile), "AfterAttempt"),
-                transpiler: new HarmonyMethod(typeof(VoiceProfile), "MatchPlaybackLevel"));
+                transpiler: new HarmonyMethod(typeof(VoiceProfile), "MatchPlaybackLevel"),
+                finalizer: new HarmonyMethod(typeof(VoiceProfile), "CloseAttempt"),
+                ilmanipulator: null);
             harmony.Patch(sample, postfix: new HarmonyMethod(typeof(VoiceProfile), "CompleteSample"));
             Type multimedia = AccessTools.TypeByName("UnityEngine.Networking.UnityWebRequestMultimedia");
             MethodInfo loadClip = multimedia == null ? null : AccessTools.Method(multimedia, "GetAudioClip", new[] { typeof(string), typeof(AudioType) });
@@ -181,13 +183,13 @@ namespace CEGACompany
             if (enemy is MaskedPlayerEnemy && RemoteClient()) { admission.Release(enemy.GetInstanceID()); VoicePolicy.Speech.Deny(enemyType, "wrong_authority"); return false; }
             StartOfRound round = StartOfRound.Instance;
             if (round == null || round.localPlayerController == null) { admission.Release(enemy.GetInstanceID()); VoicePolicy.Speech.Deny(enemyType, "no_player"); return false; }
-            if (!InVoiceRange(enemy, round)) { admission.Release(enemy.GetInstanceID()); Arm(enemy, "out_of_range"); VoicePolicy.Speech.Deny(enemyType, "out_of_range"); return false; }
+            if (!InVoiceRange(enemy, round)) { admission.Release(enemy.GetInstanceID()); HoldOff(enemy, "out_of_range"); return false; }
             bool living = enemy != null && !enemy.isEnemyDead;
             int lobbyGeneration = VoiceLibrary.LobbyGeneration;
             int roundEpoch = VoiceLibrary.SharedEpoch;
             if (lobbyGeneration <= 0) lobbyGeneration = 1;
             if (!living) admission.Release(enemy.GetInstanceID());
-            if (!admission.Admit(enemy.GetInstanceID(), lobbyGeneration, roundEpoch, (long)(Time.realtimeSinceStartup * 1000f), living)) { Arm(enemy, "fairness"); VoicePolicy.Speech.Deny(enemyType, "fairness"); return false; }
+            if (!admission.Admit(enemy.GetInstanceID(), lobbyGeneration, roundEpoch, (long)(Time.realtimeSinceStartup * 1000f), living)) { HoldOff(enemy, "cooldown"); return false; }
             VoicePolicy.Speech.Allow();
             EnsureVoice(__instance, enemy); attempting = enemy; return true;
         }
@@ -236,14 +238,23 @@ namespace CEGACompany
         }
         private static void AfterAttempt()
         {
+            if (attempting != null) admission.Release(attempting.GetInstanceID());
             if (pendingBroadcast != null) { pendingBroadcast = null; pendingOp = 0; pendingActor = 0; }
             attempting = null;
             normalizeSample = false;
             archiveSample = false;
         }
+
+        private static Exception CloseAttempt(Exception __exception)
+        {
+            AfterAttempt();
+            return __exception;
+        }
+
         private static void CompleteSample(ref AudioClip __0, ref bool __1, ref bool __result)
         {
             bool fromLibrary = false;
+            bool accounted = false;
             if (attempting is MaskedPlayerEnemy && !RemoteClient())
             {
                 var mimic = (MaskedPlayerEnemy)attempting;
@@ -263,7 +274,12 @@ namespace CEGACompany
                     __0 = VoiceLibrary.ClipFromSamples(shared.Pcm, shared.Frequency, owner);
                     __result = fromLibrary = __0 != null;
                     __1 = false;
-                    if (!__result) pendingBroadcast = null;
+                    if (!__result)
+                    {
+                        pendingBroadcast = null;
+                        HoldOff(mimic, "invalid_clip");
+                        accounted = true;
+                    }
                 }
                 else if (choice == "transient")
                 {
@@ -273,15 +289,19 @@ namespace CEGACompany
                 else
                 {
                     pendingBroadcast = null;
+                    bool clipPresent = original != null;
+                    string failure = VoicePolicy.SampleFailure(clipPresent, originalValid, donorMatches, libraryReady, true);
                     __0 = null;
                     __result = false;
-                    Arm(mimic, choice == "donor_mismatch" ? "donor_mismatch" : "no_sample");
+                    HoldOff(mimic, failure);
+                    accounted = true;
                 }
                 if (choice == "transient") pendingBroadcast = null;
             }
             SampleTaken(__result, ref __1);
             if (fromLibrary) normalizeSample = LegacyNormalize();
-            if (!__result && attempting != null) Arm(attempting, "no_sample");
+            if (!__result && attempting != null && !accounted)
+                HoldOff(attempting, VoicePolicy.SampleFailure(__0 != null, false, true, true, false));
         }
         private static void SampleTaken(bool __result, ref bool shouldDestroyAfterPlay)
         {
@@ -477,6 +497,15 @@ namespace CEGACompany
         {
             if (enemy == null || string.IsNullOrEmpty(reason)) return;
             rearms[enemy.GetInstanceID()] = VoicePolicy.RetrySeconds(reason);
+        }
+
+        static void HoldOff(EnemyAI enemy, string reason)
+        {
+            if (enemy == null || string.IsNullOrEmpty(reason)) return;
+            Arm(enemy, reason);
+            VoiceSlot slot = voiceSlots.GetValue(enemy, delegate(EnemyAI key) { return new VoiceSlot(); });
+            slot.NextAttempt = Time.time + VoicePolicy.RetrySeconds(reason);
+            VoicePolicy.Speech.Deny(enemy.GetType().Name, reason);
         }
 
         internal static float TakeRearm(EnemyAI enemy)
