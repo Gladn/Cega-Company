@@ -141,7 +141,8 @@ namespace CEGACompany
             for (int i = 0; i < nodes.Length; i++)
             {
                 if (nodes[i].name != "AllDead") continue;
-                CoverChild(nodes[i], "Survivors", "НЕТ ВЫЖИВШИХ", 18f, 40f);
+                // Preserve the original animated NO SURVIVORS sprite; do not create a CEGA overlay.
+                CoverChild(nodes[i], "Survivors", null, 18f, 40f);
                 CoverChild(nodes[i], "Scrap", "ВЕСЬ ЛОМ ПОТЕРЯН", 11f, 20f);
             }
         }

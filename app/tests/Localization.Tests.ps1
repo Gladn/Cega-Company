@@ -56,7 +56,7 @@ foreach($sample in @(@('Grab : [E]','Взять : [E]'),@('3 days left','Дне�
     @('Climb : [LMB]','Залезть : [LMB]'),
     @('use Ladder : [E]','Залезть : [E]'),
     @('Pop up ladder : [RMB]','Выдвинуть лестницу : [RMB]'),
-    @('Access terminal : [E]','Войти в терминал : [E]'),
+    @('Access terminal : [E]','Открыть терминал : [E]'),
     @('Inspect: [Z]','Осмотреть : [Z]'),
     @('Turn page : [Q/E]','Листать : [Q/E]'),
     @('Walk : [W/A/S/D]','Идти : [W/A/S/D]'),
@@ -123,8 +123,11 @@ $typed = [string]$translateBlock.Invoke($null, @('buy shovel', $phraseLookup))
 Assert-True ($typed -ceq 'buy shovel') 'A typed terminal command was translated.'
 $deathNote = [string]$translateBlock.Invoke($null, @("Cause of Death:`n* Got caught using a mechanical keyboard.`n<color=#36ff36><size=85%>* #1 Scavenger</size></color>", $phraseLookup))
 Assert-True ($deathNote -ceq "Причина смерти:`n* Попался на механической клавиатуре.`n<color=#36ff36><size=85%>* Лучший сборщик</size></color>") "Expedition notes were not translated: $deathNote"
-foreach ($stamp in @('ALL SCRAP LOST','NO SURVIVORS','CAUSE OF DEATH:','#1 Scavenger','GRADE:','WEATHER: Stormy','For a list of Emote commands.','Quit terminal : [TAB]','POPULATION: Abandoned, but for a large villa.','Displays information related with Lategame-Upgrades mod')) {
+foreach ($stamp in @('ALL SCRAP LOST','CAUSE OF DEATH:','#1 Scavenger','GRADE:','WEATHER: Stormy','For a list of Emote commands.','Quit terminal : [TAB]','POPULATION: Abandoned, but for a large villa.','Displays information related with Lategame-Upgrades mod')) {
     Assert-True ($keys.Contains($stamp)) "Missing expedition label: $stamp"
+}
+foreach ($stamp in @('NO SURVIVORS','No Survivors','No survivors')) {
+    Assert-True (!$keys.Contains($stamp)) "Excluded stamp still translated: $stamp"
 }
 $iniAssembly=Get-ChildItem (Join-Path $bep 'plugins/RTLC-XUnity_AutoTranslator') -Recurse -Filter ExIni.dll | Select-Object -First 1
 [Reflection.Assembly]::LoadFile($iniAssembly.FullName)|Out-Null
