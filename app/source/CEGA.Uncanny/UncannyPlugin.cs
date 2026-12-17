@@ -21,6 +21,7 @@ namespace CEGACompany
         const string BaitChannel = "CEGA.Bait.v1";
 
         ConfigEntry<bool> horrorEnabled;
+        ConfigEntry<float> insanityGrowthMultiplier;
         ConfigEntry<bool> horrorAudio;
         ConfigEntry<bool> horrorVisual;
         ConfigEntry<bool> allowShip;
@@ -163,6 +164,8 @@ namespace CEGACompany
         void Awake()
         {
             current = this;
+            insanityGrowthMultiplier = Config.Bind("Insanity", "GrowthMultiplier", 1.15f,
+                new ConfigDescription("Multiplier for positive AddInsanity amounts only; 1 restores original behavior.", new AcceptableValueRange<float>(1f, 2f)));
             horrorEnabled = Config.Bind("Horror", "Enabled", true, "Personal hallucinations for the local player.");
             horrorAudio = Config.Bind("Horror", "Audio", true, "False sounds heard only by the local player.");
             horrorVisual = Config.Bind("Horror", "Visual", true, "Local silhouettes and phantom props.");
@@ -188,7 +191,35 @@ namespace CEGACompany
                 UncannyStats.AdapterErrors++;
                 Logger.LogError("Uncanny hooks were not installed: " + ex.Message);
             }
+            InstallInsanityGrowthHook();
             Logger.LogInfo("Uncanny hallucinations, bait, and mimic memory are ready.");
+        }
+
+        void InstallInsanityGrowthHook()
+        {
+            try
+            {
+                Type manager = AccessTools.TypeByName("InsanityMod.Managers.InsanityManager");
+                MethodInfo writer = manager == null ? null : AccessTools.Method(manager, "AddInsanity", new Type[] { typeof(float) });
+                if (writer == null || writer.ReturnType != typeof(void))
+                {
+                    Logger.LogWarning("CEGA outcome: Insanity.GrowthHook stage=unavailable reason=signature_mismatch");
+                    return;
+                }
+                harmony.Patch(writer, prefix: new HarmonyMethod(typeof(UncannyPlugin), "ScaleInsanityGrowth"));
+                Logger.LogInfo("CEGA outcome: Insanity.GrowthHook stage=installed multiplier=" + insanityGrowthMultiplier.Value);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning("CEGA outcome: Insanity.GrowthHook stage=failed reason=" + ex.GetType().Name);
+            }
+        }
+
+        static void ScaleInsanityGrowth(ref float __0)
+        {
+            UncannyPlugin plugin = current;
+            if (plugin == null || plugin.insanityGrowthMultiplier == null) return;
+            __0 = InsanityGrowth.Scale(__0, plugin.insanityGrowthMultiplier.Value);
         }
 
         void OnDestroy()
