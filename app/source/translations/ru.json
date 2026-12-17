@@ -2,6 +2,7 @@
   "version": "1.0.13",
   "description": "Original CEGA COMPANY offline Russian text dictionary; no paid RTLC assets.",
   "translations": {
+    "[Ship in motion]": "[Корабль в движении]",
     "Ship inventory": "Корабельный склад",
     "Peak Insanity": "Пик безумия",
     "Paranoia": "Паранойя",
