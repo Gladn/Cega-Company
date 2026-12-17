@@ -100,6 +100,14 @@ namespace CEGACompany
             if (patcher == null || instance == null || __instance == null) return;
 
             FeedState state = FeedStates.GetOrCreateValue(__instance);
+            // Stock sync writes the dead radar target's cave flag every Update.
+            // Keep the spectator view valid in that very same frame (no 0.2s flicker).
+            if (state.LastMode == "spectator" && forceInvalid != null && bodyField != null)
+            {
+                var activeCamera = bodyField.GetValue(__instance) as Behaviour;
+                if (activeCamera != null && (bool)forceInvalid.GetValue(activeCamera, null))
+                    forceInvalid.SetValue(activeCamera, false, null);
+            }
             float now = Time.unscaledTime;
             if (now < state.NextTick) return;
             state.NextTick = now + 0.2f; // 5 checks/sec; no per-frame retargeting.
@@ -140,8 +148,9 @@ namespace CEGACompany
                 if (!(bool)forceCamera.GetValue(receiver, null))
                     forceCamera.SetValue(receiver, true, null);
 
-                // Death can switch off the vanilla radar screen. Do not lose the old bodycam feed.
-                if (!(bool)isPowered.Invoke(receiver, null) && state.ScreenWasPowered)
+                // The game's spectator transition may also power off the original radar.
+                // Keep the bodycam screen lit after death, even if the radar switched off.
+                if (!(bool)isPowered.Invoke(receiver, null))
                     setPowered.Invoke(receiver, new object[] { true });
             }
             else
@@ -157,6 +166,19 @@ namespace CEGACompany
             PlayerControllerB selected = radar.targetedPlayer;
             PlayerControllerB living = PickLiving(round.allPlayerScripts, selected);
             bool selectedDead = selected != null && selected.isPlayerDead;
+            // A dead radar target may already have been dropped from targetedPlayer.
+            // Preserve explicit radar-booster targets rather than hijacking them.
+            if (selected == null && localDead)
+            {
+                bool boosterSelected = false;
+                if (radar.radarTargets != null && radar.targetTransformIndex >= 0 &&
+                    radar.targetTransformIndex < radar.radarTargets.Count)
+                {
+                    Transform t = radar.radarTargets[radar.targetTransformIndex].transform;
+                    boosterSelected = t != null && t.GetComponent<RadarBoosterItem>() != null;
+                }
+                selectedDead = !boosterSelected;
+            }
             Camera spectator = round.spectateCamera;
             SpectatorFeedChoice choice = SpectatorFeedPolicy.Decide(selectedDead, localDead,
                 spectator != null && spectator.transform != null, living != null);
