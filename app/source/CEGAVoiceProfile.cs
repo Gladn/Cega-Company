@@ -14,16 +14,14 @@ namespace CEGACompany
 {
     internal static class VoiceProfile
     {
-        private static ConfigEntry<float> maskedMin, maskedMax, otherMin, otherMax, sharedGap, mimicBoostDb;
+        private static ConfigEntry<float> maskedMin, maskedMax, otherMin, otherMax, mimicBoostDb;
         private static ConfigEntry<string> playbackMode;
         private static ConfigEntry<bool> profilesEnabled;
         private static ConfigEntry<bool> hideMasks, normalizeRecordings, libraryEnabled, libraryPersist, libraryDelete;
         private static ConfigEntry<int> libraryAge;
         private static FieldInfo voiceField, enemyField;
         private static ManualLogSource log;
-        private static float nextVoice;
         private static readonly Dictionary<int, float> rearms = new Dictionary<int, float>();
-        private static readonly VoicePolicy.VoiceAdmission admission = new VoicePolicy.VoiceAdmission();
         private static EnemyAI attempting;
         private static bool normalizeSample;
         private static bool archiveSample;
@@ -51,8 +49,7 @@ namespace CEGACompany
             maskedMax = config.Bind("Voices", "MaskedMaximumSeconds", 30f, "Maximum Masked voice attempt interval.");
             otherMin = config.Bind("Voices", "OtherMinimumSeconds", 18f, "Minimum interval for other enabled creatures.");
             otherMax = config.Bind("Voices", "OtherMaximumSeconds", 40f, "Maximum interval for other enabled creatures.");
-            sharedGap = config.Bind("Voices", "SharedMinimumGapSeconds", 9.09f, "Minimum gap between successful voice samples on this client.");
-            profilesEnabled = config.Bind("VoiceProfiles", "Enabled", true, "Use creature speech profiles. SharedMinimumGapSeconds still applies after every successful sample.");
+            profilesEnabled = config.Bind("VoiceProfiles", "Enabled", true, "Use creature speech profiles with independent creature intervals.");
             playbackMode = config.Bind("Voices", "PlaybackMode", "MatchPlayer", "MatchPlayer keeps the original voice. LegacyNormalize is the old fixed-level option.");
             mimicBoostDb = config.Bind("Voices", "MimicBoostDb", 1f, "Extra mimic loudness in decibels, from 0 to 2.");
             normalizeRecordings = config.Bind("Voices", "NormalizeRecordings", false, "Legacy fixed-level playback. Ignored while PlaybackMode is MatchPlayer.");
@@ -155,12 +152,11 @@ namespace CEGACompany
             string enemyType = enemy.GetType().Name;
             VoicePolicy.Speech.NotePresent(enemyType, enemy.GetInstanceID());
             VoicePolicy.Speech.Callback(enemyType);
-            if (Time.time < nextVoice) { VoicePolicy.Speech.Deny(enemyType, "cooldown"); return false; }
             VoiceSlot slot = voiceSlots.GetValue(enemy, delegate(EnemyAI key) { seenCreatures++; return new VoiceSlot(); });
             bool profilesOn = profilesEnabled == null || profilesEnabled.Value;
             string speechProfile = VoicePolicy.Profile(enemyType);
             VoicePolicy.Speech.Expose(speechProfile);
-            if (profilesOn && Time.time < slot.NextAttempt) { admission.Release(enemy.GetInstanceID()); VoicePolicy.Speech.Deny(enemyType, "cooldown_local"); return false; }
+            if (profilesOn && Time.time < slot.NextAttempt) { VoicePolicy.Speech.Deny(enemyType, "cooldown_local"); return false; }
             VoicePolicy.Speech.Mark(speechProfile, "due");
             if (profilesOn)
             {
@@ -175,21 +171,12 @@ namespace CEGACompany
                     string block = baitUnknown ? "bait_state_unknown" : baitActive ? "bait_active" : speechProfile == "Silent" ? "silent" : (gate.Known ? "state_blocked" : "ai_state_unknown");
                     NoteBlocked(speechProfile, block);
                     VoicePolicy.Speech.Deny(enemyType, block);
-                    admission.Release(enemy.GetInstanceID());
                     return false;
                 }
                 VoicePolicy.Speech.Mark(speechProfile, "eligible");
             }
-            if (enemy is MaskedPlayerEnemy && RemoteClient()) { admission.Release(enemy.GetInstanceID()); VoicePolicy.Speech.Deny(enemyType, "wrong_authority"); return false; }
-            StartOfRound round = StartOfRound.Instance;
-            if (round == null || round.localPlayerController == null) { admission.Release(enemy.GetInstanceID()); VoicePolicy.Speech.Deny(enemyType, "no_player"); return false; }
-            if (!InVoiceRange(enemy, round)) { admission.Release(enemy.GetInstanceID()); HoldOff(enemy, "out_of_range"); return false; }
-            bool living = enemy != null && !enemy.isEnemyDead;
-            int lobbyGeneration = VoiceLibrary.LobbyGeneration;
-            int roundEpoch = VoiceLibrary.SharedEpoch;
-            if (lobbyGeneration <= 0) lobbyGeneration = 1;
-            if (!living) admission.Release(enemy.GetInstanceID());
-            if (!admission.Admit(enemy.GetInstanceID(), lobbyGeneration, roundEpoch, (long)(Time.realtimeSinceStartup * 1000f), living)) { HoldOff(enemy, "cooldown"); return false; }
+            if (enemy is MaskedPlayerEnemy && RemoteClient()) { VoicePolicy.Speech.Deny(enemyType, "wrong_authority"); return false; }
+            if (enemy.isEnemyDead) { VoicePolicy.Speech.Deny(enemyType, "dead"); return false; }
             VoicePolicy.Speech.Allow();
             EnsureVoice(__instance, enemy); attempting = enemy; return true;
         }
@@ -200,24 +187,6 @@ namespace CEGACompany
             return manager != null && !manager.IsServer;
         }
 
-        private static bool InVoiceRange(EnemyAI enemy, StartOfRound round)
-        {
-            if (!RemoteClient() && round.allPlayerScripts != null)
-            {
-                for (int i = 0; i < round.allPlayerScripts.Length; i++)
-                {
-                    PlayerControllerB player = round.allPlayerScripts[i];
-                    if (player == null || !player.isPlayerControlled) continue;
-                    if ((enemy.transform.position - player.transform.position).sqrMagnitude < VoiceRange * VoiceRange) return true;
-                }
-                return false;
-            }
-            Transform listener = round.localPlayerController.isPlayerDead
-                ? (round.spectateCamera == null ? null : round.spectateCamera.transform)
-                : round.localPlayerController.transform;
-            if (listener == null) return false;
-            return (enemy.transform.position - listener.position).sqrMagnitude < VoiceRange * VoiceRange;
-        }
         private static float nextBlockNote;
         private static void PublishSpeech()
         {
@@ -238,7 +207,6 @@ namespace CEGACompany
         }
         private static void AfterAttempt()
         {
-            if (attempting != null) admission.Release(attempting.GetInstanceID());
             if (pendingBroadcast != null) { pendingBroadcast = null; pendingOp = 0; pendingActor = 0; }
             attempting = null;
             normalizeSample = false;
@@ -356,7 +324,6 @@ namespace CEGACompany
                 if (attempting != null)
                 {
                     Arm(attempting, block);
-                    admission.Release(attempting.GetInstanceID());
                     VoicePolicy.Speech.Deny(attempting.GetType().Name, block);
                 }
                 pendingBroadcast = null;
@@ -380,7 +347,6 @@ namespace CEGACompany
                 pendingOp = 0;
                 if (attempting != null)
                 {
-                    admission.Release(attempting.GetInstanceID());
                     VoicePolicy.Speech.Deny(attempting.GetType().Name, plan.Reason);
                 }
                 Arm(attempting, plan.Reason);
@@ -528,12 +494,8 @@ namespace CEGACompany
             pendingActor = 0;
             if (enemy != null)
             {
-                admission.Release(enemy.GetInstanceID());
                 rearms.Remove(enemy.GetInstanceID());
             }
-            float gap = sharedGap == null ? 9.09f : sharedGap.Value;
-            if (float.IsNaN(gap) || float.IsInfinity(gap)) gap = 9.09f;
-            nextVoice = Time.time + Math.Max(0f, Math.Min(60f, gap));
         }
 
         static void NotePlay(VoicePolicy.VoicePlayback.Plan plan)
