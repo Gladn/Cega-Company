@@ -593,6 +593,7 @@ namespace CEGACompany
             source.transform.position = spot;
             source.maxDistance = 18f;
             float volume = id == HorrorEvents.Meow ? catLoudness : (id == HorrorEvents.Footsteps || id == HorrorEvents.Run || MoodPolicy.IsVoiceHorror(id) ? 0.35f + (id == HorrorEvents.Crying ? 0.30f : 0.40f) * ((NextRoll() % 1024) / 1023f) : 0.35f);
+            if (id == HorrorEvents.Knocking) volume = 0.35f + 0.20f * ((NextRoll() % 1024) / 1023f);
             if (id == HorrorEvents.MetalScrape) volume = 0.25f + 0.20f * ((NextRoll() % 1024) / 1023f);
             int pulses = HorrorEvents.SequenceCount(id);
             int voiceSlot = VoiceSlot(source);
@@ -606,6 +607,12 @@ namespace CEGACompany
                     runOrigin = local.transform.position - local.transform.forward * 12f + Vector3.up;
                     runEnd = local.transform.position - local.transform.forward * 3f + Vector3.up;
                     source.transform.position = runOrigin;
+                }
+                if (id == HorrorEvents.Knocking)
+                {
+                    source.spatialBlend = 0f;
+                    source.panStereo = (NextRoll() % 2 == 0) ? -0.85f : 0.85f;
+                    source.pitch = 0.97f + 0.06f * ((NextRoll() % 1024) / 1023f);
                 }
                 Play(source, clip, volume, false);
             }
@@ -1468,7 +1475,7 @@ namespace CEGACompany
 
         AudioClip ClipFor(int id)
         {
-            if (MoodPolicy.IsVoiceHorror(id) || id == HorrorEvents.MetalScrape) return PickHorrorClip(id - HorrorEvents.GirlLaugh);
+            if (MoodPolicy.IsVoiceHorror(id) || id == HorrorEvents.MetalScrape || id == HorrorEvents.Knocking) return PickHorrorClip(id - HorrorEvents.GirlLaugh);
             if (id == HorrorEvents.Footsteps || id == HorrorEvents.Run) return CacheStep(StartOfRound.Instance) ? ClipForPulse() : null;
             if (id == HorrorEvents.Door) return Door();
             if (id == HorrorEvents.Meow)
@@ -1782,9 +1789,14 @@ namespace CEGACompany
         {
             ReclaimIdle();
             AudioSource free = FindFree();
-            if (free != null) return free;
-            RepairVoices();
-            return FindFree();
+            if (free == null) { RepairVoices(); free = FindFree(); }
+            if (free != null)
+            {
+                free.spatialBlend = 1f;
+                free.panStereo = 0f;
+                free.pitch = 1f;
+            }
+            return free;
         }
 
         AudioSource FindFree()
@@ -1890,7 +1902,7 @@ namespace CEGACompany
                 new string[] { "GirlLaugh_01", "GirlLaugh_02", "GirlLaugh_05" },
                 new string[] { "PossessedLaugh_01" },
                 new string[] { "GirlCrying_01", "GirlCrying_02", "GirlCrying_03", "GirlCrying_04" },
-                new string[0],
+                new string[] { "Knocking_01" },
                 new string[] { "MetalScrape_01", "MetalScrape_03", "MetalScrape_07" }
             };
             for (int group = 0; group < names.Length; group++)
@@ -1926,6 +1938,9 @@ namespace CEGACompany
                                 }
                                 if (format != 1 || (channels != 1 && channels != 2) || bits != 16 || rate != 44100 || data == null || data.Length == 0 || data.Length % (2 * channels) != 0)
                                     throw new System.IO.InvalidDataException("PCM16 mono/stereo 44100 required");
+                                bool stereoKnock = group == HorrorEvents.Knocking - HorrorEvents.GirlLaugh;
+                                if (stereoKnock && channels != 2) throw new System.IO.InvalidDataException("Knocking requires stereo");
+                                int outputChannels = stereoKnock ? 2 : 1;
                                 float[] samples = new float[data.Length / (2 * channels)];
                                 for (int i = 0; i < samples.Length; i++)
                                 {
@@ -1937,7 +1952,12 @@ namespace CEGACompany
                                     }
                                     samples[i] = sum / channels;
                                 }
-                                AudioClip clip = AudioClip.Create(name, samples.Length, 1, rate, false);
+                                if (stereoKnock)
+                                {
+                                    samples = new float[data.Length / 2];
+                                    for (int i = 0; i < samples.Length; i++) samples[i] = unchecked((short)(data[2*i] | (data[2*i+1] << 8))) / 32768f;
+                                }
+                                AudioClip clip = AudioClip.Create(name, samples.Length / outputChannels, outputChannels, rate, false);
                                 if (clip == null) throw new InvalidOperationException("clip_create");
                                 if (!clip.SetData(samples, 0)) { Destroy(clip); throw new InvalidOperationException("clip_data"); }
                                 loaded.Add(clip);
