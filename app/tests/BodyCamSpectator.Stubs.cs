@@ -58,7 +58,7 @@ namespace HarmonyLib
     public sealed class Harmony
     {
         public Harmony(string id) {}
-        public void Patch(MethodInfo method, HarmonyMethod prefix = null, HarmonyMethod postfix = null) {}
+        public void Patch(MethodInfo method, HarmonyMethod prefix = null, HarmonyMethod postfix = null, HarmonyMethod finalizer = null) {}
         public void UnpatchSelf() {}
     }
     public sealed class HarmonyMethod : Attribute
