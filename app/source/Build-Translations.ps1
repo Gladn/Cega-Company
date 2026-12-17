@@ -38,6 +38,7 @@ foreach ($pair in $map.GetEnumerator()) {
     $lines.Add($key+'='+$value)
 }
 $rules=@(
+    @('(?i)^Hazard level:[ \t]*(\S+)$','РИСК: $1'),
     @('(?i)^Days on the job:[ \t]*(\d+)$','Дней отработано: $1'),
     @('(?i)^Scrap value collected:[ \t]*(\d+)$','Стоимость собранного лома: $1'),
     @('(?i)^Deaths:[ \t]*(\d+)$','Смертей: $1'),
