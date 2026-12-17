@@ -207,28 +207,73 @@ namespace CEGACompany
     public sealed class StressAccumulator
     {
         public float Value { get; private set; }
+        public int Stage { get; private set; }
+        public int Shocks { get; private set; }
+        public float RecoveryUntil { get; private set; }
         float previous = -1f;
-        int generation = -1;
-        int player = -1;
+        int generation = -1, player = -1;
+        float lastShock = -1000f;
+        bool panic, chased, damaged;
 
         public void Reset()
         {
-            Value = 0f;
-            previous = -1f;
-            generation = -1;
-            player = -1;
+            Value = 0f; Stage = 0; Shocks = 0; RecoveryUntil = 0f;
+            previous = -1f; generation = -1; player = -1;
+            lastShock = -1000f; panic = chased = damaged = false;
         }
 
-        public void Sample(float now, int round, int playerId, bool active,
-            bool valid, float fear, float recovery, bool threat)
+        public bool Scope(int round, int playerId, bool active)
         {
             if (!active || generation != round || player != playerId)
             {
-                Reset();
-                generation = round;
-                player = playerId;
+                Reset(); generation = round; player = playerId;
+                return false;
             }
-            if (!active || float.IsNaN(now) || float.IsInfinity(now)) return;
+            return true;
+        }
+
+        public static float Bounded(float value, float fallback, float max)
+        {
+            return float.IsNaN(value) || float.IsInfinity(value) ? fallback : Math.Max(0f, Math.Min(max, value));
+        }
+
+        public static float Gap(float baseline, float stress, float strength)
+        {
+            return baseline * (1f - Bounded(stress, 0f, 1f) * Bounded(strength, 0.3f, 0.5f));
+        }
+
+        void Set(float value)
+        {
+            Value = Math.Max(0f, Math.Min(1f, value));
+            while (Stage < 5 && Value >= Threshold(Stage + 1)) Stage++;
+            while (Stage > 0 && Value < Threshold(Stage) - 0.05f) Stage--;
+        }
+
+        static float Threshold(int stage) { return stage == 5 ? 0.95f : stage * 0.2f; }
+
+        // One shared refractory period prevents stacking correlated shock signals.
+        public void Observe(float now, bool valid, float fear, bool chase, bool damage, float hold, float shockScale)
+        {
+            if (float.IsNaN(now) || float.IsInfinity(now)) return;
+            bool nextPanic = valid && fear >= (panic ? 0.82f : 0.85f);
+            float shock = Math.Max(nextPanic && !panic ? 0.15f : 0f,
+                Math.Max(chase && !chased ? 0.05f : 0f, damage && !damaged ? 0.10f : 0f));
+            if (valid) panic = nextPanic;
+            chased = chase; damaged = damage;
+            if (chase || damage || nextPanic) RecoveryUntil = Math.Max(RecoveryUntil, now + Bounded(hold, 20f, 120f));
+            if (shock > 0f && now - lastShock >= 20f)
+            {
+                lastShock = now; Shocks++;
+                Set(Value + shock * Bounded(shockScale, 1f, 3f));
+            }
+        }
+
+        public void Sample(float now, int round, int playerId, bool active,
+            bool valid, float fear, float recovery, bool threat, float gain = 1f)
+        {
+            Scope(round, playerId, active);
+            if (!active || float.IsNaN(now) || float.IsInfinity(now) || now < 0f) return;
+            if (previous >= 0f && now < previous) return;
             float dt = previous < 0f ? 0f : now - previous;
             previous = now;
             if (dt <= 0f || dt > 2f || !valid || float.IsNaN(fear)
@@ -236,9 +281,10 @@ namespace CEGACompany
             float rate = fear >= 0.85f ? 0.025f : fear >= 0.75f ? 0.015f :
                 fear >= 0.50f ? 0.008f : fear >= 0.25f ? 0.004f :
                 fear >= 0.10f ? 0.001f : 0f;
-            if (fear < 0.10f && !threat && recovery >= 0f && !float.IsInfinity(recovery))
-                rate = -recovery;
-            Value = Math.Max(0f, Math.Min(1f, Value + rate * dt));
+            rate *= Bounded(gain, 1f, 5f);
+            if (fear < 0.10f && !threat && now >= RecoveryUntil)
+                rate = -Bounded(recovery, 0f, 1f);
+            Set(Value + rate * dt);
         }
     }
 
