@@ -38,6 +38,7 @@ foreach ($pair in $map.GetEnumerator()) {
     $lines.Add($key+'='+$value)
 }
 $rules=@(
+    @('(?i)^Start game[ \t]*:[ \t]*(\[[^\]\r\n]+\])$','Начать игру : $1'),
     @('(?i)^Power:[ \t]*(\d+)[ \t]*/[ \t]*(\d+)$','Энергия: $1 / $2'),
     @('(?i)^Hazard level:[ \t]*(\S+)$','РИСК: $1'),
     @('(?i)^Days on the job:[ \t]*(\d+)$','Дней отработано: $1'),
