@@ -203,6 +203,45 @@ namespace CEGACompany
         }
     }
 
+    // Local, round-scoped residual fear. No Unity or network dependencies.
+    public sealed class StressAccumulator
+    {
+        public float Value { get; private set; }
+        float previous = -1f;
+        int generation = -1;
+        int player = -1;
+
+        public void Reset()
+        {
+            Value = 0f;
+            previous = -1f;
+            generation = -1;
+            player = -1;
+        }
+
+        public void Sample(float now, int round, int playerId, bool active,
+            bool valid, float fear, float recovery, bool threat)
+        {
+            if (!active || generation != round || player != playerId)
+            {
+                Reset();
+                generation = round;
+                player = playerId;
+            }
+            if (!active || float.IsNaN(now) || float.IsInfinity(now)) return;
+            float dt = previous < 0f ? 0f : now - previous;
+            previous = now;
+            if (dt <= 0f || dt > 2f || !valid || float.IsNaN(fear)
+                || float.IsInfinity(fear) || fear < 0f || fear > 1f) return;
+            float rate = fear >= 0.85f ? 0.025f : fear >= 0.75f ? 0.015f :
+                fear >= 0.50f ? 0.008f : fear >= 0.25f ? 0.004f :
+                fear >= 0.10f ? 0.001f : 0f;
+            if (fear < 0.10f && !threat && recovery >= 0f && !float.IsInfinity(recovery))
+                rate = -recovery;
+            Value = Math.Max(0f, Math.Min(1f, Value + rate * dt));
+        }
+    }
+
     public static class MoodPolicy
     {
         public const string Version = "mood-overhaul-v1";
