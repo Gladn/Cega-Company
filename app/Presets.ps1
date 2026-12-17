@@ -28,7 +28,6 @@
         'config\FlipMods.BetterStamina.cfg',
         'config\Zaggy1024.OpenBodyCams.cfg',
         'config\mrgrm7.LethalCasino.cfg',
-        'plugins\CEGABodyCam\CEGABodyCam.dll',
         'config\cega.company.backgroundmusic.cfg',
         'config\LightBat.cfg',
         'config\LethalSponge.cfg',
