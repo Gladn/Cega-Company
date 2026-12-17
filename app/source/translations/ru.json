@@ -211,6 +211,7 @@
     "Missing": "Пропал",
     "Alive": "Жив",
     "Dead": "Мёртв",
+    "(Dead)": "(Мёртв)",
     "Spectating": "Наблюдение",
     "Spectating:": "Наблюдение:",
     "All players dead": "Все игроки погибли",
