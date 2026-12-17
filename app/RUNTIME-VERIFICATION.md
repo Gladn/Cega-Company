@@ -21,7 +21,7 @@ fixture: PASS для порогов, hysteresis, AdjustedGap(30, fear=1)=24 и �
 Происхождение: RUNTIME_PENDING
 Implementation: CODE_FIXED; fixture: PASS (разбор строки outcome); telemetry: PARTIAL; runtime: WAITING_GAMEPLAY_LOGS
 Симптом: выбор записи логировался текстом BepInEx и не доказывал цепочку хост → клиент → Play.
-Ожидание: playback kind=3 идёт пакетом версии 2, и каждый фрагмент несёт тот же `PlaybackOp`. Версия 1 kind=3 отклоняется. Хост пишет `Mimic.VoiceQueued` только для допущенных peer, а `Mimic.VoiceSent` — когда насос подал все фрагменты этой передачи. Клиент пишет `Mimic.VoiceReceived` и `Mimic.VoicePlayStarted` с тем же `op=voice-N`. Общая пауза `SharedMinimumGapSeconds` не заменяется профилем.
+Ожидание: playback kind=3 идёт пакетом версии 2, и каждый фрагмент несёт тот же `PlaybackOp`. Версия 1 kind=3 отклоняется. Хост пишет `Mimic.VoiceQueued` только для допущенных peer, а `Mimic.VoiceSent` — когда насос подал все фрагменты этой передачи. Клиент пишет `Mimic.VoiceReceived` и `Mimic.VoicePlayStarted` с тем же `op=voice-N`. Общей паузы между существами нет: каждое ждёт свой интервал. Если в пределах 30 м никого нет, фраза не начинается и запись библиотеки не тратится.
 Условие: живой мимик, общая фраза, отправка логов включена.
 PASS: цепочка selected → sent → started на участниках одного `op`.
 FAIL: selected или sent есть, терминальный исход rejected без последующего started.

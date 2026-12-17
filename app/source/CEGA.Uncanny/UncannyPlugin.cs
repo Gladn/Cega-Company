@@ -180,12 +180,12 @@ namespace CEGACompany
             stressShock = Config.Bind("Stress", "ShockScale", 1f, "Shock gain multiplier.");
             stressHold = Config.Bind("Stress", "RecoveryHoldSeconds", 20f, "Recovery delay after threat.");
             stressStrength = Config.Bind("Stress", "PacingStrength", 0.3f, "Maximum fractional interval reduction, capped at 0.5.");
-            stressInside = Config.Bind("Stress", "InsideRecovery", 0.0005f, "Normalized recovery per second.");
+            stressInside = Config.Bind("Stress", "InsideRecovery", 0.0025f, "Normalized recovery per second. One shock fades after about a minute of calm inside.");
             stressTeam = Config.Bind("Stress", "TeamRecovery", 0.0015f, "Normalized recovery per second.");
             stressDay = Config.Bind("Stress", "DayRecovery", 0.004f, "Normalized recovery per second.");
             stressNight = Config.Bind("Stress", "NightRecovery", 0.001f, "Normalized recovery per second.");
             stressShip = Config.Bind("Stress", "ShipRecovery", 0.006f, "Normalized recovery per second.");
-            insanityGrowthMultiplier = Config.Bind("Insanity", "GrowthMultiplier", 1.15f,
+            insanityGrowthMultiplier = Config.Bind("Insanity", "GrowthMultiplier", 1f,
                 new ConfigDescription("Multiplier for positive AddInsanity amounts only; 1 restores original behavior.", new AcceptableValueRange<float>(1f, 2f)));
             horrorEnabled = Config.Bind("Horror", "Enabled", true, "Personal hallucinations for the local player.");
             horrorAudio = Config.Bind("Horror", "Audio", true, "False sounds heard only by the local player.");
@@ -643,11 +643,11 @@ namespace CEGACompany
                 }
                 if (id == HorrorEvents.Knocking)
                 {
-                    source.spatialBlend = 0f;
-                    source.panStereo = (NextRoll() % 2 == 0) ? -0.85f : 0.85f;
-                    source.pitch = 0.97f + 0.06f * ((NextRoll() % 1024) / 1023f);
+                    float pan = (NextRoll() % 2 == 0) ? -0.85f : 0.85f;
+                    float pitch = 0.97f + 0.06f * ((NextRoll() % 1024) / 1023f);
+                    PlaySpatial(source, clip, volume, false, 0f, pan, pitch);
                 }
-                Play(source, clip, volume, false);
+                else Play(source, clip, volume, false);
             }
             catch (Exception)
             {
@@ -1961,9 +1961,17 @@ namespace CEGACompany
 
         static void Play(AudioSource source, AudioClip clip, float volume, bool bait)
         {
+            PlaySpatial(source, clip, volume, bait, 1f, 0f, 1f);
+        }
+
+        static void PlaySpatial(AudioSource source, AudioClip clip, float volume, bool bait, float blend, float pan, float pitch)
+        {
             if (source == null || clip == null) return;
             if (volume < 0f) volume = 0f;
             if (bait && volume > 1f) volume = 1f;
+            source.spatialBlend = blend;
+            source.panStereo = pan;
+            source.pitch = pitch;
             source.volume = volume;
             source.PlayOneShot(clip, 1f);
         }

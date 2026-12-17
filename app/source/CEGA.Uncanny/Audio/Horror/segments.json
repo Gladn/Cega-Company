@@ -16,22 +16,6 @@
     "gain": 4.0
   },
   {
-    "file": "GirlLaugh_03.wav",
-    "source": "342838__tuhinpaul__young-girls-giggling-and-laughing.wav",
-    "start": 6.655,
-    "end": 9.578,
-    "duration": 2.923,
-    "gain": 4.0
-  },
-  {
-    "file": "GirlLaugh_04.wav",
-    "source": "342838__tuhinpaul__young-girls-giggling-and-laughing.wav",
-    "start": 9.578,
-    "end": 12.64,
-    "duration": 3.063,
-    "gain": 4.0
-  },
-  {
     "file": "GirlLaugh_05.wav",
     "source": "342838__tuhinpaul__young-girls-giggling-and-laughing.wav",
     "start": 12.64,
@@ -77,30 +61,6 @@
     "start": 14.987,
     "end": 20.056,
     "duration": 5.069,
-    "gain": 4.0
-  },
-  {
-    "file": "GirlCrying_05.wav",
-    "source": "218184__mvvoiceacting__girl-crying.wav",
-    "start": 20.056,
-    "end": 25.095,
-    "duration": 5.039,
-    "gain": 4.0
-  },
-  {
-    "file": "GirlCrying_06.wav",
-    "source": "218184__mvvoiceacting__girl-crying.wav",
-    "start": 25.095,
-    "end": 29.804,
-    "duration": 4.709,
-    "gain": 4.0
-  },
-  {
-    "file": "GirlCrying_07.wav",
-    "source": "218184__mvvoiceacting__girl-crying.wav",
-    "start": 29.804,
-    "end": 34.783,
-    "duration": 4.979,
     "gain": 4.0
   }
 ]

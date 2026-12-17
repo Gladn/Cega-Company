@@ -177,6 +177,12 @@ namespace CEGACompany
             }
             if (enemy is MaskedPlayerEnemy && RemoteClient()) { VoicePolicy.Speech.Deny(enemyType, "wrong_authority"); return false; }
             if (enemy.isEnemyDead) { VoicePolicy.Speech.Deny(enemyType, "dead"); return false; }
+            if (!HeardByPlayer(enemy))
+            {
+                slot.NextAttempt = Time.time + 2f;
+                VoicePolicy.Speech.Deny(enemyType, "out_of_range");
+                return false;
+            }
             VoicePolicy.Speech.Allow();
             EnsureVoice(__instance, enemy); attempting = enemy; return true;
         }
@@ -185,6 +191,29 @@ namespace CEGACompany
         {
             NetworkManager manager = NetworkManager.Singleton;
             return manager != null && !manager.IsServer;
+        }
+
+        private static bool HeardByPlayer(EnemyAI enemy)
+        {
+            if (enemy == null) return false;
+            StartOfRound round = StartOfRound.Instance;
+            if (round == null) return false;
+            if (!RemoteClient() && round.allPlayerScripts != null)
+            {
+                for (int i = 0; i < round.allPlayerScripts.Length; i++)
+                {
+                    PlayerControllerB player = round.allPlayerScripts[i];
+                    if (player == null || !player.isPlayerControlled) continue;
+                    if ((enemy.transform.position - player.transform.position).sqrMagnitude < VoiceRange * VoiceRange) return true;
+                }
+                return false;
+            }
+            if (round.localPlayerController == null) return false;
+            Transform listener = round.localPlayerController.isPlayerDead
+                ? (round.spectateCamera == null ? null : round.spectateCamera.transform)
+                : round.localPlayerController.transform;
+            if (listener == null) return false;
+            return (enemy.transform.position - listener.position).sqrMagnitude < VoiceRange * VoiceRange;
         }
 
         private static float nextBlockNote;

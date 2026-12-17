@@ -43,6 +43,11 @@ try {
     $asset=if ($PowerShellOnly) { 'CegaCompany-PowerShell.zip' } else { $config.assetName }
     & (Join-Path $target 'source/Update-ModList.ps1') -ReleaseRoot $target -UpdatedDate $UpdatedDate
     $files=@(Get-ChildItem -LiteralPath $stage -Recurse -File -Force)
+    $leaked=@($files | Where-Object {
+        $relative=$_.FullName.Substring($stage.Length+1).Replace('\','/')
+        $relative -match '(^|/)RUN-[^/]*-TEST\.cmd$' -or ($relative -match '(^|/)Test-[^/]+\.ps1$' -and $relative -notmatch '^app/tests/')
+    })
+    if ($leaked.Count) { throw 'Test launchers cannot be packed into a release ZIP.' }
     $entries=@($files | Sort-Object FullName | ForEach-Object { [ordered]@{path=$_.FullName.Substring($stage.Length+1).Replace('\','/');sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()} })
     $manifest=Join-Path $target 'release-manifest.json'
     Write-CegaJson $manifest ([ordered]@{product='Cega Company';schemaVersion=1;version=$config.version;files=$entries})

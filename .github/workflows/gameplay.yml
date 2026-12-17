@@ -104,15 +104,15 @@ jobs:
       - name: Voice codec fixture
         shell: pwsh
         run: ./app/tests/VoiceCodec.Tests.ps1
-      - name: Package playable test distribution
-        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+      - name: Package pull request test archive
+        if: github.event_name == 'pull_request'
         shell: powershell
         run: ./app/source/New-Release.ps1 -ReleaseRoot . -OutputDirectory dist -PowerShellOnly
-      - name: Upload test distribution
-        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+      - name: Upload pull request test archive
+        if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@v4
         with:
-          name: CEGA-test-${{ github.event.pull_request.number || github.run_id }}
+          name: CEGA-pr-${{ github.event.pull_request.number }}
           path: |
             dist/CegaCompany-PowerShell.zip
             dist/CegaCompany-PowerShell.zip.sha256

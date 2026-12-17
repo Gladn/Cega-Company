@@ -38,6 +38,11 @@ try {
     if ($LASTEXITCODE -ne 0 -or $dirty.Count) { throw 'Commit the reviewed release files before publishing.' }
     $commit=(& git rev-parse HEAD).Trim()
     if ($LASTEXITCODE -ne 0) { throw 'No release commit found.' }
+    $repoRoot=Split-Path -Parent $ReleaseRoot
+    foreach ($tree in @($ReleaseRoot, $repoRoot)) {
+        $launchers=@(Get-ChildItem -LiteralPath $tree -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'RUN-*-TEST.cmd' -or $_.Name -like 'Test-*.ps1' })
+        if ($launchers.Count) { throw "Release blocked: move $($launchers[0].Name) back to the pull request. Test launchers are not released." }
+    }
     foreach ($workflow in @('gameplay.yml','diagnostics.yml','installer.yml')) {
         $history = & gh run list --repo $config.repository --workflow $workflow --branch main --commit $commit --limit 1 --json headSha,status,conclusion,url
         if ($LASTEXITCODE -ne 0) { throw "Could not verify $workflow for $commit." }

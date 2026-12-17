@@ -307,7 +307,7 @@ function Assert-CegaBuild([string]$BepRoot, [string[]]$PackageIds) {
         if (!(Get-ChildItem -LiteralPath $folder -Recurse -File | Where-Object Name -like '*assets')) { throw "Content asset bundles missing: $($pair[0])" }
     }
     $fear=Get-Content -LiteralPath (Join-Path $BepRoot 'config\thej01.lc.FearOverhauled.cfg') -Raw
-    foreach ($setting in @('Speed changes = true','Stamina changes = true','Climb speed changes = true','Adrenaline = true','No stamina loss from jumping = true')) {
+    foreach ($setting in @('Speed changes = false','Stamina changes = false','Climb speed changes = false','Adrenaline = true','No stamina loss from jumping = false')) {
         if (!$fear.Contains($setting)) { throw "Fear compatibility setting missing: $setting" }
     }
     foreach ($id in @('9_7_8-CompanyRnD-0.5.3','Y4NGZ313-Contracted-1.0.8','Y4NGZ313-Y4NGZCore-1.0.19','Y4NGZ313-Y4NGZInteractions-1.1.1')) {
