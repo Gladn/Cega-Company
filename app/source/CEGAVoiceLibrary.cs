@@ -46,6 +46,7 @@ namespace CEGACompany
         private static long sessionStart;
         private static DateTime nextPrune;
         private static readonly Dictionary<ulong, string> clients = new Dictionary<ulong, string>();
+        private static readonly Dictionary<ulong, int> protocols = new Dictionary<ulong, int>();
         internal static Action<Phrase> PhraseStored;
         internal static Action<byte[][]> BroadcastReady;
         private static readonly Dictionary<int, AudioClip> liveClips = new Dictionary<int, AudioClip>();
@@ -162,6 +163,7 @@ namespace CEGACompany
         {
             clients.Clear();
             peerOwners.Clear();
+            protocols.Clear();
         }
 
         internal static void ForgetClient(ulong clientId)
@@ -169,6 +171,20 @@ namespace CEGACompany
             string peer;
             if (clients.TryGetValue(clientId, out peer)) peerOwners.Remove(peer);
             clients.Remove(clientId);
+            protocols.Remove(clientId);
+        }
+
+        internal static void NoteProtocol(ulong clientId, int version)
+        {
+            if (version < 1) return;
+            protocols[clientId] = version;
+        }
+
+        internal static int ProtocolOf(ulong clientId)
+        {
+            int version;
+            if (protocols.TryGetValue(clientId, out version)) return version;
+            return 0;
         }
 
         internal static bool RegisterClient(ulong clientId, string peer)
@@ -502,11 +518,12 @@ namespace CEGACompany
             if (!ValidPeer(peer)) return null;
             byte[] name = Encoding.UTF8.GetBytes(peer);
             if (name.Length == 0 || name.Length > 80) return null;
-            byte[] packet = new byte[3 + name.Length];
+            byte[] packet = new byte[4 + name.Length];
             packet[0] = 1;
             packet[1] = 1;
             packet[2] = (byte)name.Length;
             Array.Copy(name, 0, packet, 3, name.Length);
+            packet[3 + name.Length] = (byte)VoiceWire.Protocol;
             return packet;
         }
 
@@ -514,9 +531,16 @@ namespace CEGACompany
         {
             if (packet == null || packet.Length < 4 || packet[0] != 1 || packet[1] != 1) return null;
             int length = packet[2];
-            if (length <= 0 || packet.Length != 3 + length) return null;
+            if (length <= 0 || length > 80) return null;
+            if (packet.Length != 3 + length && packet.Length != 4 + length) return null;
             string peer = Encoding.UTF8.GetString(packet, 3, length);
             return ValidPeer(peer) ? peer : null;
+        }
+
+        internal static int ReadHelloVersion(byte[] packet)
+        {
+            if (ReadHello(packet) == null) return 0;
+            return VoiceWire.HelloVersion(packet);
         }
 
         internal static byte[][] PackPhrase(Phrase phrase, int kind, ulong objectId)

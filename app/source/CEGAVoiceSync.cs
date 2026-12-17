@@ -30,6 +30,8 @@ namespace CEGACompany
         private static int buffered;
         private static bool announced;
         private static int shelfCursor;
+        private static int shelfTries;
+        private static float shelfRetryAt;
         private static bool roundKnown;
         private static bool roundLanded;
         private static int epochPublished = -1;
@@ -54,6 +56,8 @@ namespace CEGACompany
             VoiceLibrary.EndConnection();
             announced = false;
             shelfCursor = 0;
+            shelfTries = 0;
+            shelfRetryAt = 0f;
         }
 
         internal static void Tick()
@@ -64,6 +68,8 @@ namespace CEGACompany
                 if (boundManager != null || handled != null) Detach();
                 announced = false;
                 shelfCursor = 0;
+                shelfTries = 0;
+                shelfRetryAt = 0f;
                 bags.Clear();
                 PlaybackLedger.Clear();
                 buffered = 0;
@@ -85,6 +91,8 @@ namespace CEGACompany
                 boundManager = manager;
                 announced = false;
                 shelfCursor = 0;
+                shelfTries = 0;
+                shelfRetryAt = 0f;
                 outbound.CancelAll();
                 PlaybackLedger.Clear();
                 roundKnown = false;
@@ -107,6 +115,8 @@ namespace CEGACompany
                 PlaybackLedger.Clear();
                 announced = false;
                 shelfCursor = 0;
+                shelfTries = 0;
+                shelfRetryAt = 0f;
                 epochAsks = 0;
             }
             if (manager.IsServer)
@@ -139,11 +149,33 @@ namespace CEGACompany
             {
                 if (Send(manager, NetworkManager.ServerClientId, VoiceWire.EpochRequestPacket())) epochAsks++;
             }
-            if (!manager.IsServer && !announced && VoiceLibrary.LocalPeer != null && VoiceLibrary.LocalPeer.Length > 0)
+            if (!manager.IsServer && !announced && VoiceLibrary.LocalPeer != null && VoiceLibrary.LocalPeer.Length > 0 && Time.unscaledTime >= shelfRetryAt)
             {
+                int before = shelfCursor;
                 int next = PublishShelf(manager, shelfCursor);
-                if (next < 0) announced = true;
-                else shelfCursor = next;
+                if (next < 0)
+                {
+                    announced = true;
+                    shelfTries = 0;
+                }
+                else if (next != before)
+                {
+                    shelfCursor = next;
+                    shelfTries = 0;
+                    shelfRetryAt = 0f;
+                }
+                else
+                {
+                    int advanced = VoiceTransferQueue.ShelfCursor.Advance(before, before + 1, false, shelfTries);
+                    shelfTries++;
+                    if (advanced != before)
+                    {
+                        shelfCursor = advanced < 0 ? before + 1 : advanced;
+                        shelfTries = 0;
+                        shelfRetryAt = 0f;
+                    }
+                    else shelfRetryAt = Time.unscaledTime + 2f;
+                }
             }
             Pump(manager);
             if (bags.Count == 0) return;
@@ -282,6 +314,13 @@ namespace CEGACompany
             {
                 if (clients[i] == manager.LocalClientId) continue;
                 peers++;
+                int remote = VoiceLibrary.ProtocolOf(clients[i]);
+                string negotiated = remote == 0 ? null : VoiceWire.Negotiate(remote, 3);
+                if (negotiated != null)
+                {
+                    log.LogInfo("CEGA outcome: Voice.TransferRejected op=voice-" + op.ToString() + " stage=failed reason=" + negotiated);
+                    continue;
+                }
                 string reason;
                 if (!outbound.Admit(clients[i], lobbyGeneration, op, true, playback.Generation, chunks, Time.unscaledTime, out reason))
                 {
@@ -311,7 +350,8 @@ namespace CEGACompany
                 int doneOp = 0;
                 if (part.Length > 1) int.TryParse(part[1], out doneOp);
                 string peer = part.Length > 2 ? part[2] : "0";
-                string doneName = part[0] == "sent" ? "Voice.TransferCompleted" : part[0] == "failed" ? "Voice.TransferFailed" : part[0] == "expired" ? "Voice.TransferExpired" : "Voice.TransferCancelled";
+                bool playback = part.Length > 5 && part[5] == "1";
+                string doneName = part[0] == "sent" && playback ? "Mimic.VoiceSent" : part[0] == "sent" ? "Voice.TransferCompleted" : part[0] == "failed" ? "Voice.TransferFailed" : part[0] == "expired" ? "Voice.TransferExpired" : "Voice.TransferCancelled";
                 if (log == null) log = BepInEx.Logging.Logger.CreateLogSource("CEGA Mimic Balance");
                 log.LogInfo("CEGA outcome: " + doneName + " op=voice-" + doneOp.ToString() + " stage=" + part[0] + " peers=" + peer);
             }
@@ -359,7 +399,11 @@ namespace CEGACompany
             if (head.Kind == 1)
             {
                 string peer = VoiceLibrary.ReadHello(payload);
-                if (peer != null) VoiceLibrary.RegisterClient(sender, peer);
+                if (peer != null && VoiceWire.Negotiate(VoiceLibrary.ReadHelloVersion(payload), 1) == null)
+                {
+                    VoiceLibrary.RegisterClient(sender, peer);
+                    VoiceLibrary.NoteProtocol(sender, VoiceLibrary.ReadHelloVersion(payload));
+                }
                 return;
             }
             string key = VoiceLibrary.VoiceAdmission.BagKey(VoiceLibrary.LobbyGeneration, sender, head.Kind, head.Key);

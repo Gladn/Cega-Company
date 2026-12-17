@@ -280,8 +280,11 @@ namespace CEGACompany
                 }
                 else if (choice == "transient")
                 {
-                    __0 = original;
-                    __result = true;
+                    pendingBroadcast = null;
+                    __0 = null;
+                    __result = false;
+                    HoldOff(mimic, "library_empty");
+                    accounted = true;
                 }
                 else
                 {
@@ -291,14 +294,6 @@ namespace CEGACompany
                     __0 = null;
                     __result = false;
                     HoldOff(mimic, failure);
-                    accounted = true;
-                }
-                if (choice == "transient")
-                {
-                    pendingBroadcast = null;
-                    __0 = null;
-                    __result = false;
-                    HoldOff(mimic, "donor_unavailable");
                     accounted = true;
                 }
             }
