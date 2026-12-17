@@ -203,6 +203,91 @@ namespace CEGACompany
         }
     }
 
+    // Local, round-scoped residual fear. No Unity or network dependencies.
+    public sealed class StressAccumulator
+    {
+        public float Value { get; private set; }
+        public int Stage { get; private set; }
+        public int Shocks { get; private set; }
+        public float RecoveryUntil { get; private set; }
+        float previous = -1f;
+        int generation = -1, player = -1;
+        float lastShock = -1000f;
+        bool panic, chased, damaged;
+
+        public void Reset()
+        {
+            Value = 0f; Stage = 0; Shocks = 0; RecoveryUntil = 0f;
+            previous = -1f; generation = -1; player = -1;
+            lastShock = -1000f; panic = chased = damaged = false;
+        }
+
+        public bool Scope(int round, int playerId, bool active)
+        {
+            if (!active || generation != round || player != playerId)
+            {
+                Reset(); generation = round; player = playerId;
+                return false;
+            }
+            return true;
+        }
+
+        public static float Bounded(float value, float fallback, float max)
+        {
+            return float.IsNaN(value) || float.IsInfinity(value) ? fallback : Math.Max(0f, Math.Min(max, value));
+        }
+
+        public static float Gap(float baseline, float stress, float strength)
+        {
+            return baseline * (1f - Bounded(stress, 0f, 1f) * Bounded(strength, 0.3f, 0.5f));
+        }
+
+        void Set(float value)
+        {
+            Value = Math.Max(0f, Math.Min(1f, value));
+            while (Stage < 5 && Value >= Threshold(Stage + 1)) Stage++;
+            while (Stage > 0 && Value < Threshold(Stage) - 0.05f) Stage--;
+        }
+
+        static float Threshold(int stage) { return stage == 5 ? 0.95f : stage * 0.2f; }
+
+        // One shared refractory period prevents stacking correlated shock signals.
+        public void Observe(float now, bool valid, float fear, bool chase, bool damage, float hold, float shockScale)
+        {
+            if (float.IsNaN(now) || float.IsInfinity(now)) return;
+            bool nextPanic = valid && fear >= (panic ? 0.82f : 0.85f);
+            float shock = Math.Max(nextPanic && !panic ? 0.15f : 0f,
+                Math.Max(chase && !chased ? 0.05f : 0f, damage && !damaged ? 0.10f : 0f));
+            if (valid) panic = nextPanic;
+            chased = chase; damaged = damage;
+            if (chase || damage || nextPanic) RecoveryUntil = Math.Max(RecoveryUntil, now + Bounded(hold, 20f, 120f));
+            if (shock > 0f && now - lastShock >= 20f)
+            {
+                lastShock = now; Shocks++;
+                Set(Value + shock * Bounded(shockScale, 1f, 3f));
+            }
+        }
+
+        public void Sample(float now, int round, int playerId, bool active,
+            bool valid, float fear, float recovery, bool threat, float gain = 1f)
+        {
+            Scope(round, playerId, active);
+            if (!active || float.IsNaN(now) || float.IsInfinity(now) || now < 0f) return;
+            if (previous >= 0f && now < previous) return;
+            float dt = previous < 0f ? 0f : now - previous;
+            previous = now;
+            if (dt <= 0f || dt > 2f || !valid || float.IsNaN(fear)
+                || float.IsInfinity(fear) || fear < 0f || fear > 1f) return;
+            float rate = fear >= 0.85f ? 0.025f : fear >= 0.75f ? 0.015f :
+                fear >= 0.50f ? 0.008f : fear >= 0.25f ? 0.004f :
+                fear >= 0.10f ? 0.001f : 0f;
+            rate *= Bounded(gain, 1f, 5f);
+            if (fear < 0.10f && !threat && now >= RecoveryUntil)
+                rate = -Bounded(recovery, 0f, 1f);
+            Set(Value + rate * dt);
+        }
+    }
+
     public static class MoodPolicy
     {
         public const string Version = "mood-overhaul-v1";
@@ -270,8 +355,25 @@ namespace CEGACompany
             return baseGap * (1f - 0.20f * fear);
         }
 
+        public const int VoiceHorror = 4;
+        public const float VoiceCooldown = 90f;
+
+        public static bool IsVoiceHorror(int id)
+        {
+            return id >= HorrorEvents.GirlLaugh && id <= HorrorEvents.Crying;
+        }
+
+        public static int VoiceChance(float insanity)
+        {
+            if (insanity >= 0.90f) return 15;
+            if (insanity >= 0.80f) return 12;
+            if (insanity >= 0.60f) return 8;
+            return insanity >= 0.45f ? 5 : 0;
+        }
+
         public static int Channel(int id)
         {
+            if (IsVoiceHorror(id)) return VoiceHorror;
             if (id == HorrorEvents.Run || id == HorrorEvents.Breath) return 1;
             if (HorrorEvents.Visual(id)) return 2;
             if (id >= 0 && id < HorrorEvents.Count) return 0;
@@ -280,6 +382,11 @@ namespace CEGACompany
 
         public static float MinInsanity(int id)
         {
+            if (id == HorrorEvents.GirlLaugh) return 0.45f;
+            if (id == HorrorEvents.PossessedLaugh) return 0.80f;
+            if (id == HorrorEvents.Crying) return 0.60f;
+            if (id == HorrorEvents.Knocking) return 0.35f;
+            if (id == HorrorEvents.MetalScrape) return 0.50f;
             if (id == HorrorEvents.Meow) return 0.25f;
             if (id == HorrorEvents.Run || id == HorrorEvents.Flash) return 0.35f;
             if (id == HorrorEvents.Radio) return 0.45f;
@@ -296,6 +403,11 @@ namespace CEGACompany
 
         public static float Cooldown(int id)
         {
+            if (id == HorrorEvents.GirlLaugh) return 120f;
+            if (id == HorrorEvents.Crying) return 150f;
+            if (id == HorrorEvents.PossessedLaugh) return 240f;
+            if (id == HorrorEvents.MetalScrape) return 120f;
+            if (id == HorrorEvents.Knocking) return 90f;
             if (id == HorrorEvents.Footsteps) return 20f;
             if (id == HorrorEvents.Run) return 35f;
             if (id == HorrorEvents.Monster) return 45f;
@@ -318,6 +430,19 @@ namespace CEGACompany
         public static int PickWeighted(float insanity, int roll, bool audio, bool visuals, int[] eligible, bool[] ready, int[] recent, float[] since, bool sequence)
         {
             if (eligible == null || ready == null || !HallucinationsOpen(true, insanity)) return -1;
+            // Independent category gate: never renormalize voices when other assets are missing.
+            uint random = unchecked((uint)roll);
+            if (random % 100u < (uint)VoiceChance(insanity))
+            {
+                bool blocked = recent != null && recent.Length > 0 && IsVoiceHorror(recent[0]);
+                for (int i = HorrorEvents.GirlLaugh; since != null && i <= HorrorEvents.Crying && i < since.Length; i++)
+                    if (since[i] < VoiceCooldown) blocked = true;
+                if (!blocked)
+                {
+                    int voices = Fill(VoiceHorror, insanity, audio, visuals, eligible, ready, recent, since, true);
+                    if (voices > 0) return eligible[(int)((random / 100u) % (uint)voices)];
+                }
+            }
             int stage = Stage(insanity);
             int total = 0;
             int ambient = WeightFor(0, stage, insanity, audio, visuals, ready, recent, since, sequence);
@@ -326,7 +451,7 @@ namespace CEGACompany
             int chained = WeightFor(3, stage, insanity, audio, visuals, ready, recent, since, sequence);
             total = ambient + psychological + visual + chained;
             if (total <= 0) return -1;
-            if (roll < 0) roll = -roll;
+            roll = (int)(random / 100u);
             int pick = roll % total;
             int chosen = 0;
             if (pick >= ambient) chosen = 1;
@@ -374,6 +499,11 @@ namespace CEGACompany
             if (HorrorEvents.Visual(id)) { if (!visuals) return false; }
             else if (!audio) return false;
             if (since != null && id < since.Length && since[id] < Cooldown(id)) return false;
+            if (since != null && (id == HorrorEvents.Knocking || id == HorrorEvents.MetalScrape))
+            {
+                int other = id == HorrorEvents.Knocking ? HorrorEvents.MetalScrape : HorrorEvents.Knocking;
+                if (other < since.Length && since[other] < 60f) return false;
+            }
             if (avoidRecent && recent != null)
             {
                 for (int i = 0; i < recent.Length; i++) if (recent[i] == id) return false;
@@ -1358,27 +1488,32 @@ namespace CEGACompany
         public const int Item = 13;
         public const int Employee = 14;
         public const int Vanish = 15;
-        public const int Count = 16;
+        public const int GirlLaugh = 16;
+        public const int PossessedLaugh = 17;
+        public const int Crying = 18;
+        public const int Knocking = 19;
+        public const int MetalScrape = 20;
+        public const int Count = 21;
 
         static readonly float[] minimum = new float[]
         {
             0.20f, 0.20f, 0.20f, 0.20f, 0.20f, 0.20f, 0.20f, 0.20f, 0.20f, 0.20f,
-            0.40f, 0.40f, 0.60f, 0.60f, 0.70f, 0.80f
+            0.40f, 0.40f, 0.60f, 0.60f, 0.70f, 0.80f, 0.45f, 0.80f, 0.60f, 0.35f, 0.50f
         };
         static readonly bool[] visual = new bool[]
         {
             false, false, false, false, false, false, false, false, false, false,
-            true, true, true, true, true, true
+            true, true, true, true, true, true, false, false, false, false, false
         };
         static readonly float[] lifeMin = new float[]
         {
             0.4f, 0.6f, 0.5f, 0.4f, 0.3f, 0.2f, 0.4f, 0.5f, 0.4f, 0.8f,
-            0.3f, 0.5f, 0.8f, 2f, 2f, 0.2f
+            0.3f, 0.5f, 0.8f, 2f, 2f, 0.2f, 2f, 2f, 3f, 1f, 2f
         };
         static readonly float[] lifeMax = new float[]
         {
             0.8f, 1.2f, 0.9f, 0.8f, 0.6f, 0.4f, 0.8f, 0.9f, 0.7f, 1.4f,
-            0.8f, 1.5f, 2.5f, 5f, 5f, 1f
+            0.8f, 1.5f, 2.5f, 5f, 5f, 1f, 3f, 3f, 4f, 2f, 3f
         };
 
         public static bool Visual(int id)
@@ -1437,6 +1572,11 @@ namespace CEGACompany
             if (id == Ladder) return "Ladder";
             if (id == Crowbar) return "Crowbar";
             if (id == Breath) return "Breath";
+            if (id == GirlLaugh) return "GirlLaugh";
+            if (id == PossessedLaugh) return "PossessedLaugh";
+            if (id == Crying) return "Crying";
+            if (id == Knocking) return "Knocking";
+            if (id == MetalScrape) return "MetalScrape";
             return "Visual";
         }
 
@@ -1451,6 +1591,7 @@ namespace CEGACompany
             if (id == Ladder) return "ladder";
             if (id == Crowbar) return "tool_hit";
             if (id == Breath) return "breath";
+            if (id >= GirlLaugh && id < Count) return "recorded_audio";
             return "render_copy";
         }
 
@@ -1466,6 +1607,7 @@ namespace CEGACompany
             if (id == Ladder) return "ladder";
             if (id == Crowbar) return "crowbar";
             if (id == Breath) return "breath";
+            if (id >= GirlLaugh && id < Count) return EffectName(id);
             return "audio";
         }
 
@@ -1968,6 +2110,16 @@ namespace CEGACompany
         {
             if (age >= life) return true;
             return distance <= 2f;
+        }
+    }
+    public static class InsanityGrowth
+    {
+        public static float Scale(float amount, float multiplier)
+        {
+            if (amount <= 0f || float.IsNaN(amount) || float.IsInfinity(amount)) return amount;
+            if (float.IsNaN(multiplier) || float.IsInfinity(multiplier) || multiplier < 1f || multiplier > 2f) return amount;
+            float scaled = amount * multiplier;
+            return float.IsInfinity(scaled) ? amount : scaled;
         }
     }
 }

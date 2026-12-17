@@ -21,6 +21,7 @@ namespace CEGACompany
         const string BaitChannel = "CEGA.Bait.v1";
 
         ConfigEntry<bool> horrorEnabled;
+        ConfigEntry<float> insanityGrowthMultiplier;
         ConfigEntry<bool> horrorAudio;
         ConfigEntry<bool> horrorVisual;
         ConfigEntry<bool> allowShip;
@@ -33,6 +34,8 @@ namespace CEGACompany
         ConfigEntry<bool> routeSteering;
         Harmony harmony;
         AudioSource[] voices;
+        readonly AudioClip[][] horrorClips = new AudioClip[5][];
+        readonly int[] lastHorrorClip = new int[] { -1, -1, -1, -1, -1 };
         bool[] leasePlaying;
         bool[] leasePresent;
         GameObject rig;
@@ -91,6 +94,9 @@ namespace CEGACompany
         float pulseGap;
         AudioSource pulseSource;
         AudioClip pulseClip;
+        float seriesVolume;
+        Vector3 runOrigin;
+        Vector3 runEnd;
         AudioClip[] stepClips;
         int stepGeneration = -1;
         int stepProbes;
@@ -99,6 +105,15 @@ namespace CEGACompany
         int lastFearStage = -1;
         int lastInsanityStage = -1;
         bool missingAssetsNoted;
+        readonly StressAccumulator stress = new StressAccumulator();
+        ConfigEntry<bool> stressEnabled;
+        ConfigEntry<float> stressGain, stressShock, stressHold, stressStrength, stressInside, stressTeam, stressDay, stressNight, stressShip;
+        float nextStressPoll, stressPeak, stressSum, stressWindowPeak, stressWindowStart;
+        int stressSamples, stressWindowShocks;
+        bool stressPeakValid, stressChase, stressDamage;
+        float stressBaseGap;
+        FieldInfo dayFractionField = typeof(TimeOfDay).GetField("normalizedTimeOfDay", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        float nextStressReport;
         readonly StepSeries series = new StepSeries();
         static FieldInfo catalogField;
         static FieldInfo surfaceClipsField;
@@ -160,6 +175,18 @@ namespace CEGACompany
         void Awake()
         {
             current = this;
+            stressEnabled = Config.Bind("Stress", "Enabled", true, "Use residual stress for pacing; false restores legacy fear pacing.");
+            stressGain = Config.Bind("Stress", "Gain", 1f, "Continuous fear gain multiplier.");
+            stressShock = Config.Bind("Stress", "ShockScale", 1f, "Shock gain multiplier.");
+            stressHold = Config.Bind("Stress", "RecoveryHoldSeconds", 20f, "Recovery delay after threat.");
+            stressStrength = Config.Bind("Stress", "PacingStrength", 0.3f, "Maximum fractional interval reduction, capped at 0.5.");
+            stressInside = Config.Bind("Stress", "InsideRecovery", 0.0005f, "Normalized recovery per second.");
+            stressTeam = Config.Bind("Stress", "TeamRecovery", 0.0015f, "Normalized recovery per second.");
+            stressDay = Config.Bind("Stress", "DayRecovery", 0.004f, "Normalized recovery per second.");
+            stressNight = Config.Bind("Stress", "NightRecovery", 0.001f, "Normalized recovery per second.");
+            stressShip = Config.Bind("Stress", "ShipRecovery", 0.006f, "Normalized recovery per second.");
+            insanityGrowthMultiplier = Config.Bind("Insanity", "GrowthMultiplier", 1.15f,
+                new ConfigDescription("Multiplier for positive AddInsanity amounts only; 1 restores original behavior.", new AcceptableValueRange<float>(1f, 2f)));
             horrorEnabled = Config.Bind("Horror", "Enabled", true, "Personal hallucinations for the local player.");
             horrorAudio = Config.Bind("Horror", "Audio", true, "False sounds heard only by the local player.");
             horrorVisual = Config.Bind("Horror", "Visual", true, "Local silhouettes and phantom props.");
@@ -172,6 +199,7 @@ namespace CEGACompany
             memoryEnabled = Config.Bind("Memory", "Enabled", true, "Remember how the copied player moved during this session.");
             routeSteering = Config.Bind("Memory", "ApplyRoutes", false, "Steer a searching mimic toward a remembered point. Off: it would fight the existing AI.");
             BuildRig();
+            BuildHorrorSounds();
             harmony = new Harmony("cega.company.uncanny");
             try
             {
@@ -185,7 +213,35 @@ namespace CEGACompany
                 UncannyStats.AdapterErrors++;
                 Logger.LogError("Uncanny hooks were not installed: " + ex.Message);
             }
+            InstallInsanityGrowthHook();
             Logger.LogInfo("Uncanny hallucinations, bait, and mimic memory are ready.");
+        }
+
+        void InstallInsanityGrowthHook()
+        {
+            try
+            {
+                Type manager = AccessTools.TypeByName("InsanityMod.Managers.InsanityManager");
+                MethodInfo writer = manager == null ? null : AccessTools.Method(manager, "AddInsanity", new Type[] { typeof(float) });
+                if (writer == null || writer.ReturnType != typeof(void))
+                {
+                    Logger.LogWarning("CEGA outcome: Insanity.GrowthHook stage=unavailable reason=signature_mismatch");
+                    return;
+                }
+                harmony.Patch(writer, prefix: new HarmonyMethod(typeof(UncannyPlugin), "ScaleInsanityGrowth"));
+                Logger.LogInfo("CEGA outcome: Insanity.GrowthHook stage=installed multiplier=" + insanityGrowthMultiplier.Value);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning("CEGA outcome: Insanity.GrowthHook stage=failed reason=" + ex.GetType().Name);
+            }
+        }
+
+        static void ScaleInsanityGrowth(ref float __0)
+        {
+            UncannyPlugin plugin = current;
+            if (plugin == null || plugin.insanityGrowthMultiplier == null) return;
+            __0 = InsanityGrowth.Scale(__0, plugin.insanityGrowthMultiplier.Value);
         }
 
         void OnDestroy()
@@ -209,6 +265,7 @@ namespace CEGACompany
             if (phantom != null) Destroy(phantom);
             phantom = null;
             if (rig != null) Destroy(rig);
+            foreach (AudioClip[] group in horrorClips) if (group != null) foreach (AudioClip clip in group) if (clip != null) Destroy(clip);
         }
 
         void ReleasePulses()
@@ -257,8 +314,15 @@ namespace CEGACompany
         {
             long realMs = (long)(Time.realtimeSinceStartup * 1000f);
             bool roundEnded = ObserveRound(Time.time);
+            PollStress(Time.realtimeSinceStartup);
             bool report = ReportMood(Time.realtimeSinceStartup);
             mood.SetConsent(report);
+            if (!report)
+            {
+                stressSamples = 0; stressSum = 0f; stressWindowPeak = stressWindowStart = stress.Value;
+                stressWindowShocks = stress.Shocks;
+                nextStressReport = Time.realtimeSinceStartup + 15f;
+            }
             if (MoodSampler.ShouldRead(horrorEnabled.Value, report) || roundEnded)
                 PublishSample(realMs, StartOfRound.Instance, StartOfRound.Instance == null ? null : StartOfRound.Instance.localPlayerController, report, roundEnded);
             bool horror = horrorEnabled.Value;
@@ -293,7 +357,9 @@ namespace CEGACompany
                 {
                     try
                     {
-                        Play(pulseSource, nextClip, 0.35f, false);
+                        if (series.Effect == HorrorEvents.Run)
+                            pulseSource.transform.position = Vector3.Lerp(runOrigin, runEnd, (float)series.Actual / Math.Max(1, series.Planned - 1));
+                        Play(pulseSource, nextClip, seriesVolume, false);
                         series.NotePlayback(true, now);
                         int slot = VoiceSlot(pulseSource);
                         if (leases != null) leases.NotePlay(slot, audioGeneration);
@@ -395,9 +461,11 @@ namespace CEGACompany
                 for (int i = 0; i < baitSlots.Length; i++) baitSlots[i].Live = false;
                 catCount = 0;
                 roundGeneration++;
+                stress.Reset();
             }
             if (ended)
             {
+                stress.Reset();
                 book.ClearRoutes();
                 audioGeneration++;
                 if (leases != null) leases.CancelStale(audioGeneration);
@@ -431,6 +499,8 @@ namespace CEGACompany
         {
             if (local == null) return;
             if (!mood.HasLatest) PublishSample((long)(Time.realtimeSinceStartup * 1000f), round, local, ReportMood(now), false);
+            if (stressEnabled.Value && gapArmed && stressBaseGap > 0f)
+                scheduledGap = StressAccumulator.Gap(stressBaseGap, stress.Value, stressStrength.Value);
             HorrorMoment moment = BuildMoment(now, round, local);
             HorrorGateReason gate = HorrorGates.Evaluate(moment);
             HorrorScale.MoodReading insanity = mood.InsanityReading;
@@ -493,13 +563,16 @@ namespace CEGACompany
             if (!missingAssetsNoted && insanity.Normalized >= 0.45f)
             {
                 missingAssetsNoted = true;
-                bool girlLaugh = GirlLaughReady();
+                bool girlLaugh = HorrorReady(0);
                 Logger.LogInfo("CEGA outcome: Horror.Rejected op=horror-asset stage=asset reason=" + AssetAvailability.Category("GirlLaugh", girlLaugh) + " effect=GirlLaugh sourceKind=girl_laugh");
-                Logger.LogInfo("CEGA outcome: Horror.Rejected op=horror-asset stage=asset reason=" + AssetAvailability.Category("Whisper", false) + " effect=Whisper sourceKind=whisper");
+                Logger.LogInfo("CEGA outcome: Horror.Rejected op=horror-asset stage=asset reason=" + AssetAvailability.Category("PossessedLaugh", HorrorReady(1)) + " effect=PossessedLaugh sourceKind=possessed_laugh");
                 Logger.LogInfo("CEGA outcome: Horror.Rejected op=horror-asset stage=asset reason=" + SequencePlan.Start("S02", girlLaugh, insanity.Normalized) + " effect=Sequence sourceKind=girl_laugh");
             }
             float unit = (NextRoll() % 1024) / 1023f;
-            scheduledGap = MoodPolicy.AdjustedGap(MoodPolicy.SampleGap(insanity.Normalized, unit), fear.Valid, fear.Normalized);
+            // Insanity unlocks effects; residual Stress alone modulates pacing.
+            stressBaseGap = MoodPolicy.SampleGap(insanity.Normalized, unit);
+            scheduledGap = stressEnabled.Value ? StressAccumulator.Gap(stressBaseGap, stress.Value, stressStrength.Value)
+                : MoodPolicy.AdjustedGap(stressBaseGap, fear.Valid, fear.Normalized);
             gapArmed = true;
             UncannyStats.Played++;
             mood.AddGate("started", 0f);
@@ -552,13 +625,28 @@ namespace CEGACompany
             source.transform.SetParent(rig.transform, false);
             source.transform.position = spot;
             source.maxDistance = 18f;
-            float volume = id == HorrorEvents.Meow ? catLoudness : 0.35f;
+            float volume = id == HorrorEvents.Meow ? catLoudness : (id == HorrorEvents.Footsteps || id == HorrorEvents.Run || MoodPolicy.IsVoiceHorror(id) ? 0.35f + (id == HorrorEvents.Crying ? 0.30f : 0.40f) * ((NextRoll() % 1024) / 1023f) : 0.35f);
+            if (id == HorrorEvents.Knocking) volume = 0.35f + 0.20f * ((NextRoll() % 1024) / 1023f);
+            if (id == HorrorEvents.MetalScrape) volume = 0.25f + 0.20f * ((NextRoll() % 1024) / 1023f);
             int pulses = HorrorEvents.SequenceCount(id);
             int voiceSlot = VoiceSlot(source);
+            if (pulses > 1 && series.Open) return false;
             if (leases == null || !leases.Reserve(voiceSlot, id + 1, audioGeneration, pulses, false)) return false;
             if (pulses > 1 && !series.Begin(id, audioGeneration, voiceSlot, source.enabled, clip != null, Time.time)) return false;
             try
             {
+                if (id == HorrorEvents.Run)
+                {
+                    runOrigin = local.transform.position - local.transform.forward * 12f + Vector3.up;
+                    runEnd = local.transform.position - local.transform.forward * 3f + Vector3.up;
+                    source.transform.position = runOrigin;
+                }
+                if (id == HorrorEvents.Knocking)
+                {
+                    source.spatialBlend = 0f;
+                    source.panStereo = (NextRoll() % 2 == 0) ? -0.85f : 0.85f;
+                    source.pitch = 0.97f + 0.06f * ((NextRoll() % 1024) / 1023f);
+                }
                 Play(source, clip, volume, false);
             }
             catch (Exception)
@@ -572,6 +660,7 @@ namespace CEGACompany
             {
                 series.NotePlayback(true, Time.time);
                 pulseSource = source;
+                seriesVolume = volume;
                 pulseClip = clip;
                 pulseLeft = 0;
             }
@@ -937,6 +1026,36 @@ namespace CEGACompany
             return HorrorScale.MoodReading.FromRange((float)raw, 0f, 1f);
         }
 
+        bool StressDaylight()
+        {
+            if (TimeOfDay.Instance == null || dayFractionField == null) return false;
+            try
+            {
+                object raw = dayFractionField.GetValue(TimeOfDay.Instance);
+                return raw is float && (float)raw >= 0f && (float)raw < 0.75f;
+            }
+            catch (Exception) { return false; }
+        }
+
+        void PollStress(float now)
+        {
+            StartOfRound round = StartOfRound.Instance;
+            PlayerControllerB local = round == null ? null : round.localPlayerController;
+            bool active = stressEnabled.Value && round != null && round.shipHasLanded && local != null && local.isPlayerControlled && !local.isPlayerDead;
+            if (!stress.Scope(roundGeneration, local == null ? -1 : unchecked((int)local.playerClientId), active))
+            {
+                stressPeak = stressSum = stressWindowPeak = stressWindowStart = 0f;
+                stressSamples = stressWindowShocks = 0; stressPeakValid = stressChase = stressDamage = false;
+                nextStressPoll = now; nextStressReport = now + 15f;
+                if (stressEnabled.Value) { lastHealth = -1; damageUntil = -1f; }
+            }
+            if (!active || now < nextStressPoll) return;
+            nextStressPoll = now + 0.1f;
+            HorrorScale.MoodReading fear = ReadFear(round, local);
+            if (fear.Valid) { stressPeakValid = true; stressPeak = Math.Max(stressPeak, fear.Normalized); }
+            stress.Observe(now, fear.Valid, fear.Normalized, stressChase, stressDamage, stressHold.Value, stressShock.Value);
+        }
+
         void PublishSample(long nowMs, StartOfRound round, PlayerControllerB local, bool report, bool flush)
         {
             mood.SetConsent(report);
@@ -980,6 +1099,31 @@ namespace CEGACompany
             sample.ThreatActive = sample.NearbyEnemies > 0;
             sample.Chased = Chased(local);
             sample.RecentDamage = TookDamage(local);
+            stressChase = sample.Chased;
+            stressDamage = sample.RecentDamage;
+            if (stressEnabled.Value && roundLanded && alive && controlled)
+            {
+                float recovery = sample.NearbyPlayers > 0 ? stressTeam.Value : stressInside.Value;
+                if (local.isInHangarShipRoom) recovery = stressShip.Value;
+                else if (!local.isInsideFactory) recovery = StressDaylight() ? stressDay.Value : stressNight.Value;
+                stress.Observe(sample.SampleTime, fear.Valid, fear.Normalized, stressChase, stressDamage, stressHold.Value, stressShock.Value);
+                stress.Sample(sample.SampleTime, roundGeneration, playerId, true,
+                    stressPeakValid || fear.Valid, Math.Max(stressPeak, fear.Valid ? fear.Normalized : 0f),
+                    StressAccumulator.Bounded(recovery, 0f, 0.05f), stressChase || stressDamage, stressGain.Value);
+                stressPeak = 0f; stressPeakValid = false;
+                if (report) { stressSamples++; stressSum += stress.Value; stressWindowPeak = Math.Max(stressWindowPeak, stress.Value); }
+                if (report && sample.SampleTime >= nextStressReport)
+                {
+                    nextStressReport = sample.SampleTime + 15f;
+                    Logger.LogInfo("CEGA outcome: Stress.Window op=stress stage=sample stress=" + HorrorScale.Num5(stress.Value)
+                        + " start=" + HorrorScale.Num5(stressWindowStart) + " peak=" + HorrorScale.Num5(stressWindowPeak)
+                        + " mean=" + HorrorScale.Num5(stressSum / stressSamples) + " stressStage=" + stress.Stage
+                        + " samples=" + stressSamples + " shocks=" + (stress.Shocks - stressWindowShocks)
+                        + " fearValid=" + fear.Valid + " chased=" + stressChase + " recoveryHold=" + (sample.SampleTime < stress.RecoveryUntil));
+                    stressWindowStart = stress.Value; stressWindowShocks = stress.Shocks;
+                    stressSamples = 0; stressSum = 0f; stressWindowPeak = stress.Value;
+                }
+            }
             int count = mood.Service(nowMs, true, sample, true, moodLines, flush);
             if (!report) return;
             for (int i = 0; i < count; i++) if (moodLines[i] != null) Logger.LogInfo(moodLines[i]);
@@ -1192,8 +1336,7 @@ namespace CEGACompany
         bool CacheStep(StartOfRound round)
         {
             if (stepClip != null && stepGeneration == audioGeneration) return true;
-            if (Time.time < nextStepLook && stepsReason == "member_missing") return false;
-            if (Time.time < nextStepLook && stepClip != null) return true;
+            if (Time.time < nextStepLook) return stepClip != null && stepGeneration == audioGeneration;
             stepProbes++;
             nextStepLook = Time.time + (stepsReason == "member_missing" ? 60f : FootstepCatalog.ProbeDelay(stepProbes));
             if (catalogField == null) catalogField = typeof(StartOfRound).GetField(FootstepCatalog.CatalogMember, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
@@ -1226,6 +1369,14 @@ namespace CEGACompany
                         {
                             chosen = surfaceClipsField.GetValue(row) as AudioClip[];
                             if (chosen != null) for (int i = 0; i < chosen.Length; i++) if (chosen[i] != null) valid++;
+                            // Some surfaces have no clips; use another real game surface.
+                            for (int j = 0; valid == 0 && j < list.Length; j++)
+                            {
+                                object fallback = list.GetValue(j);
+                                if (fallback == null || !surfaceClipsField.DeclaringType.IsInstanceOfType(fallback)) continue;
+                                chosen = surfaceClipsField.GetValue(fallback) as AudioClip[];
+                                if (chosen != null) for (int k = 0; k < chosen.Length; k++) if (chosen[k] != null) valid++;
+                            }
                         }
                     }
                 }
@@ -1253,9 +1404,9 @@ namespace CEGACompany
 
         AudioClip ClipForPulse()
         {
-            if (stepClips == null || stepClips.Length == 0) return pulseClip;
+            if (stepClips == null || stepClips.Length == 0) return stepClip;
             int index = FootstepCatalog.Vary(stepClips.Length, series.Actual, horrorOp);
-            if (index < 0 || index >= stepClips.Length || stepClips[index] == null) return pulseClip != null ? pulseClip : stepClip;
+            if (index < 0 || index >= stepClips.Length || stepClips[index] == null) return stepClip;
             return stepClips[index];
         }
 
@@ -1285,6 +1436,7 @@ namespace CEGACompany
             ready[HorrorEvents.Ladder] = ladderClip != null;
             ready[HorrorEvents.Crowbar] = crowbarClip != null;
             ready[HorrorEvents.Breath] = breathClip != null;
+            for (int i = 0; i < horrorClips.Length; i++) ready[HorrorEvents.GirlLaugh + i] = HorrorReady(i);
             bool playerReady = HorrorEvents.ResourceReady(playerMesh != null && playerMesh.sharedMesh != null, playerMesh != null && playerMesh.GetComponent<MeshRenderer>() != null, playerMesh != null && playerMesh.GetComponent<MeshRenderer>() != null && playerMesh.GetComponent<MeshRenderer>().sharedMaterials != null);
             ready[HorrorEvents.Shadow] = playerReady;
             ready[HorrorEvents.Silhouette] = playerReady;
@@ -1411,6 +1563,7 @@ namespace CEGACompany
 
         AudioClip ClipFor(int id)
         {
+            if (MoodPolicy.IsVoiceHorror(id) || id == HorrorEvents.MetalScrape || id == HorrorEvents.Knocking) return PickHorrorClip(id - HorrorEvents.GirlLaugh);
             if (id == HorrorEvents.Footsteps || id == HorrorEvents.Run) return CacheStep(StartOfRound.Instance) ? ClipForPulse() : null;
             if (id == HorrorEvents.Door) return Door();
             if (id == HorrorEvents.Meow)
@@ -1724,9 +1877,14 @@ namespace CEGACompany
         {
             ReclaimIdle();
             AudioSource free = FindFree();
-            if (free != null) return free;
-            RepairVoices();
-            return FindFree();
+            if (free == null) { RepairVoices(); free = FindFree(); }
+            if (free != null)
+            {
+                free.spatialBlend = 1f;
+                free.panStereo = 0f;
+                free.pitch = 1f;
+            }
+            return free;
         }
 
         AudioSource FindFree()
@@ -1808,6 +1966,97 @@ namespace CEGACompany
             if (bait && volume > 1f) volume = 1f;
             source.volume = volume;
             source.PlayOneShot(clip, 1f);
+        }
+
+        bool HorrorReady(int group)
+        {
+            return horrorClips[group] != null && horrorClips[group].Length > 0;
+        }
+
+        AudioClip PickHorrorClip(int group)
+        {
+            if (!HorrorReady(group)) return null;
+            AudioClip[] clips = horrorClips[group];
+            int last = lastHorrorClip[group];
+            int index = clips.Length == 1 ? 0 : NextRoll() % (last < 0 ? clips.Length : clips.Length - 1);
+            if (clips.Length > 1 && last >= 0 && index >= last) index++;
+            lastHorrorClip[group] = index;
+            return clips[index];
+        }
+
+        void BuildHorrorSounds()
+        {
+            string[][] names = new string[][] {
+                new string[] { "GirlLaugh_01", "GirlLaugh_02", "GirlLaugh_05" },
+                new string[] { "PossessedLaugh_01" },
+                new string[] { "GirlCrying_01", "GirlCrying_02", "GirlCrying_03", "GirlCrying_04" },
+                new string[] { "Knocking_01" },
+                new string[] { "MetalScrape_01", "MetalScrape_03", "MetalScrape_07" }
+            };
+            for (int group = 0; group < names.Length; group++)
+            {
+                var loaded = new System.Collections.Generic.List<AudioClip>();
+                foreach (string name in names[group])
+                {
+                    try
+                    {
+                        using (var stream = typeof(UncannyPlugin).Assembly.GetManifestResourceStream("CEGA.Horror." + name + ".wav"))
+                        {
+                            if (stream == null) throw new System.IO.InvalidDataException("resource_missing");
+                            using (var reader = new System.IO.BinaryReader(stream))
+                            {
+                                if (reader.ReadUInt32() != 0x46464952) throw new System.IO.InvalidDataException("RIFF");
+                                reader.ReadUInt32();
+                                if (reader.ReadUInt32() != 0x45564157) throw new System.IO.InvalidDataException("WAVE");
+                                int rate = 0; int channels = 0; int bits = 0; int format = 0;
+                                byte[] data = null;
+                                while (stream.Position + 8 <= stream.Length)
+                                {
+                                    uint tag = reader.ReadUInt32();
+                                    uint size = reader.ReadUInt32();
+                                    long end = stream.Position + size;
+                                    if (end > stream.Length) throw new System.IO.InvalidDataException("chunk");
+                                    if (tag == 0x20746d66 && size >= 16)
+                                    {
+                                        format = reader.ReadUInt16(); channels = reader.ReadUInt16();
+                                        rate = reader.ReadInt32(); reader.ReadUInt32(); reader.ReadUInt16(); bits = reader.ReadUInt16();
+                                    }
+                                    else if (tag == 0x61746164 && size <= 4000000) data = reader.ReadBytes((int)size);
+                                    stream.Position = Math.Min(stream.Length, end + (size & 1));
+                                }
+                                if (format != 1 || (channels != 1 && channels != 2) || bits != 16 || rate != 44100 || data == null || data.Length == 0 || data.Length % (2 * channels) != 0)
+                                    throw new System.IO.InvalidDataException("PCM16 mono/stereo 44100 required");
+                                bool stereoKnock = group == HorrorEvents.Knocking - HorrorEvents.GirlLaugh;
+                                if (stereoKnock && channels != 2) throw new System.IO.InvalidDataException("Knocking requires stereo");
+                                int outputChannels = stereoKnock ? 2 : 1;
+                                float[] samples = new float[data.Length / (2 * channels)];
+                                for (int i = 0; i < samples.Length; i++)
+                                {
+                                    float sum = 0f;
+                                    for (int c = 0; c < channels; c++)
+                                    {
+                                        int offset = 2 * (i * channels + c);
+                                        sum += unchecked((short)(data[offset] | (data[offset+1] << 8))) / 32768f;
+                                    }
+                                    samples[i] = sum / channels;
+                                }
+                                if (stereoKnock)
+                                {
+                                    samples = new float[data.Length / 2];
+                                    for (int i = 0; i < samples.Length; i++) samples[i] = unchecked((short)(data[2*i] | (data[2*i+1] << 8))) / 32768f;
+                                }
+                                AudioClip clip = AudioClip.Create(name, samples.Length / outputChannels, outputChannels, rate, false);
+                                if (clip == null) throw new InvalidOperationException("clip_create");
+                                if (!clip.SetData(samples, 0)) { Destroy(clip); throw new InvalidOperationException("clip_data"); }
+                                loaded.Add(clip);
+                            }
+                        }
+                    }
+                    catch (Exception ex) { Logger.LogWarning("CEGA horror asset " + name + ": " + ex.Message); }
+                }
+                horrorClips[group] = loaded.ToArray();
+                Logger.LogInfo("CEGA horror group " + group + " loaded=" + loaded.Count + "/" + names[group].Length);
+            }
         }
 
         void BuildRig()
