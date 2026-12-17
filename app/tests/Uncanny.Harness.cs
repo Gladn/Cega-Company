@@ -24,8 +24,70 @@ static class UncannyHarness
         return query;
     }
 
+    static void StressEqual(StressAccumulator stress, float expected, string scenario)
+    {
+        Assert(Math.Abs(stress.Value - expected) < 0.00001f, "Stress: " + scenario + " expected=" + expected + " actual=" + stress.Value);
+    }
+
+    static void TestStress()
+    {
+        float[] fears = { 0f, 0.099f, 0.10f, 0.249f, 0.25f, 0.499f, 0.50f, 0.749f, 0.75f, 0.849f, 0.85f, 1f };
+        float[] rates = { 0f, 0f, 0.001f, 0.001f, 0.004f, 0.004f, 0.008f, 0.008f, 0.015f, 0.015f, 0.025f, 0.025f };
+        for (int i = 0; i < fears.Length; i++)
+        {
+            StressAccumulator a = new StressAccumulator();
+            a.Sample(0f, 1, 2, true, true, fears[i], 0f, false);
+            StressEqual(a, 0f, "first sample");
+            a.Sample(1f, 1, 2, true, true, fears[i], 0f, false);
+            StressEqual(a, rates[i], "fear boundary " + fears[i]);
+        }
+
+        StressAccumulator s = new StressAccumulator();
+        for (int t = 0; t <= 50; t++) s.Sample(t, 1, 2, true, true, 1f, 0f, false);
+        StressEqual(s, 1f, "upper clamp");
+        s.Sample(51f, 1, 2, true, true, 0f, 0.01f, true);
+        StressEqual(s, 1f, "threat blocks recovery");
+        s.Sample(52f, 1, 2, true, true, 0f, 0.01f, false);
+        StressEqual(s, 0.99f, "safe recovery");
+        s.Sample(53f, 1, 2, true, false, 0f, 0.01f, false);
+        StressEqual(s, 0.99f, "missing fear freezes value");
+        float[] invalid = { float.NaN, float.PositiveInfinity, float.NegativeInfinity, -0.1f, 1.1f };
+        for (int i = 0; i < invalid.Length; i++)
+        {
+            s.Sample(54f + i, 1, 2, true, true, invalid[i], 0.01f, false);
+            StressEqual(s, 0.99f, "invalid fear");
+        }
+        s.Sample(58f, 1, 2, true, true, 0f, 0.01f, false);
+        StressEqual(s, 0.99f, "duplicate timestamp");
+        s.Sample(62f, 1, 2, true, true, 0f, 0.01f, false);
+        StressEqual(s, 0.99f, "long gap ignored");
+        s.Sample(64f, 1, 2, true, true, 0f, 0.01f, false);
+        StressEqual(s, 0.97f, "two second boundary");
+        s.Sample(65f, 1, 2, true, true, 0f, 1f, false);
+        StressEqual(s, 0f, "lower clamp");
+
+        s.Sample(66f, 1, 2, true, true, 1f, 0f, false);
+        StressEqual(s, 0.025f, "accumulation resumes");
+        s.Sample(67f, 2, 2, true, true, 1f, 0f, false);
+        StressEqual(s, 0f, "round reset");
+        s.Sample(68f, 2, 2, true, true, 1f, 0f, false);
+        s.Sample(69f, 2, 3, true, true, 1f, 0f, false);
+        StressEqual(s, 0f, "player reset");
+        s.Sample(70f, 2, 3, true, true, 1f, 0f, false);
+        s.Sample(71f, 2, 3, false, true, 1f, 0f, false);
+        StressEqual(s, 0f, "inactive reset");
+        s.Sample(72f, 2, 3, true, true, 1f, 0f, false);
+        StressEqual(s, 0f, "reactivation baseline");
+        s.Sample(73f, 2, 3, true, true, 1f, 0f, false);
+        s.Reset();
+        StressEqual(s, 0f, "explicit reset");
+        s.Sample(74f, 2, 3, true, true, 1f, 0f, false);
+        StressEqual(s, 0f, "reset clears clock");
+    }
+
     static void Main()
     {
+        TestStress();
         Assert(Math.Abs(HorrorScale.Blend(1f, 0f) - 0.75f) < 0.001f, "Blend weights");
         Assert(HorrorScale.Blend(-1f, 0.4f) == 0.4f, "Fear alone");
         Assert(HorrorScale.Blend(0.4f, -1f) == 0.4f, "Insanity alone");
