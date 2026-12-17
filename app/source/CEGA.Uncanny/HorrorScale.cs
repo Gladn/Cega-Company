@@ -272,7 +272,7 @@ namespace CEGACompany
 
         public static int Channel(int id)
         {
-            if (id == HorrorEvents.Run || id == HorrorEvents.Breath) return 1;
+            if (id == HorrorEvents.Run || id == HorrorEvents.Breath || (id >= HorrorEvents.GirlLaugh && id <= HorrorEvents.Crying)) return 1;
             if (HorrorEvents.Visual(id)) return 2;
             if (id >= 0 && id < HorrorEvents.Count) return 0;
             return -1;
@@ -280,6 +280,11 @@ namespace CEGACompany
 
         public static float MinInsanity(int id)
         {
+            if (id == HorrorEvents.GirlLaugh) return 0.60f;
+            if (id == HorrorEvents.Whisper) return 0.45f;
+            if (id == HorrorEvents.Crying) return 0.70f;
+            if (id == HorrorEvents.Knocking) return 0.25f;
+            if (id == HorrorEvents.MetalScrape) return 0.35f;
             if (id == HorrorEvents.Meow) return 0.25f;
             if (id == HorrorEvents.Run || id == HorrorEvents.Flash) return 0.35f;
             if (id == HorrorEvents.Radio) return 0.45f;
@@ -296,6 +301,7 @@ namespace CEGACompany
 
         public static float Cooldown(int id)
         {
+            if (id >= HorrorEvents.GirlLaugh && id <= HorrorEvents.Crying) return 45f;
             if (id == HorrorEvents.Footsteps) return 20f;
             if (id == HorrorEvents.Run) return 35f;
             if (id == HorrorEvents.Monster) return 45f;
@@ -1358,27 +1364,32 @@ namespace CEGACompany
         public const int Item = 13;
         public const int Employee = 14;
         public const int Vanish = 15;
-        public const int Count = 16;
+        public const int GirlLaugh = 16;
+        public const int Whisper = 17;
+        public const int Crying = 18;
+        public const int Knocking = 19;
+        public const int MetalScrape = 20;
+        public const int Count = 21;
 
         static readonly float[] minimum = new float[]
         {
             0.20f, 0.20f, 0.20f, 0.20f, 0.20f, 0.20f, 0.20f, 0.20f, 0.20f, 0.20f,
-            0.40f, 0.40f, 0.60f, 0.60f, 0.70f, 0.80f
+            0.40f, 0.40f, 0.60f, 0.60f, 0.70f, 0.80f, 0.60f, 0.45f, 0.70f, 0.25f, 0.35f
         };
         static readonly bool[] visual = new bool[]
         {
             false, false, false, false, false, false, false, false, false, false,
-            true, true, true, true, true, true
+            true, true, true, true, true, true, false, false, false, false, false
         };
         static readonly float[] lifeMin = new float[]
         {
             0.4f, 0.6f, 0.5f, 0.4f, 0.3f, 0.2f, 0.4f, 0.5f, 0.4f, 0.8f,
-            0.3f, 0.5f, 0.8f, 2f, 2f, 0.2f
+            0.3f, 0.5f, 0.8f, 2f, 2f, 0.2f, 2f, 2f, 3f, 1f, 2f
         };
         static readonly float[] lifeMax = new float[]
         {
             0.8f, 1.2f, 0.9f, 0.8f, 0.6f, 0.4f, 0.8f, 0.9f, 0.7f, 1.4f,
-            0.8f, 1.5f, 2.5f, 5f, 5f, 1f
+            0.8f, 1.5f, 2.5f, 5f, 5f, 1f, 3f, 3f, 4f, 2f, 3f
         };
 
         public static bool Visual(int id)
@@ -1437,6 +1448,11 @@ namespace CEGACompany
             if (id == Ladder) return "Ladder";
             if (id == Crowbar) return "Crowbar";
             if (id == Breath) return "Breath";
+            if (id == GirlLaugh) return "GirlLaugh";
+            if (id == Whisper) return "Whisper";
+            if (id == Crying) return "Crying";
+            if (id == Knocking) return "Knocking";
+            if (id == MetalScrape) return "MetalScrape";
             return "Visual";
         }
 
@@ -1451,6 +1467,7 @@ namespace CEGACompany
             if (id == Ladder) return "ladder";
             if (id == Crowbar) return "tool_hit";
             if (id == Breath) return "breath";
+            if (id >= GirlLaugh && id < Count) return "procedural_audio";
             return "render_copy";
         }
 
@@ -1466,6 +1483,7 @@ namespace CEGACompany
             if (id == Ladder) return "ladder";
             if (id == Crowbar) return "crowbar";
             if (id == Breath) return "breath";
+            if (id >= GirlLaugh && id < Count) return EffectName(id);
             return "audio";
         }
 
