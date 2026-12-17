@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.bodycamspectator", "CEGA Spectator BodyCam", "1.1.0")]
+    [BepInPlugin("cega.company.bodycamspectator", "CEGA Spectator BodyCam", "1.2.0")]
     [BepInDependency("Zaggy1024.OpenBodyCams", BepInDependency.DependencyFlags.HardDependency)]
     public sealed class SpectatorBodyCam : BaseUnityPlugin
     {
@@ -25,9 +25,14 @@ namespace CEGACompany
         private static FieldInfo main;
         private static PropertyInfo force, invalid, target;
         private static MethodInfo powered;
+        private static FieldInfo cameraField;
+        private static PropertyInfo cameraProperty, blanked, status;
+        private static MethodInfo setTarget;
+        private static BepInEx.Configuration.ConfigEntry<bool> fallback;
         private void Awake()
         {
             instance = this;
+            fallback = Config.Bind("Recovery", "UseSpectatorFallback", true, "Use spectator view when the selected feed is the dead local player or missing.");
             Type body = AccessTools.TypeByName("OpenBodyCams.BodyCamComponent");
             Type ship = AccessTools.TypeByName("OpenBodyCams.ShipObjects");
             if (body == null || ship == null) return;
@@ -36,6 +41,11 @@ namespace CEGACompany
             invalid = AccessTools.Property(body, "ForceTargetInvalid");
             target = AccessTools.Property(body, "CurrentTarget");
             powered = AccessTools.Method(body, "IsScreenPowered", Type.EmptyTypes);
+            cameraField = AccessTools.Field(body, "Camera");
+            cameraProperty = AccessTools.Property(body, "Camera");
+            blanked = AccessTools.Property(body, "IsBlanked");
+            status = AccessTools.Property(body, "CameraStatus");
+            setTarget = AccessTools.Method(body, "SetTargetToTransform", new Type[] { typeof(Transform) });
             MethodInfo late = AccessTools.Method(body, "LateUpdate", Type.EmptyTypes);
             if (main == null || force == null || invalid == null || target == null || powered == null || late == null)
             {
@@ -48,7 +58,7 @@ namespace CEGACompany
                 h.Patch(late, prefix: new HarmonyMethod(typeof(SpectatorBodyCam), "BeforeRender"),
                     postfix: new HarmonyMethod(typeof(SpectatorBodyCam), "AfterRender"));
                 patcher = h;
-                Logger.LogInfo("CEGA BodyCam 1.1: observer render gate active; stock target and power preserved.");
+                Logger.LogInfo("CEGA BodyCam 1.2: observer recovery and camera diagnostics active.");
             }
             catch (Exception ex) { h.UnpatchSelf(); Logger.LogError(ex.ToString()); }
         }
@@ -66,6 +76,21 @@ namespace CEGACompany
             {
                 var round = StartOfRound.Instance;
                 // Observer death is independent of the selected stock feed.
+                if (fallback.Value && setTarget != null && round != null && round.localPlayerController != null &&
+                    round.localPlayerController.isPlayerDead && round.spectateCamera != null &&
+                    round.spectateCamera.isActiveAndEnabled && (bool)powered.Invoke(__instance, null))
+                {
+                    var current = target.GetValue(__instance, null) as Transform;
+                    // Solo only: do not override a surviving teammate or radar booster in multiplayer.
+                    var players = round.allPlayerScripts;
+                    bool solo = players != null;
+                    if (players != null)
+                        foreach (var player in players)
+                            if (player != null && player != round.localPlayerController && player.isPlayerControlled)
+                                solo = false;
+                    if (solo && current != round.spectateCamera.transform)
+                        setTarget.Invoke(__instance, new object[] { round.spectateCamera.transform });
+                }
                 bool allow = round != null && round.localPlayerController != null &&
                     round.localPlayerController.isPlayerDead &&
                     (bool)powered.Invoke(__instance, null) &&
@@ -98,9 +123,21 @@ namespace CEGACompany
                     powered.Invoke(__instance, null) + " force=" + force.GetValue(__instance, null) +
                     " invalid=" + invalid.GetValue(__instance, null) +
                     " targetPresent=" + (target.GetValue(__instance, null) as Transform != null) +
-                    " owned=" + state.Owned);
+                    " owned=" + state.Owned + " " + DescribeCamera(__instance));
             }
             catch (Exception ex) { ReportError(state, ex); }
+        }
+        private static string DescribeCamera(object receiver)
+        {
+            var cam = (cameraProperty != null ? cameraProperty.GetValue(receiver, null) :
+                cameraField != null ? cameraField.GetValue(receiver) : null) as Camera;
+            if (cam == null) return "cameraMissing=true";
+            var texture = cam.targetTexture;
+            return "cameraEnabled=" + cam.enabled + " cameraActive=" + cam.isActiveAndEnabled +
+                " mask=" + cam.cullingMask + " texturePresent=" + (texture != null) +
+                " textureCreated=" + (texture != null && texture.IsCreated()) +
+                " blanked=" + (blanked == null ? "unknown" : Convert.ToString(blanked.GetValue(receiver, null))) +
+                " status=" + (status == null ? "unknown" : Convert.ToString(status.GetValue(receiver, null)));
         }
         private static void ReportError(FeedState state, Exception ex)
         {
