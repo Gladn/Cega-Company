@@ -31,6 +31,9 @@ try {
         'SetMonitorMaterial')) {
         if ($source.Contains($forbidden)) { throw "Spectator bridge must not patch rendering: $forbidden" }
     }
+    if ($source.Contains('radar.isScreenOn')) {
+        throw 'Spectator bridge references nonexistent v81 ManualCameraRenderer.isScreenOn.'
+    }
     foreach ($required in @('SetTargetToTransform','ForceEnableCamera','SetScreenPowered',
         'ForceTargetInvalid','CurrentTarget','SyncBodyCamToRadarMap')) {
         if (!$source.Contains($required)) { throw "Spectator bridge API missing: $required" }
