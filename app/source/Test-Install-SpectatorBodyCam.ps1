@@ -11,9 +11,8 @@ $core = Join-Path $game 'BepInEx\core'
 $plugins = Join-Path $game 'BepInEx\plugins'
 $managed = Join-Path $game 'Lethal Company_Data\Managed'
 if (!(Test-Path -LiteralPath $plugins -PathType Container)) { throw 'BepInEx plugins not installed.' }
-if (@(Get-ChildItem -LiteralPath $plugins -Recurse -File -Filter 'OpenBodyCams.dll').Count -ne 1) {
-    throw 'Expected exactly one stock OpenBodyCams.dll in the installed game.'
-}
+$stock = @(Get-ChildItem -LiteralPath $plugins -Recurse -File -Filter 'OpenBodyCams.dll')
+$stockMoved = @()
 if (@(Get-ChildItem -LiteralPath $plugins -Recurse -File -Filter 'CEGABodyCam.dll').Count) {
     throw 'Remove old CEGA Body Cam render-patching DLL before this test.'
 }
@@ -62,10 +61,17 @@ try {
         $oldSaved = $true
     }
     try {
+        foreach ($dll in $stock) {
+            $saved = Join-Path ($backup + '-stock') ([guid]::NewGuid().ToString('N') + '-OpenBodyCams.dll')
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $saved) | Out-Null
+            Move-Item -LiteralPath $dll.FullName -Destination $saved -ErrorAction Stop
+            $stockMoved += @{ Original = $dll.FullName; Saved = $saved }
+        }
         Move-Item -LiteralPath $stage -Destination $target -ErrorAction Stop
         $installed = $true
     }
     catch {
+        foreach ($entry in $stockMoved) { Move-Item -LiteralPath $entry.Saved -Destination $entry.Original -ErrorAction Stop }
         if ($oldSaved -and !(Test-Path -LiteralPath $target)) {
             Move-Item -LiteralPath $backup -Destination $target -ErrorAction Stop
         }
@@ -73,7 +79,8 @@ try {
     }
     Write-Host "INSTALLED TEST BRIDGE: $target" -ForegroundColor Green
     if ($oldSaved) { Write-Host "Previous test bridge backup: $backup" }
-    Write-Host 'No game version, settings, stock OpenBodyCams DLL or other plugins were changed.'
+    foreach ($entry in $stockMoved) { Write-Host "Stock backup: $($entry.Saved) -> $($entry.Original)" }
+    Write-Host 'Standalone CEGA installed; stock OpenBodyCams DLLs backed up outside game.'
     Write-Host 'TEST: die while playing solo, then spectate while crew is alive, then respawn.'
 }
 finally {
