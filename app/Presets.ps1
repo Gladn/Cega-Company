@@ -26,7 +26,7 @@
         'config\com.github.biodiversitylc.Biodiversity.cfg',
         'plugins\CEGARussianFont\CEGARussianFont.dll',
         'config\FlipMods.BetterStamina.cfg',
-        'config\Zaggy1024.OpenBodyCams.cfg',
+        'config\cega.company.bodycamspectator.cfg',
         'config\mrgrm7.LethalCasino.cfg',
         'config\cega.company.backgroundmusic.cfg',
         'config\LightBat.cfg',

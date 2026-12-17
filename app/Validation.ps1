@@ -66,9 +66,11 @@ function Assert-CegaBuild([string]$BepRoot, [string[]]$PackageIds) {
         'plugins\CEGACompany\CEGACompany.dll',
         'plugins\CEGACompany\cega-company.png',
         'config\TestAccount666.GoodItemScan.cfg',
-        'config\Zaggy1024.OpenBodyCams.cfg'
+        'config\cega.company.bodycamspectator.cfg',
+        'plugins\CEGASpectatorBodyCam\CEGASpectatorBodyCam.dll'
     )
-    # Stock OpenBodyCams is the sole camera implementation in this rollback candidate.
+    # Standalone CEGA is the sole camera implementation.
+    if (@(Get-ChildItem -LiteralPath (Join-Path $BepRoot 'plugins') -Filter 'OpenBodyCams.dll' -Recurse -File).Count) { throw 'Stock camera must not be packaged.' }
     $retired = @(Get-ChildItem -LiteralPath (Join-Path $BepRoot 'plugins') -Filter 'CEGABodyCam.dll' -Recurse -File -ErrorAction SilentlyContinue)
     if ($retired.Count -gt 0) { throw 'Retired CEGA Body Cam DLL must not be packaged.' }
     foreach ($relative in $newFiles) {
@@ -211,7 +213,7 @@ function Assert-CegaBuild([string]$BepRoot, [string[]]$PackageIds) {
         'TestAccount666.ShipWindows.cfg' = @('VanillaMode = false','5. Move Posters = false')
         'CelestialTint.cfg' = @('VanillaMode = false','ShipDoorAccess = false')
         'MelanieMelicious.furniturePack0.cfg' = @('Enable Fire Exit = false','Tree Items Chance = 0','XMAS Tree Ornament Influence = 0')
-        'Zaggy1024.OpenBodyCams.cfg' = @('HorizontalResolution = 320','Framerate = 20','RenderDistance = 25','DisableCameraWhileTargetIsOnShip = false','DisplayOriginalScreenWhenDisabled = true','Enabled = false','FixMaskedConversionForClients = true')
+        'cega.company.bodycamspectator.cfg' = @('Resolution = 320','Framerate = 20','RenderDistance = 25')
         'TestAccount666.GoodItemScan.cfg' = @('Scan Node Delay = 0','Use Cache = true','Always Rescan = false','Scan Nodes Hard Limit = 60','Update Scan Node Text = false','Total Add Wait Multiplier = 20','Scan Node Update Timer = 0.6','SCRAP Appear Animation Speed = 1.0','SCRAP Disappear Animation Speed = 1.0')
         'FlipMods.BetterStamina.cfg' = @('CarryWeightPenaltyMultiplier = 0.65','IdleStaminaRegenMultiplier = 1.25','WalkStaminaRegenMultiplier = 1.1','SprintStaminaConsumptionMultiplier = 0.85','JumpStaminaConsumptionMultiplier = 0.85')
     }

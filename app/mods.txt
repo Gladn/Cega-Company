@@ -11,7 +11,6 @@ Jordo-NeedyCats-1.2.5
 etherealemil-UsualScrap-2.1.1
 TheFluff-FairAI-1.6.1
 TestAccount666-ShipWindows-2.11.1
-Zaggy1024-OpenBodyCams-3.0.13
 zealsprince-Locker-1.6.3
 TwinDimensionalProductions-CoilHeadStare-1.1.0
 AudioKnight-StarlancerMoons-4.0.1

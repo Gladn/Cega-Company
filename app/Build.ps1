@@ -420,6 +420,7 @@ function Build {
                 }
             }
         }
+        & (Join-Path $base 'source\Build-SpectatorBodyCam.ps1') -GamePath $script:targetGame -BepRoot (Join-Path $game 'BepInEx')
         Apply-CegaPresets (Join-Path $game 'BepInEx')
         $soundPack = Join-Path $game 'BepInEx/plugins/LethalResonance-LETHALRESONANCE/LethalResonance/sound_pack.json'
         $soundText = Get-Content -LiteralPath $soundPack -Raw
