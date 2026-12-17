@@ -6,7 +6,7 @@ using UnityEngine.Rendering;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.bodycamspectator", "CEGA Spectator BodyCam", "1.5.0")]
+    [BepInPlugin("cega.company.bodycamspectator", "CEGA Spectator BodyCam", "1.6.0")]
     [BepInDependency("Zaggy1024.OpenBodyCams", BepInDependency.DependencyFlags.HardDependency)]
     public sealed class SpectatorBodyCam : BaseUnityPlugin
     {
@@ -24,6 +24,10 @@ namespace CEGACompany
         private static float nextError;
         private int frames;
         private Camera observed;
+        private float nextSample;
+        private bool pending;
+        private bool disposed;
+        private static readonly string[] Slots = { "_BaseColorMap", "_EmissiveColorMap", "_MainTex" };
         private void Awake()
         {
             const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
@@ -53,9 +57,10 @@ namespace CEGACompany
             }
             else Logger.LogWarning("CEGA render hook unavailable; stock behavior retained");
             RenderPipelineManager.endCameraRendering += CountFrame;
-            Logger.LogInfo("CEGA BodyCam 1.5: scoped ghost render permission and status diagnostics.");
+            Logger.LogInfo("CEGA BodyCam 1.6: read-only pixel, pose and material diagnostics.");
         }
         private void OnDestroy() {
+            disposed = true;
             RenderPipelineManager.endCameraRendering -= CountFrame;
             if (harmony != null) harmony.UnpatchSelf();
             instance = null;
@@ -106,6 +111,58 @@ namespace CEGACompany
         {
             if (observed != null && cam == observed) frames++;
         }
+        private void Sample(Camera cam, object receiver)
+        {
+            var round = StartOfRound.Instance;
+            var local = round == null ? null : round.localPlayerController;
+            bool dead = local != null && local.isPlayerDead;
+            var t = target == null ? null : target.GetValue(receiver, null) as Transform;
+            string label = "dead=" + dead + " target=" + (t == null ? "null" : t.name);
+            Logger.LogInfo("CEGA pose " + label + " position=" + cam.transform.position +
+                " rotation=" + cam.transform.rotation + " mask=" + cam.cullingMask +
+                " near=" + cam.nearClipPlane + " far=" + cam.farClipPlane +
+                " targetPosition=" + (t == null ? "null" : t.position.ToString()));
+            var hdType = HarmonyLib.AccessTools.TypeByName("UnityEngine.Rendering.HighDefinition.HDAdditionalCameraData");
+            if (hdType != null)
+            {
+                var hd = cam.GetComponent(hdType);
+                if (hd != null)
+                    foreach (string key in new string[] { "volumeLayerMask", "clearColorMode", "customRenderingSettings", "backgroundColorHDR" })
+                    {
+                        var p = hdType.GetProperty(key);
+                        if (p != null) Logger.LogInfo("CEGA HDRP " + label + " " + key + "=" + p.GetValue(hd, null));
+                    }
+            }
+            if (pending || !SystemInfo.supportsAsyncGPUReadback) return;
+            pending = true;
+            try
+            {
+                AsyncGPUReadback.Request(cam.targetTexture, 0, TextureFormat.RGBA32, request =>
+                {
+                    pending = false;
+                    if (disposed) return;
+                    if (request.hasError) { Logger.LogWarning("CEGA pixels readback failed " + label); return; }
+                    try
+                    {
+                        var data = request.GetData<Color32>();
+                        int count = 0, dark = 0, peak = 0;
+                        int step = Math.Max(1, data.Length / 4096);
+                        for (int i = 0; i < data.Length; i += step)
+                        {
+                            var pixel = data[i];
+                            int value = Math.Max(pixel.r, Math.Max(pixel.g, pixel.b));
+                            if (value <= 4) dark++;
+                            if (value > peak) peak = value;
+                            count++;
+                        }
+                        Logger.LogInfo("CEGA pixels " + label + " samples=" + count +
+                            " dark=" + dark + " peak=" + peak);
+                    }
+                    catch (Exception ex) { Logger.LogWarning("CEGA pixels " + ex.Message); }
+                });
+            }
+            catch { pending = false; throw; }
+        }
         private void LateUpdate()
         {
             if (Time.unscaledTime < next) return;
@@ -125,25 +182,25 @@ namespace CEGACompany
                 if (renderer == null) return;
                 bool on = (bool)powered.Invoke(receiver, null);
                 bool blocked = (bool)blanked.GetValue(receiver, null);
-                // Only repair a missing or stale texture on a material already using a render target.
-                // Never replace shaders, off/blank materials, camera targets or camera enabled state.
-                var materials = renderer.materials;
+                // Read-only inspection: never modify unrelated ship monitor materials.
+                var materials = renderer.sharedMaterials;
                 int repaired = 0;
-                foreach (var material in materials)
+                for (int index = 0; index < materials.Length; index++)
                 {
+                    var material = materials[index];
                     if (material == null) continue;
-                    foreach (string slot in new string[] { "_BaseColorMap", "_EmissiveColorMap", "_MainTex" })
+                    foreach (string slot in Slots)
                     {
                         if (!material.HasProperty(slot)) continue;
                         var existing = material.GetTexture(slot);
-                        if (on && !blocked && rendered > 0 && existing is RenderTexture && existing != cam.targetTexture)
-                        {
-                            material.SetTexture(slot, cam.targetTexture);
-                            repaired++;
-                        }
-                        Logger.LogInfo("CEGA monitor slot=" + slot + " texture=" +
+                        Logger.LogInfo("CEGA monitor renderer=" + renderer.name + " index=" + index + " material=" + material.name + " slot=" + slot + " texture=" +
                             (existing == null ? "null" : existing.name) + " matches=" + (existing == cam.targetTexture));
                     }
+                }
+                if (rendered > 0 && on && !blocked && Time.unscaledTime >= nextSample)
+                {
+                    nextSample = Time.unscaledTime + 5f;
+                    Sample(cam, receiver);
                 }
                 Logger.LogInfo("CEGA monitor frames=" + rendered + " powered=" + on + " blanked=" + blocked + " repaired=" + repaired);
             }
