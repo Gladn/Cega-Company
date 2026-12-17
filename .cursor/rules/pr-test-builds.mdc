@@ -8,5 +8,5 @@ alwaysApply: true
 - A test build is the pull-request branch or the Gameplay artifact `CEGA-pr-<number>`. It is not a GitHub Release and not `main`.
 - Upload that archive only from `pull_request`. Do not upload it on push or workflow_dispatch, and do not pass it to `gh release create`.
 - `RUN-<FEATURE>-TEST.cmd` and its `Test-*.ps1` stay on the PR branch. They may replace one plugin DLL, keep a backup, and start the game only when the player runs the launcher.
-- Delete those files before merging. `Publish-Release.ps1` rejects them on the release tree. `New-Release.ps1` rejects them inside the ZIP.
+- Delete those files before merging. `Publish-Release.ps1` rejects `RUN-*-TEST.cmd` and a root `Test-*.ps1`. `New-Release.ps1` rejects those same files inside the ZIP. Scripts under `app/source` stay.
 - Do not call a test launcher from `Build.ps1`, CI on `main`, or the release scripts.

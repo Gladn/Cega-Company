@@ -22,6 +22,8 @@ try {
     $target=Join-Path $stage 'app'
     New-Item -ItemType Directory -Path $target | Out-Null
     foreach ($name in $runtime) { Copy-Item -LiteralPath (Join-Path $payload $name) -Destination (Join-Path $target $name) -Recurse -Force -ErrorAction Stop }
+    Get-ChildItem -LiteralPath (Join-Path $target 'source\CEGA.Uncanny\Audio\Horror') -Filter *.wav -File -ErrorAction SilentlyContinue | Remove-Item -Force
+    # Horror clips ship inside CEGAUncanny.dll. Loose wav files are source for that build, not release audio.
     if (!$PowerShellOnly) {
         $repoRoot = if ((Split-Path -Leaf $payload) -eq 'app') { Split-Path -Parent $payload } else { $payload }
         $cliProject = Join-Path $repoRoot 'installer\src\CEGA.Cli\CEGA.Cli.csproj'
@@ -45,7 +47,7 @@ try {
     $files=@(Get-ChildItem -LiteralPath $stage -Recurse -File -Force)
     $leaked=@($files | Where-Object {
         $relative=$_.FullName.Substring($stage.Length+1).Replace('\','/')
-        $relative -match '(^|/)RUN-[^/]*-TEST\.cmd$' -or ($relative -match '(^|/)Test-[^/]+\.ps1$' -and $relative -notmatch '^app/tests/')
+        $relative -match '(^|/)RUN-[^/]*-TEST\.cmd$' -or $relative -match '^Test-[^/]+\.ps1$' -or $relative -match '^app/Test-[^/]+\.ps1$'
     })
     if ($leaked.Count) { throw 'Test launchers cannot be packed into a release ZIP.' }
     $entries=@($files | Sort-Object FullName | ForEach-Object { [ordered]@{path=$_.FullName.Substring($stage.Length+1).Replace('\','/');sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()} })
