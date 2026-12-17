@@ -1,0 +1,106 @@
+[
+  {
+    "file": "GirlLaugh_01.wav",
+    "source": "342838__tuhinpaul__young-girls-giggling-and-laughing.wav",
+    "start": 0.0,
+    "end": 3.233,
+    "duration": 3.233,
+    "gain": 4.0
+  },
+  {
+    "file": "GirlLaugh_02.wav",
+    "source": "342838__tuhinpaul__young-girls-giggling-and-laughing.wav",
+    "start": 3.233,
+    "end": 6.655,
+    "duration": 3.423,
+    "gain": 4.0
+  },
+  {
+    "file": "GirlLaugh_03.wav",
+    "source": "342838__tuhinpaul__young-girls-giggling-and-laughing.wav",
+    "start": 6.655,
+    "end": 9.578,
+    "duration": 2.923,
+    "gain": 4.0
+  },
+  {
+    "file": "GirlLaugh_04.wav",
+    "source": "342838__tuhinpaul__young-girls-giggling-and-laughing.wav",
+    "start": 9.578,
+    "end": 12.64,
+    "duration": 3.063,
+    "gain": 4.0
+  },
+  {
+    "file": "GirlLaugh_05.wav",
+    "source": "342838__tuhinpaul__young-girls-giggling-and-laughing.wav",
+    "start": 12.64,
+    "end": 15.963,
+    "duration": 3.322,
+    "gain": 3.561
+  },
+  {
+    "file": "PossessedLaugh_01.wav",
+    "source": "559107__agenta1cr__possessed-laugh.wav",
+    "start": 0.0,
+    "end": 4.809,
+    "duration": 4.809,
+    "gain": 0.96
+  },
+  {
+    "file": "GirlCrying_01.wav",
+    "source": "218184__mvvoiceacting__girl-crying.wav",
+    "start": 0.0,
+    "end": 4.949,
+    "duration": 4.949,
+    "gain": 4.0
+  },
+  {
+    "file": "GirlCrying_02.wav",
+    "source": "218184__mvvoiceacting__girl-crying.wav",
+    "start": 4.949,
+    "end": 10.098,
+    "duration": 5.149,
+    "gain": 4.0
+  },
+  {
+    "file": "GirlCrying_03.wav",
+    "source": "218184__mvvoiceacting__girl-crying.wav",
+    "start": 10.098,
+    "end": 14.987,
+    "duration": 4.889,
+    "gain": 4.0
+  },
+  {
+    "file": "GirlCrying_04.wav",
+    "source": "218184__mvvoiceacting__girl-crying.wav",
+    "start": 14.987,
+    "end": 20.056,
+    "duration": 5.069,
+    "gain": 4.0
+  },
+  {
+    "file": "GirlCrying_05.wav",
+    "source": "218184__mvvoiceacting__girl-crying.wav",
+    "start": 20.056,
+    "end": 25.095,
+    "duration": 5.039,
+    "gain": 4.0
+  },
+  {
+    "file": "GirlCrying_06.wav",
+    "source": "218184__mvvoiceacting__girl-crying.wav",
+    "start": 25.095,
+    "end": 29.804,
+    "duration": 4.709,
+    "gain": 4.0
+  },
+  {
+    "file": "GirlCrying_07.wav",
+    "source": "218184__mvvoiceacting__girl-crying.wav",
+    "start": 29.804,
+    "end": 34.783,
+    "duration": 4.979,
+    "gain": 4.0
+  }
+]
