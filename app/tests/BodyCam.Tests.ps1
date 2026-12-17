@@ -9,10 +9,11 @@ $exe=Join-Path $fixture 'BodyCam.exe'
 if ($LASTEXITCODE -ne 0) { throw 'Body cam fixture compilation failed.' }
 & $exe
 if ($LASTEXITCODE -ne 0) { throw 'Body cam fixture failed.' }
-$camera=Get-Content -LiteralPath (Join-Path $ReleaseRoot 'extras/BepInEx/config/Zaggy1024.OpenBodyCams.cfg') -Raw -Encoding UTF8
-foreach ($line in @('DisableCameraWhileTargetIsOnShip = false','Enabled = false','Price = 0','FixMaskedConversionForClients = true','GeneralImprovementsBetterMonitorIndex = 0','LastConfigVersion = 3.0.13')) {
+$camera=Get-Content -LiteralPath (Join-Path $ReleaseRoot 'extras/BepInEx/config/cega.company.bodycamspectator.cfg') -Raw -Encoding UTF8
+foreach ($line in @('EnableCamera = true','DisableCameraWhileTargetIsOnShip = false','Resolution = 320','Framerate = 20','RenderDistance = 25')) {
     if ($camera -notmatch ('(?m)^'+[regex]::Escape($line)+'\s*$')) { throw "Body cam preset missing: $line" }
 }
+if (Test-Path -LiteralPath (Join-Path $ReleaseRoot 'extras/BepInEx/config/Zaggy1024.OpenBodyCams.cfg')) { throw 'Stock OpenBodyCams config is still packaged.' }
 $configuration=Get-Content -LiteralPath (Join-Path $ReleaseRoot 'CONFIGURATION.md') -Raw -Encoding UTF8
 if ($configuration -notmatch 'ShipUpgrade Enabled = false') { throw 'CONFIGURATION.md does not say the antenna is disabled.' }
 if ($configuration -notmatch 'DisableCameraWhileTargetIsOnShip = false') { throw 'CONFIGURATION.md still turns the body cam off on the ship.' }
