@@ -21,7 +21,7 @@ foreach ($dll in @('BepInEx.dll', '0Harmony.dll')) {
     if (!(Test-Path -LiteralPath (Join-Path $core $dll))) { throw "Required BepInEx reference missing: $dll" }
 }
 $refs = @('mscorlib.dll', 'netstandard.dll','System.dll','System.Core.dll',
-          'UnityEngine.dll','UnityEngine.CoreModule.dll','Unity.Netcode.Runtime.dll','Assembly-CSharp.dll') |
+          'UnityEngine.dll','UnityEngine.CoreModule.dll','UnityEngine.IMGUIModule.dll','UnityEngine.InputLegacyModule.dll','Unity.Netcode.Runtime.dll','Assembly-CSharp.dll') |
     ForEach-Object {
         $p = Join-Path $managed $_
         if (!(Test-Path -LiteralPath $p)) { throw "Required game reference missing: $p" }
