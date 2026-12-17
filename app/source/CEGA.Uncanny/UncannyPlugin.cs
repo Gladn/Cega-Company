@@ -293,7 +293,7 @@ namespace CEGACompany
                 {
                     try
                     {
-                        Play(pulseSource, nextClip, 0.35f, false);
+                        Play(pulseSource, nextClip, 0.75f, false);
                         series.NotePlayback(true, now);
                         int slot = VoiceSlot(pulseSource);
                         if (leases != null) leases.NotePlay(slot, audioGeneration);
@@ -552,7 +552,7 @@ namespace CEGACompany
             source.transform.SetParent(rig.transform, false);
             source.transform.position = spot;
             source.maxDistance = 18f;
-            float volume = id == HorrorEvents.Meow ? catLoudness : 0.35f;
+            float volume = id == HorrorEvents.Meow ? catLoudness : (id == HorrorEvents.Footsteps || id == HorrorEvents.Run ? 0.75f : 0.35f);
             int pulses = HorrorEvents.SequenceCount(id);
             int voiceSlot = VoiceSlot(source);
             if (leases == null || !leases.Reserve(voiceSlot, id + 1, audioGeneration, pulses, false)) return false;
@@ -1192,8 +1192,7 @@ namespace CEGACompany
         bool CacheStep(StartOfRound round)
         {
             if (stepClip != null && stepGeneration == audioGeneration) return true;
-            if (Time.time < nextStepLook && stepsReason == "member_missing") return false;
-            if (Time.time < nextStepLook && stepClip != null) return true;
+            if (Time.time < nextStepLook) return stepClip != null && stepGeneration == audioGeneration;
             stepProbes++;
             nextStepLook = Time.time + (stepsReason == "member_missing" ? 60f : FootstepCatalog.ProbeDelay(stepProbes));
             if (catalogField == null) catalogField = typeof(StartOfRound).GetField(FootstepCatalog.CatalogMember, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
@@ -1226,6 +1225,14 @@ namespace CEGACompany
                         {
                             chosen = surfaceClipsField.GetValue(row) as AudioClip[];
                             if (chosen != null) for (int i = 0; i < chosen.Length; i++) if (chosen[i] != null) valid++;
+                            // Some surfaces have no clips; use another real game surface.
+                            for (int j = 0; valid == 0 && j < list.Length; j++)
+                            {
+                                object fallback = list.GetValue(j);
+                                if (fallback == null || !surfaceClipsField.DeclaringType.IsInstanceOfType(fallback)) continue;
+                                chosen = surfaceClipsField.GetValue(fallback) as AudioClip[];
+                                if (chosen != null) for (int k = 0; k < chosen.Length; k++) if (chosen[k] != null) valid++;
+                            }
                         }
                     }
                 }
@@ -1253,9 +1260,9 @@ namespace CEGACompany
 
         AudioClip ClipForPulse()
         {
-            if (stepClips == null || stepClips.Length == 0) return pulseClip;
+            if (stepClips == null || stepClips.Length == 0) return stepClip;
             int index = FootstepCatalog.Vary(stepClips.Length, series.Actual, horrorOp);
-            if (index < 0 || index >= stepClips.Length || stepClips[index] == null) return pulseClip != null ? pulseClip : stepClip;
+            if (index < 0 || index >= stepClips.Length || stepClips[index] == null) return stepClip;
             return stepClips[index];
         }
 
