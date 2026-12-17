@@ -6,11 +6,14 @@ using UnityEngine.Rendering;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.bodycamspectator", "CEGA Spectator BodyCam", "1.6.0")]
+    [BepInPlugin("cega.company.bodycamspectator", "CEGA Spectator BodyCam", "1.7.0")]
     [BepInDependency("Zaggy1024.OpenBodyCams", BepInDependency.DependencyFlags.HardDependency)]
     public sealed class SpectatorBodyCam : BaseUnityPlugin
     {
-        private FieldInfo main, camera, monitor;
+        private FieldInfo main, camera, monitor, onMaterial, monitorIndex;
+        private bool preview = true;
+        private string lastBinding;
+        private BepInEx.Configuration.ConfigEntry<bool> repairBinding;
         private PropertyInfo monitorProperty, blanked;
         private MethodInfo powered;
         private float next;
@@ -34,6 +37,9 @@ namespace CEGACompany
             Type body = HarmonyLib.AccessTools.TypeByName("OpenBodyCams.BodyCamComponent");
             Type ship = HarmonyLib.AccessTools.TypeByName("OpenBodyCams.ShipObjects");
             if (body == null || ship == null) return;
+            repairBinding = Config.Bind("Recovery", "RepairMainTexture", true, "Restore only the original active BodyCam material texture.");
+            onMaterial = body.GetField("MonitorOnMaterial", flags);
+            monitorIndex = body.GetField("MonitorMaterialIndex", flags);
             main = ship.GetField("MainBodyCam", flags);
             camera = body.GetField("Camera", flags);
             monitor = body.GetField("MonitorRenderer", flags);
@@ -57,7 +63,7 @@ namespace CEGACompany
             }
             else Logger.LogWarning("CEGA render hook unavailable; stock behavior retained");
             RenderPipelineManager.endCameraRendering += CountFrame;
-            Logger.LogInfo("CEGA BodyCam 1.6: read-only pixel, pose and material diagnostics.");
+            Logger.LogInfo("CEGA BodyCam 1.7: original mainTexture binding and independent preview.");
         }
         private void OnDestroy() {
             disposed = true;
@@ -163,6 +169,16 @@ namespace CEGACompany
             }
             catch { pending = false; throw; }
         }
+        private void OnGUI()
+        {
+            if (!preview || observed == null || observed.targetTexture == null || !observed.targetTexture.IsCreated()) return;
+            GUI.DrawTexture(new Rect(16, 48, 320, 240), observed.targetTexture, ScaleMode.ScaleToFit, false);
+            GUI.Label(new Rect(16, 24, 360, 24), "CEGA raw BodyCam (F8: toggle)");
+        }
+        private void Update()
+        {
+            if (Input.GetKeyDown(KeyCode.F8)) preview = !preview;
+        }
         private void LateUpdate()
         {
             if (Time.unscaledTime < next) return;
@@ -185,6 +201,24 @@ namespace CEGACompany
                 // Read-only inspection: never modify unrelated ship monitor materials.
                 var materials = renderer.sharedMaterials;
                 int repaired = 0;
+                var original = onMaterial == null ? null : onMaterial.GetValue(receiver) as Material;
+                int slotIndex = monitorIndex == null ? -1 : (int)monitorIndex.GetValue(receiver);
+                if (original != null && slotIndex >= 0 && slotIndex < materials.Length)
+                {
+                    var active = materials[slotIndex];
+                    bool same = active == original;
+                    var block = new MaterialPropertyBlock();
+                    renderer.GetPropertyBlock(block, slotIndex);
+                    string binding = "shader=" + original.shader.name + " index=" + slotIndex + " activeOriginal=" + same +
+                        " mainMatches=" + (original.mainTexture == cam.targetTexture) + " blockEmpty=" + block.isEmpty;
+                    if (binding != lastBinding) { lastBinding = binding; Logger.LogInfo("CEGA binding " + binding); }
+                    if (repairBinding.Value && on && !blocked && same && block.isEmpty && original.mainTexture != cam.targetTexture)
+                    {
+                        original.mainTexture = cam.targetTexture;
+                        repaired++;
+                        Logger.LogInfo("CEGA binding restored original mainTexture");
+                    }
+                }
                 for (int index = 0; index < materials.Length; index++)
                 {
                     var material = materials[index];
