@@ -20,6 +20,9 @@ namespace CEGACompany
         {
             FixLog.Initialize(Logger);
             patches = new RuntimePatchSet(Config, Logger);
+            patches.Register("Startup", "AutoSelectOnline",
+                "Automatically select Online mode when the launch menu is enabled.",
+                harmony => AutoOnlineStartup.Install(harmony, Logger), AutoOnlineStartup.Shutdown);
             patches.Register("Ship", "SaveMenuLookup",
                 "Find inactive save menu controls.", harmony => SaveMenuFix.Install(harmony, Logger));
             patches.Register("Inventory", "ItemMatching",
