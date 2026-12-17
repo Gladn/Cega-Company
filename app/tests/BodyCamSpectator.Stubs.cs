@@ -16,7 +16,8 @@ namespace UnityEngine
         public bool isActiveAndEnabled { get; set; }
     }
     public class Transform : Component {}
-    public class Camera : Behaviour {}
+    public class Camera : Behaviour { public bool enabled; public int cullingMask; public RenderTexture targetTexture; }
+    public class RenderTexture : Object { public bool IsCreated() { return true; } }
     public static class Time
     {
         public static float unscaledTime { get; set; }
@@ -38,6 +39,7 @@ namespace BepInEx
     }
     public class BaseUnityPlugin
     {
+        protected readonly Configuration.ConfigFile Config = new Configuration.ConfigFile();
         protected readonly ManualLogSource Logger = new ManualLogSource();
     }
     public sealed class ManualLogSource
@@ -99,3 +101,5 @@ public sealed class StartOfRound
     public GameNetcodeStuff.PlayerControllerB[] allPlayerScripts;
     public UnityEngine.Camera spectateCamera;
 }
+
+namespace BepInEx.Configuration { public class ConfigEntry<T> { public T Value; } public class ConfigFile { public ConfigEntry<T> Bind<T>(string section, string key, T value, string description) { return new ConfigEntry<T> { Value = value }; } } }
