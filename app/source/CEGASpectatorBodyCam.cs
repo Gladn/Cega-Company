@@ -1,0 +1,229 @@
+using System;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using BepInEx;
+using GameNetcodeStuff;
+using HarmonyLib;
+using UnityEngine;
+
+namespace CEGACompany
+{
+    // One focused compatibility bridge. Never touches HDRP, culling, RenderTexture or monitor materials.
+    [BepInPlugin("cega.company.bodycamspectator", "CEGA Spectator BodyCam", "1.0.0")]
+    [BepInDependency("Zaggy1024.OpenBodyCams", BepInDependency.DependencyFlags.HardDependency)]
+    public sealed class SpectatorBodyCam : BaseUnityPlugin
+    {
+        private sealed class FeedState
+        {
+            internal float NextTick;
+            internal float NextErrorLog;
+            internal bool TargetOverridden;
+            internal bool ForceOwned;
+            internal bool PriorForce;
+            internal bool ScreenWasPowered;
+            internal string LastMode;
+        }
+
+        private static readonly ConditionalWeakTable<object, FeedState> FeedStates =
+            new ConditionalWeakTable<object, FeedState>();
+
+        private static Harmony patcher;
+        private static SpectatorBodyCam instance;
+        private static FieldInfo mapField;
+        private static FieldInfo bodyField;
+        private static FieldInfo mainBodyCamField;
+        private static PropertyInfo currentTarget;
+        private static PropertyInfo forceCamera;
+        private static PropertyInfo forceInvalid;
+        private static MethodInfo targetTransform;
+        private static MethodInfo targetPlayer;
+        private static MethodInfo updateTarget;
+        private static MethodInfo setPowered;
+        private static MethodInfo isPowered;
+
+        private void Awake()
+        {
+            instance = this;
+            Type sync = AccessTools.TypeByName("OpenBodyCams.SyncBodyCamToRadarMap");
+            Type body = AccessTools.TypeByName("OpenBodyCams.BodyCamComponent");
+            Type ship = AccessTools.TypeByName("OpenBodyCams.ShipObjects");
+            if (sync == null || body == null || ship == null)
+            {
+                Logger.LogError("OpenBodyCams 3.0.13 spectator API not found; no patches installed.");
+                return;
+            }
+
+            mapField = AccessTools.Field(sync, "MapRenderer");
+            bodyField = AccessTools.Field(sync, "BodyCam");
+            mainBodyCamField = AccessTools.Field(ship, "MainBodyCam");
+            currentTarget = AccessTools.Property(body, "CurrentTarget");
+            forceCamera = AccessTools.Property(body, "ForceEnableCamera");
+            forceInvalid = AccessTools.Property(body, "ForceTargetInvalid");
+            targetTransform = AccessTools.Method(body, "SetTargetToTransform", new[] { typeof(Transform) });
+            targetPlayer = AccessTools.Method(body, "SetTargetToPlayer", new[] { typeof(PlayerControllerB) });
+            updateTarget = AccessTools.Method(sync, "UpdateBodyCamTarget", Type.EmptyTypes);
+            setPowered = AccessTools.Method(body, "SetScreenPowered", new[] { typeof(bool) });
+            isPowered = AccessTools.Method(body, "IsScreenPowered", Type.EmptyTypes);
+            MethodInfo tick = AccessTools.Method(sync, "Update", Type.EmptyTypes);
+            if (mapField == null || bodyField == null || mainBodyCamField == null ||
+                currentTarget == null || forceCamera == null || forceInvalid == null ||
+                targetTransform == null || targetPlayer == null || updateTarget == null ||
+                setPowered == null || isPowered == null || tick == null)
+            {
+                Logger.LogError("Stock camera API differs from 3.0.13; spectator bridge disabled.");
+                return;
+            }
+
+            Harmony candidate = new Harmony("cega.company.bodycamspectator");
+            try
+            {
+                candidate.Patch(tick, postfix: new HarmonyMethod(typeof(SpectatorBodyCam), "AfterRadarTick"));
+                patcher = candidate;
+                Logger.LogInfo("Spectator target bridge active; original OpenBodyCams remains the renderer.");
+            }
+            catch (Exception ex)
+            {
+                candidate.UnpatchSelf();
+                Logger.LogError("Spectator bridge install failed: " + ex.Message);
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (patcher != null) patcher.UnpatchSelf();
+            patcher = null;
+            instance = null;
+        }
+
+        private static void AfterRadarTick(object __instance)
+        {
+            if (patcher == null || instance == null || __instance == null) return;
+
+            FeedState state = FeedStates.GetOrCreateValue(__instance);
+            float now = Time.unscaledTime;
+            if (now < state.NextTick) return;
+            state.NextTick = now + 0.2f; // 5 checks/sec; no per-frame retargeting.
+
+            try
+            {
+                Tick(__instance, state);
+            }
+            catch (Exception ex)
+            {
+                if (now < state.NextErrorLog) return;
+                state.NextErrorLog = now + 10f;
+                instance.Logger.LogWarning("CEGA outcome: BodyCam.SpectatorBridge stage=failed reason=exception type=" +
+                    (ex is TargetInvocationException && ex.InnerException != null
+                        ? ex.InnerException.GetType().Name : ex.GetType().Name));
+            }
+        }
+
+        private static void Tick(object synchronizer, FeedState state)
+        {
+            var receiver = bodyField.GetValue(synchronizer) as Behaviour;
+            var radar = mapField.GetValue(synchronizer) as ManualCameraRenderer;
+            if (receiver == null || radar == null || !receiver.isActiveAndEnabled) return;
+            if (!ReferenceEquals(mainBodyCamField.GetValue(null), receiver)) return;
+
+            StartOfRound round = StartOfRound.Instance;
+            if (round == null || round.localPlayerController == null) return;
+            bool localDead = round.localPlayerController.isPlayerDead;
+
+            // Prevent the offscreen ship monitor from stopping its camera during spectating.
+            if (localDead)
+            {
+                if (!state.ForceOwned)
+                {
+                    state.PriorForce = (bool)forceCamera.GetValue(receiver, null);
+                    state.ForceOwned = true;
+                }
+                if (!(bool)forceCamera.GetValue(receiver, null))
+                    forceCamera.SetValue(receiver, true, null);
+
+                // Death can switch off the vanilla radar screen. Do not lose the old bodycam feed.
+                if (!(bool)isPowered.Invoke(receiver, null) && state.ScreenWasPowered)
+                    setPowered.Invoke(receiver, new object[] { true });
+            }
+            else
+            {
+                state.ScreenWasPowered = (bool)isPowered.Invoke(receiver, null);
+                if (state.ForceOwned)
+                {
+                    forceCamera.SetValue(receiver, state.PriorForce, null);
+                    state.ForceOwned = false;
+                }
+            }
+
+            PlayerControllerB selected = radar.targetedPlayer;
+            PlayerControllerB living = PickLiving(round.allPlayerScripts, selected);
+            bool selectedDead = selected != null && selected.isPlayerDead;
+            Camera spectator = round.spectateCamera;
+            SpectatorFeedChoice choice = SpectatorFeedPolicy.Decide(selectedDead, localDead,
+                spectator != null && spectator.transform != null, living != null);
+
+            // If no dead player is selected, hand control back to the original mod.
+            if (choice == SpectatorFeedChoice.Stock)
+            {
+                ResetTargetIfNecessary(synchronizer, state);
+                return;
+            }
+
+            if (choice == SpectatorFeedChoice.Unavailable)
+            {
+                NoteChange(state, "unavailable", "no_surviving_target_or_spectator");
+                return;
+            }
+
+            Transform desired = choice == SpectatorFeedChoice.Spectator
+                ? spectator.transform : living.transform;
+            Transform actual = currentTarget.GetValue(receiver, null) as Transform;
+            if (!ReferenceEquals(actual, desired))
+            {
+                if (choice == SpectatorFeedChoice.Spectator)
+                    targetTransform.Invoke(receiver, new object[] { desired });
+                else
+                    targetPlayer.Invoke(receiver, new object[] { living });
+                state.TargetOverridden = true;
+                NoteChange(state, choice == SpectatorFeedChoice.Spectator ? "spectator" : "living",
+                    "dead_radar_target");
+            }
+
+            // The radar's cave flag describes the dead player, not the new camera target.
+            if (choice == SpectatorFeedChoice.Spectator &&
+                (bool)forceInvalid.GetValue(receiver, null))
+                forceInvalid.SetValue(receiver, false, null);
+        }
+
+        private static void ResetTargetIfNecessary(object synchronizer, FeedState state)
+        {
+            if (!state.TargetOverridden) return;
+            state.TargetOverridden = false;
+            updateTarget.Invoke(synchronizer, null);
+            NoteChange(state, "stock", "radar_target_available");
+        }
+
+        private static PlayerControllerB PickLiving(PlayerControllerB[] players, PlayerControllerB selected)
+        {
+            if (players == null || players.Length == 0) return null;
+            int start = 0;
+            for (int i = 0; i < players.Length; i++)
+                if (ReferenceEquals(players[i], selected)) { start = i + 1; break; }
+            for (int offset = 0; offset < players.Length; offset++)
+            {
+                PlayerControllerB candidate = players[(start + offset) % players.Length];
+                if (candidate != null && !candidate.isPlayerDead && candidate.isPlayerControlled)
+                    return candidate;
+            }
+            return null;
+        }
+
+        private static void NoteChange(FeedState state, string mode, string reason)
+        {
+            if (state.LastMode == mode) return;
+            state.LastMode = mode;
+            if (instance != null)
+                instance.Logger.LogInfo("CEGA outcome: BodyCam.SpectatorBridge stage=target_applied mode=" +
+                    mode + " reason=" + reason);
+        }
+    }
+}
