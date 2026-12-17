@@ -68,3 +68,41 @@ if ($script:uri -cne 'https://cega-company.glladn.xyz/api/v1/package-cache/lates
     throw 'Console status did not show the latest release independent of the local installer version.'
 }
 Write-Host 'PASS: cache status distinguishes all three results without printing package keys.'
+
+$partial = Join-Path $fixture 'retry.zip.download'
+$testPassword = 'a' * 64
+$script:attempts = 0
+$script:exitCodes = @(28, 18, 0)
+$testUrl = 'https://example.invalid/package-cache.zip'
+function Invoke-FixtureCurl {
+    $configuration = @($input)
+    if ($configuration.Count -ne 1 -or $configuration[0] -ne ('header = "Authorization: Bearer ' + $testPassword + '"')) { throw 'Authentication was not supplied through stdin.' }
+    if ($args -notcontains '--continue-at' -or $args -notcontains '-' -or $args -notcontains $partial) { throw 'Retry did not reuse the partial file.' }
+    $length = if ([IO.File]::Exists($partial)) { (Get-Item -LiteralPath $partial).Length } else { 0 }
+    if ($length -ne $script:attempts) { throw 'A timed-out download lost the bytes already saved.' }
+    $code = $script:exitCodes[$script:attempts++]
+    if ($code -ne 22) { [IO.File]::AppendAllText($partial, '.') }
+    $global:LASTEXITCODE = $code
+}
+function Start-Sleep { param([int]$Seconds) }
+Receive-CegaPackageArchive 'Invoke-FixtureCurl' $testUrl $testPassword $partial
+if ($script:attempts -ne 3 -or (Get-Item -LiteralPath $partial).Length -ne 3) { throw 'Download did not retry and resume after transient failures.' }
+
+[IO.File]::Delete($partial)
+$script:attempts = 0
+$script:exitCodes = @(28, 28, 28, 28)
+$failure = $null
+try { Receive-CegaPackageArchive 'Invoke-FixtureCurl' $testUrl $testPassword $partial } catch { $failure = $_ }
+if ($null -eq $failure -or $failure.Exception.Message -notmatch 'curl 28' -or $script:attempts -ne 4 -or (Get-Item -LiteralPath $partial).Length -ne 4) {
+    throw 'Repeated timeouts did not stop after the retry budget and preserve the partial download.'
+}
+
+[IO.File]::Delete($partial)
+$script:attempts = 0
+$script:exitCodes = @(22)
+$failure = $null
+try { Receive-CegaPackageArchive 'Invoke-FixtureCurl' $testUrl $testPassword $partial } catch { $failure = $_ }
+if ($null -eq $failure -or $failure.Exception.Message -notmatch 'curl 22' -or $script:attempts -ne 1) {
+    throw 'A non-transient HTTP failure was retried.'
+}
+Write-Host 'PASS: transient errors resume, retries are bounded, and HTTP failures stop.'
