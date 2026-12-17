@@ -18,7 +18,11 @@ namespace CEGACompany
         private Camera template;
         private ConfigEntry<int> fps, width;
         private ConfigEntry<float> fov, distance;
-        private ConfigEntry<bool> preview;
+        private ConfigEntry<bool> preview, enableCamera, disableOnShip, originalWhenDisabled;
+        private ConfigEntry<float> brightness;
+        private bool inputFailed;
+        private int ownedSlot = -1;
+        private string lastTarget;
         private ConfigEntry<string> mode;
         private float nextFrame, nextError;
         private bool signal;
@@ -31,13 +35,19 @@ namespace CEGACompany
             width = Config.Bind("Camera", "Resolution", 320, "Texture width");
             fov = Config.Bind("Camera", "FieldOfView", 65f, "Vertical field of view");
             distance = Config.Bind("Camera", "RenderDistance", 25f, "Far clip distance");
+            enableCamera = Config.Bind("Camera", "EnableCamera", true, "Enable independent feed");
+            disableOnShip = Config.Bind("Camera", "DisableCameraWhileTargetIsOnShip", false, "Pause ship targets");
+            originalWhenDisabled = Config.Bind("Display", "DisplayOriginalScreenWhenDisabled", true, "Restore original screen when disabled");
+            brightness = Config.Bind("Display", "Brightness", 1f, "Display tint multiplier");
             preview = Config.Bind("Display", "PreviewEnabled", true, "F8 toggles preview");
             mode = Config.Bind("Display", "VisualMode", "NightVision", "Natural or NightVision");
             Logger.LogInfo("CEGA BodyCam 2.0: independent camera; no antenna or OpenBodyCams dependency.");
         }
         private void Update()
         {
-            if (Input.GetKeyDown(KeyCode.F8)) preview.Value = !preview.Value;
+            if (inputFailed) return;
+            try { if (Input.GetKeyDown(KeyCode.F8)) preview.Value = !preview.Value; }
+            catch (Exception ex) { inputFailed = true; Logger.LogWarning("Preview hotkey unavailable: " + ex.Message); }
         }
         private void Release()
         {
@@ -50,16 +60,23 @@ namespace CEGACompany
             if (screen != null && screenMaterial != null)
             {
                 var slots = screen.sharedMaterials;
-                int i = monitorSlot.Value;
+                int i = ownedSlot;
                 if (i >= 0 && i < slots.Length && slots[i] == screenMaterial)
                 { slots[i] = originalMaterial; screen.sharedMaterials = slots; }
             }
             if (screenMaterial != null) Destroy(screenMaterial);
-            screen = null; screenMaterial = null; originalMaterial = null;
+            screen = null; screenMaterial = null; originalMaterial = null; ownedSlot = -1;
         }
         private void OnDestroy() { RestoreMonitor(); Release(); }
+        private Color DisplayTint()
+        {
+            float b = Mathf.Clamp(brightness.Value, 0f, 1f);
+            return mode.Value == "NightVision" ? new Color(b * 0.65f,b,b * 0.65f,1f) : new Color(b,b,b,1f);
+        }
         private void UpdateMonitor()
         {
+            if (!enableCamera.Value && originalWhenDisabled.Value) { RestoreMonitor(); return; }
+            if (ownedSlot >= 0 && ownedSlot != monitorSlot.Value) RestoreMonitor();
             if (screen == null)
             {
                 var obj = GameObject.Find(monitorPath.Value);
@@ -75,11 +92,12 @@ namespace CEGACompany
                 var shader = Shader.Find("HDRP/Unlit");
                 if (shader == null) return;
                 originalMaterial = slots[i];
+                ownedSlot = i;
                 screenMaterial = new Material(shader);
                 screenMaterial.name = "CEGA Independent Monitor";
             }
             screenMaterial.mainTexture = signal ? texture : null;
-            screenMaterial.color = !signal ? Color.black : (mode.Value == "NightVision" ? new Color(0.65f,1f,0.65f,1f) : Color.white);
+            screenMaterial.color = !signal ? Color.black : DisplayTint();
             if (slots[i] != screenMaterial) { slots[i] = screenMaterial; screen.sharedMaterials = slots; }
         }
         private void EnsureCamera(Camera source)
@@ -112,8 +130,12 @@ namespace CEGACompany
                 var round = StartOfRound.Instance;
                 if (round == null || round.localPlayerController == null) { RestoreMonitor(); Release(); return; }
                 var local = round.localPlayerController;
-                selected = round.mapScreen == null ? null : round.mapScreen.targetedPlayer;
-                if (selected == null) selected = local;
+                if (!enableCamera.Value) return;
+                selected = round.mapScreen == null ? local : round.mapScreen.targetedPlayer;
+                if (selected == null) return; // radar booster or missing target: no signal, never silently select local
+                if (disableOnShip.Value && selected.isInHangarShipRoom) return;
+                string targetName = selected.playerUsername + (selected.isPlayerDead ? " (dead)" : "");
+                if (lastTarget != targetName) { lastTarget = targetName; Logger.LogInfo("CEGA radar target: " + targetName); }
                 Camera source = local.gameplayCamera;
                 if (source == null) return;
                 Transform pose = null;
@@ -138,7 +160,7 @@ namespace CEGACompany
             {
                 if (Time.unscaledTime >= nextError) { nextError = Time.unscaledTime + 5f; Logger.LogWarning(ex); }
             }
-            finally { UpdateMonitor(); }
+            finally { if (StartOfRound.Instance != null && StartOfRound.Instance.localPlayerController != null) UpdateMonitor(); }
         }
         private void OnGUI()
         {
@@ -148,8 +170,7 @@ namespace CEGACompany
             var old = GUI.color;
             try
             {
-                if (string.Equals(mode.Value, "NightVision", StringComparison.OrdinalIgnoreCase))
-                    GUI.color = new Color(0.65f, 1f, 0.65f, 1f);
+                GUI.color = DisplayTint();
                 GUI.DrawTexture(rect, texture, ScaleMode.ScaleToFit, false);
             }
             finally { GUI.color = old; }
