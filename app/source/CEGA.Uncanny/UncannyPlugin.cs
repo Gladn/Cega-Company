@@ -100,6 +100,13 @@ namespace CEGACompany
         int lastInsanityStage = -1;
         bool missingAssetsNoted;
         readonly StressAccumulator stress = new StressAccumulator();
+        ConfigEntry<bool> stressEnabled;
+        ConfigEntry<float> stressGain, stressShock, stressHold, stressStrength, stressInside, stressTeam, stressDay, stressNight, stressShip;
+        float nextStressPoll, stressPeak, stressSum, stressWindowPeak, stressWindowStart;
+        int stressSamples, stressWindowShocks;
+        bool stressPeakValid, stressChase, stressDamage;
+        float stressBaseGap;
+        FieldInfo dayFractionField = typeof(TimeOfDay).GetField("normalizedTimeOfDay", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
         float nextStressReport;
         readonly StepSeries series = new StepSeries();
         static FieldInfo catalogField;
@@ -162,6 +169,16 @@ namespace CEGACompany
         void Awake()
         {
             current = this;
+            stressEnabled = Config.Bind("Stress", "Enabled", true, "Use residual stress for pacing; false restores legacy fear pacing.");
+            stressGain = Config.Bind("Stress", "Gain", 1f, "Continuous fear gain multiplier.");
+            stressShock = Config.Bind("Stress", "ShockScale", 1f, "Shock gain multiplier.");
+            stressHold = Config.Bind("Stress", "RecoveryHoldSeconds", 20f, "Recovery delay after threat.");
+            stressStrength = Config.Bind("Stress", "PacingStrength", 0.3f, "Maximum fractional interval reduction, capped at 0.5.");
+            stressInside = Config.Bind("Stress", "InsideRecovery", 0.0005f, "Normalized recovery per second.");
+            stressTeam = Config.Bind("Stress", "TeamRecovery", 0.0015f, "Normalized recovery per second.");
+            stressDay = Config.Bind("Stress", "DayRecovery", 0.004f, "Normalized recovery per second.");
+            stressNight = Config.Bind("Stress", "NightRecovery", 0.001f, "Normalized recovery per second.");
+            stressShip = Config.Bind("Stress", "ShipRecovery", 0.006f, "Normalized recovery per second.");
             horrorEnabled = Config.Bind("Horror", "Enabled", true, "Personal hallucinations for the local player.");
             horrorAudio = Config.Bind("Horror", "Audio", true, "False sounds heard only by the local player.");
             horrorVisual = Config.Bind("Horror", "Visual", true, "Local silhouettes and phantom props.");
@@ -259,6 +276,7 @@ namespace CEGACompany
         {
             long realMs = (long)(Time.realtimeSinceStartup * 1000f);
             bool roundEnded = ObserveRound(Time.time);
+            PollStress(Time.realtimeSinceStartup);
             bool report = ReportMood(Time.realtimeSinceStartup);
             mood.SetConsent(report);
             if (MoodSampler.ShouldRead(horrorEnabled.Value, report) || roundEnded)
@@ -401,6 +419,7 @@ namespace CEGACompany
             }
             if (ended)
             {
+                stress.Reset();
                 book.ClearRoutes();
                 audioGeneration++;
                 if (leases != null) leases.CancelStale(audioGeneration);
@@ -434,6 +453,8 @@ namespace CEGACompany
         {
             if (local == null) return;
             if (!mood.HasLatest) PublishSample((long)(Time.realtimeSinceStartup * 1000f), round, local, ReportMood(now), false);
+            if (stressEnabled.Value && gapArmed && stressBaseGap > 0f)
+                scheduledGap = StressAccumulator.Gap(stressBaseGap, stress.Value, stressStrength.Value);
             HorrorMoment moment = BuildMoment(now, round, local);
             HorrorGateReason gate = HorrorGates.Evaluate(moment);
             HorrorScale.MoodReading insanity = mood.InsanityReading;
@@ -503,7 +524,9 @@ namespace CEGACompany
             }
             float unit = (NextRoll() % 1024) / 1023f;
             // Insanity unlocks effects; residual Stress alone modulates pacing.
-            scheduledGap = MoodPolicy.SampleGap(insanity.Normalized, unit) * (1f - 0.30f * stress.Value);
+            stressBaseGap = MoodPolicy.SampleGap(insanity.Normalized, unit);
+            scheduledGap = stressEnabled.Value ? StressAccumulator.Gap(stressBaseGap, stress.Value, stressStrength.Value)
+                : MoodPolicy.AdjustedGap(stressBaseGap, fear.Valid, fear.Normalized);
             gapArmed = true;
             UncannyStats.Played++;
             mood.AddGate("started", 0f);
@@ -941,6 +964,32 @@ namespace CEGACompany
             return HorrorScale.MoodReading.FromRange((float)raw, 0f, 1f);
         }
 
+        bool StressDaylight()
+        {
+            if (TimeOfDay.Instance == null || dayFractionField == null) return false;
+            object raw = dayFractionField.GetValue(TimeOfDay.Instance);
+            return raw is float && (float)raw >= 0f && (float)raw < 0.75f;
+        }
+
+        void PollStress(float now)
+        {
+            StartOfRound round = StartOfRound.Instance;
+            PlayerControllerB local = round == null ? null : round.localPlayerController;
+            bool active = stressEnabled.Value && round != null && round.shipHasLanded && local != null && local.isPlayerControlled && !local.isPlayerDead;
+            if (!stress.Scope(roundGeneration, local == null ? -1 : unchecked((int)local.playerClientId), active))
+            {
+                stressPeak = stressSum = stressWindowPeak = stressWindowStart = 0f;
+                stressSamples = stressWindowShocks = 0; stressPeakValid = stressChase = stressDamage = false;
+                nextStressPoll = now; nextStressReport = now + 15f;
+                lastHealth = -1; damageUntil = -1f;
+            }
+            if (!active || now < nextStressPoll) return;
+            nextStressPoll = now + 0.1f;
+            HorrorScale.MoodReading fear = ReadFear(round, local);
+            if (fear.Valid) { stressPeakValid = true; stressPeak = Math.Max(stressPeak, fear.Normalized); }
+            stress.Observe(now, fear.Valid, fear.Normalized, stressChase, stressDamage, stressHold.Value, stressShock.Value);
+        }
+
         void PublishSample(long nowMs, StartOfRound round, PlayerControllerB local, bool report, bool flush)
         {
             mood.SetConsent(report);
@@ -984,16 +1033,30 @@ namespace CEGACompany
             sample.ThreatActive = sample.NearbyEnemies > 0;
             sample.Chased = Chased(local);
             sample.RecentDamage = TookDamage(local);
-            float recovery = sample.NearbyPlayers > 0 ? 0.005f : 0.003f;
-            if (local != null && local.isInHangarShipRoom) recovery = 0.01f;
-            else if (local != null && !local.isInsideFactory) recovery = 0.007f;
-            stress.Sample(sample.SampleTime, roundGeneration, playerId, roundLanded && alive && controlled && !spectating,
-                fear.Valid, fear.Normalized, recovery, sample.ThreatActive || sample.Chased);
-            if (report && sample.SampleTime >= nextStressReport)
+            stressChase = sample.Chased;
+            stressDamage = sample.RecentDamage;
+            if (stressEnabled.Value && roundLanded && alive && controlled)
             {
-                nextStressReport = sample.SampleTime + 15f;
-                Logger.LogInfo("CEGA outcome: Stress.Window op=stress stage=sample stress=" + HorrorScale.Num5(stress.Value)
-                    + " fearValid=" + fear.Valid.ToString() + " affectsHorror=True");
+                float recovery = sample.NearbyPlayers > 0 ? stressTeam.Value : stressInside.Value;
+                if (local.isInHangarShipRoom) recovery = stressShip.Value;
+                else if (!local.isInsideFactory) recovery = StressDaylight() ? stressDay.Value : stressNight.Value;
+                stress.Observe(sample.SampleTime, fear.Valid, fear.Normalized, stressChase, stressDamage, stressHold.Value, stressShock.Value);
+                stress.Sample(sample.SampleTime, roundGeneration, playerId, true,
+                    stressPeakValid || fear.Valid, Math.Max(stressPeak, fear.Valid ? fear.Normalized : 0f),
+                    StressAccumulator.Bounded(recovery, 0f, 0.05f), stressChase || stressDamage, stressGain.Value);
+                stressPeak = 0f; stressPeakValid = false;
+                stressSamples++; stressSum += stress.Value; stressWindowPeak = Math.Max(stressWindowPeak, stress.Value);
+                if (report && sample.SampleTime >= nextStressReport)
+                {
+                    nextStressReport = sample.SampleTime + 15f;
+                    Logger.LogInfo("CEGA outcome: Stress.Window op=stress stage=sample stress=" + HorrorScale.Num5(stress.Value)
+                        + " start=" + HorrorScale.Num5(stressWindowStart) + " peak=" + HorrorScale.Num5(stressWindowPeak)
+                        + " mean=" + HorrorScale.Num5(stressSum / stressSamples) + " stressStage=" + stress.Stage
+                        + " samples=" + stressSamples + " shocks=" + (stress.Shocks - stressWindowShocks)
+                        + " fearValid=" + fear.Valid + " chased=" + stressChase + " recoveryHold=" + (sample.SampleTime < stress.RecoveryUntil));
+                    stressWindowStart = stress.Value; stressWindowShocks = stress.Shocks;
+                    stressSamples = 0; stressSum = 0f; stressWindowPeak = stress.Value;
+                }
             }
             int count = mood.Service(nowMs, true, sample, true, moodLines, flush);
             if (!report) return;
