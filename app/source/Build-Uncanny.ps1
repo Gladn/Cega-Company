@@ -10,7 +10,7 @@ New-Item -ItemType Directory -Path $destination -Force | Out-Null
 $references=@('mscorlib.dll','netstandard.dll','System.dll','System.Core.dll','UnityEngine.dll','UnityEngine.CoreModule.dll','UnityEngine.PhysicsModule.dll','UnityEngine.AIModule.dll','UnityEngine.AudioModule.dll','Unity.Netcode.Runtime.dll','Unity.Collections.dll','Assembly-CSharp.dll') | ForEach-Object { '/reference:'+(Join-Path $managed $_) }
 $compiler=Join-Path $env:WINDIR 'Microsoft.NET/Framework/v4.0.30319/csc.exe'
 $folder=Join-Path $PSScriptRoot 'CEGA.Uncanny'
-$audioNames=@('GirlLaugh_01','GirlLaugh_02','GirlLaugh_05','PossessedLaugh_01','GirlCrying_01','GirlCrying_02','GirlCrying_03','GirlCrying_04')
+$audioNames=@('GirlLaugh_01','GirlLaugh_02','GirlLaugh_05','PossessedLaugh_01','GirlCrying_01','GirlCrying_02','GirlCrying_03','GirlCrying_04','530075__magnuswaker__metal-scrape','MetalScrape_03','MetalScrape_07')
 $resources=@($audioNames | ForEach-Object {
     $wav=Join-Path $folder ('Audio/Horror/'+$_+'.wav')
     if (-not (Test-Path -LiteralPath $wav -PathType Leaf)) { throw "Missing horror resource: $wav" }
