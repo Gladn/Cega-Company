@@ -35,11 +35,11 @@ try {
         throw 'Spectator bridge references nonexistent v81 ManualCameraRenderer.isScreenOn.'
     }
     foreach ($required in @('LateUpdate','BeforeRender','AfterRender','ForceEnableCamera',
-        'ForceTargetInvalid','CurrentTarget','IsScreenPowered')) {
+        'ForceTargetInvalid','CurrentTarget','IsScreenPowered','UseSpectatorFallback','textureCreated','cameraEnabled')) {
         if (!$source.Contains($required)) { throw "Spectator bridge API missing: $required" }
     }
-    foreach ($forbidden in @('SetTargetToTransform','SetTargetToPlayer','SetScreenPowered','spectateCamera','SyncBodyCamToRadarMap')) {
-        if ($source.Contains($forbidden)) { throw "Observer gate must preserve stock target and power: $forbidden" }
+    foreach ($forbidden in @('SetTargetToPlayer','SetScreenPowered','SyncBodyCamToRadarMap')) {
+        if ($source.Contains($forbidden)) { throw "Recovery must preserve stock power and radar synchronization: $forbidden" }
     }
     foreach ($relative in @('app\source\Build-SpectatorBodyCam.ps1',
                              'app\source\Test-Install-SpectatorBodyCam.ps1',
