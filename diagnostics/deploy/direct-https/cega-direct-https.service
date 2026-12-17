@@ -1,0 +1,14 @@
+[Unit]
+Description=Route direct HTTPS to the CEGA package download listener
+After=network-online.target netfilter-persistent.service docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh /opt/cega-direct-https/firewall.sh on
+ExecStop=/bin/sh /opt/cega-direct-https/firewall.sh off
+
+[Install]
+WantedBy=multi-user.target

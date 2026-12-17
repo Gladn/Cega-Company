@@ -12,20 +12,30 @@ function Get-CegaDownloadPackageIds([string[]]$LockedPackages) {
     $LockedPackages | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -notlike 'Y4NGZ313-Y4NGZContent-*' }
 }
 
+function Get-CegaPackageCacheBases {
+    'https://46.62.160.46/api/v1/package-cache'
+    'https://cega-company.glladn.xyz/api/v1/package-cache'
+}
+
 function Show-CegaPackageCacheStatus([string]$ReleaseRoot) {
     try {
-        $base = 'https://cega-company.glladn.xyz/api/v1/package-cache'
         if ($ReleaseRoot) {
             $payload = Get-CegaPayloadRoot $ReleaseRoot
             $version = (Get-CegaVersion $payload).version
             $ids = @(Get-CegaDownloadPackageIds (Get-Content -LiteralPath (Join-Path $payload 'MODS-LOCK.txt') -ErrorAction Stop))
             if (!$ids.Count) { throw 'Empty package list.' }
             $key = Get-CegaPackageCacheKey $ids
-            $uri = "$base/$key/status"
+            $statusPath = "$key/status"
         } else {
-            $uri = "$base/latest/status"
+            $statusPath = 'latest/status'
         }
-        $result = Invoke-RestMethod -UseBasicParsing -Uri $uri -TimeoutSec 12 -MaximumRedirection 0 -ErrorAction Stop
+        $result = $null
+        foreach ($base in (Get-CegaPackageCacheBases)) {
+            try {
+                $result = Invoke-RestMethod -UseBasicParsing -Uri "$base/$statusPath" -TimeoutSec 12 -MaximumRedirection 0 -ErrorAction Stop
+                if ($result.state -cin @('current','missing','mismatch')) { break }
+            } catch { }
+        }
         if (!$ReleaseRoot) {
             if ($result.version -notmatch '^\d+\.\d+$') { throw 'Invalid release version.' }
             $version = $result.version
@@ -98,7 +108,6 @@ function Import-CegaPackageCache([string]$Cache, [string[]]$PackageIds) {
         return
     }
     $key = Get-CegaPackageCacheKey $PackageIds
-    $url = "https://cega-company.glladn.xyz/api/v1/package-cache/$key/package-cache.zip"
     $password = $env:CEGA_CACHE_DOWNLOAD_PASSWORD
     if (!$password) {
         $secret = Read-Host 'Пароль для скачивания с API CEGA' -AsSecureString
@@ -107,28 +116,39 @@ function Import-CegaPackageCache([string]$Cache, [string[]]$PackageIds) {
         finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer); $secret.Dispose() }
     }
     if ($password -cnotmatch '^[a-f0-9]{64}$') { throw 'Нужен пароль из 64 символов (0–9, a–f).' }
-    try {
-        $checksum = (Invoke-WebRequest -UseBasicParsing -Uri ($url+'.sha256') -Headers @{Authorization="Bearer $password"} -TimeoutSec 20 -MaximumRedirection 0).Content
-    } catch {
-        throw ('API CEGA не выдал контрольную сумму для этой сборки: ' + $_.Exception.Message)
-    }
-    if ($checksum -is [byte[]]) { $checksum = [Text.Encoding]::ASCII.GetString($checksum) }
-    if ($checksum.Trim() -notmatch '^([a-fA-F0-9]{64})\s+\*?package-cache\.zip$') {
-        throw 'API CEGA вернул неверную контрольную сумму.'
-    }
-    $sha = $Matches[1]
     $partial = Get-CegaChildPath $Cache ("cega-$key.zip.download")
-    $verified = (Test-Path -LiteralPath $partial -PathType Leaf) -and (Get-FileHash -LiteralPath $partial).Hash -ieq $sha
-    if (!$verified) {
-        $curl = Get-Command curl.exe -CommandType Application -ErrorAction SilentlyContinue
-        if (!$curl) { throw 'Для скачивания большого архива нужен curl.exe из Windows.' }
-        Write-Host "Скачивание архива пакетов с API CEGA ($($PackageIds.Count) пакетов, $($missing.Count) отсутствуют)…"
-        Receive-CegaPackageArchive $curl.Source $url $password $partial
-        if ((Get-FileHash -LiteralPath $partial).Hash -ine $sha) {
-            [IO.File]::Delete($partial)
-            throw 'SHA-256 скачанного архива API CEGA не совпал.'
+    $expectedHash = $null
+    $lastFailure = $null
+    $verified = $false
+    foreach ($base in (Get-CegaPackageCacheBases)) {
+        if ($lastFailure) { Write-Host 'Проверяю резервный адрес CEGA API…' }
+        $url = "$base/$key/package-cache.zip"
+        try {
+            $checksum = (Invoke-WebRequest -UseBasicParsing -Uri ($url+'.sha256') -Headers @{Authorization="Bearer $password"} -TimeoutSec 20 -MaximumRedirection 0 -ErrorAction Stop).Content
+            if ($checksum -is [byte[]]) { $checksum = [Text.Encoding]::ASCII.GetString($checksum) }
+            if ($checksum.Trim() -notmatch '^([a-fA-F0-9]{64})\s+\*?package-cache\.zip$') {
+                throw 'API CEGA вернул неверную контрольную сумму.'
+            }
+            $sha = $Matches[1]
+            if ($expectedHash -and $sha -ine $expectedHash) { throw 'Адреса CEGA API вернули разные контрольные суммы.' }
+            $expectedHash = $sha
+            if (!(Test-Path -LiteralPath $partial -PathType Leaf) -or (Get-FileHash -LiteralPath $partial).Hash -ine $sha) {
+                $curl = Get-Command curl.exe -CommandType Application -ErrorAction SilentlyContinue
+                if (!$curl) { throw 'Для скачивания большого архива нужен curl.exe из Windows.' }
+                Write-Host "Скачивание кеша CEGA API ($($PackageIds.Count) пакетов, $($missing.Count) отсутствуют)…"
+                Receive-CegaPackageArchive $curl.Source $url $password $partial
+                if ((Get-FileHash -LiteralPath $partial).Hash -ine $sha) {
+                    [IO.File]::Delete($partial)
+                    throw 'SHA-256 скачанного архива API CEGA не совпал.'
+                }
+            }
+            $verified = $true
+            break
+        } catch {
+            $lastFailure = $_
         }
     }
+    if (!$verified) { throw $lastFailure }
     Write-Host 'SHA-256 совпал. Распаковываю пакеты в локальный кеш…'
     Expand-CegaPackageCache $partial $Cache $PackageIds
     [IO.File]::Delete($partial)
