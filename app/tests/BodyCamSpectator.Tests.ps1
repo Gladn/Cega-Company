@@ -1,0 +1,36 @@
+$ErrorActionPreference = 'Stop'
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe'
+if (!(Test-Path -LiteralPath $compiler)) { throw 'Windows C# compiler not found.' }
+$fixture = Join-Path ([IO.Path]::GetTempPath()) ('cega-bodycam-spectator-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force -Path $fixture | Out-Null
+try {
+    $out = Join-Path $fixture 'Spectator.exe'
+    & $compiler /nologo /target:exe /optimize+ ('/out:'+$out) (Join-Path $root 'app\source\CEGASpectatorFeedPolicy.cs') (Join-Path $PSScriptRoot 'BodyCamSpectator.Harness.cs')
+    if ($LASTEXITCODE -ne 0) { throw 'Spectator target policy failed to compile.' }
+    & $out
+    if ($LASTEXITCODE -ne 0) { throw 'Spectator target policy fixture failed.' }
+
+    $stock = Join-Path $root 'app\extras\BepInEx\config\Zaggy1024.OpenBodyCams.cfg'
+    $config = Get-Content -LiteralPath $stock -Raw
+    if ($config -notmatch '(?m)^Enabled = false\s*$') { throw 'Stock camera purchase was re-enabled.' }
+    if ($config -notmatch '(?m)^EnableCamera = true\s*$') { throw 'Stock camera was switched off.' }
+    if (Test-Path -LiteralPath (Join-Path $root 'app\extras\BepInEx\plugins\CEGABodyCam\CEGABodyCam.dll')) {
+        throw 'Old render-patching CEGA Body Cam was repackaged.'
+    }
+
+    $source = Get-Content -LiteralPath (Join-Path $root 'app\source\CEGASpectatorBodyCam.cs') -Raw
+    foreach ($forbidden in @('ApplyCullingOverrides','RevertCullingOverrides',
+        'ApplyRenderingOverrides','RenderTexture','MonitorOnMaterial','UpdateScreenMaterial',
+        'SetMonitorMaterial')) {
+        if ($source.Contains($forbidden)) { throw "Spectator bridge must not patch rendering: $forbidden" }
+    }
+    foreach ($required in @('SetTargetToTransform','ForceEnableCamera','SetScreenPowered',
+        'ForceTargetInvalid','CurrentTarget','SyncBodyCamToRadarMap')) {
+        if (!$source.Contains($required)) { throw "Spectator bridge API missing: $required" }
+    }
+    Write-Host 'PASS: spectator patch stays isolated from the render stack.'
+}
+finally {
+    if (Test-Path -LiteralPath $fixture) { Remove-Item -LiteralPath $fixture -Recurse -Force }
+}
