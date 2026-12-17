@@ -2099,11 +2099,9 @@ namespace CEGACompany
             return !networkObject && !collider && !enemyAi && !grabbable && !agent && !damage && !scan;
         }
 
-        public static bool Spot(bool visualEvent, float distance, float cameraDot, bool surface, bool clear)
+        public static bool InFrame(float x, float y, float depth)
         {
-            if (!visualEvent) return true;
-            if (distance < 5f || cameraDot > 0.25f) return false;
-            return surface && clear;
+            return depth > 0f && x > 0.08f && x < 0.92f && y > 0.08f && y < 0.92f;
         }
 
         public static bool ItemGone(float distance, float age, float life)

@@ -11,7 +11,7 @@ using UnityEngine.AI;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.uncanny", "CEGA Uncanny", "1.0.5")]
+    [BepInPlugin("cega.company.uncanny", "CEGA Uncanny", "1.0.6")]
     [BepInDependency("thej01.lc.FearOverhauled", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("com.insanitymod.lethalcompany", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("Jordo.NeedyCats", BepInDependency.DependencyFlags.SoftDependency)]
@@ -39,17 +39,17 @@ namespace CEGACompany
         bool[] leasePlaying;
         bool[] leasePresent;
         GameObject rig;
-        GameObject phantom;
-        Material[] ownedMaterials;
+        PhantomVisual phantom;
+
         AudioLeaseBook leases;
         int audioGeneration;
         MoodBind fearBind = new MoodBind();
         int[] baitMarks;
         float[] baitMarkUntil;
         Camera borrowedLocal;
-        int borrowedLocalMask;
-        Camera[] borrowedCams;
-        int[] borrowedBefore;
+
+
+
         int phantomKind = -1;
         float phantomUntil;
         float phantomBorn;
@@ -119,9 +119,9 @@ namespace CEGACompany
         static FieldInfo surfaceClipsField;
         static FieldInfo surfaceField;
         static FieldInfo breathField;
-        MeshFilter playerMesh;
-        MeshFilter enemyMesh;
-        MeshFilter itemMesh;
+        Renderer[] playerMesh;
+        Renderer[] enemyMesh;
+        Renderer[] itemMesh;
         float nextMeshLook;
         AudioClip doorClip;
         AudioClip dropClip;
@@ -261,9 +261,9 @@ namespace CEGACompany
             }
             if (harmony != null) harmony.UnpatchSelf();
             ReleasePulses();
-            ReleaseOwnedMaterials();
-            if (phantom != null) Destroy(phantom);
-            phantom = null;
+            ClearPhantom();
+
+
             if (rig != null) Destroy(rig);
             foreach (AudioClip[] group in horrorClips) if (group != null) foreach (AudioClip clip in group) if (clip != null) Destroy(clip);
         }
@@ -282,7 +282,7 @@ namespace CEGACompany
 
         int borrowedAdded;
 
-        void ApplyBorrow(Camera local, Camera[] cameras, int layer)
+        void ApplyBorrow(Camera local, int layer)
         {
             RestoreBorrow();
             if (local == null) return;
@@ -298,16 +298,17 @@ namespace CEGACompany
             if (borrowedLocal != null && borrowedAdded != 0) borrowedLocal.cullingMask &= ~borrowedAdded;
             borrowedLocal = null;
             borrowedAdded = 0;
-            borrowedCams = null;
-            borrowedBefore = null;
+
+
         }
 
-        void ReleaseOwnedMaterials()
+        void ClearPhantom()
         {
+            if (phantom != null) phantom.Dispose();
+            phantom = null;
             RestoreBorrow();
-            if (ownedMaterials == null) return;
-            for (int i = 0; i < ownedMaterials.Length; i++) if (ownedMaterials[i] != null) Destroy(ownedMaterials[i]);
-            ownedMaterials = null;
+            phantomKind = -1;
+            UncannyStats.Phantoms = 0;
         }
 
         void Update()
@@ -343,7 +344,7 @@ namespace CEGACompany
             if (!horror && !bait && !memory)
             {
                 if (leases != null) leases.Cancel(true);
-                ReleaseOwnedMaterials();
+                ClearPhantom();
                 return;
             }
             float now = Time.time;
@@ -581,31 +582,23 @@ namespace CEGACompany
         bool PlayHorror(int id, PlayerControllerB local)
         {
             bool visual = HorrorEvents.Visual(id);
-            Vector3 spot = local.transform.position + (visual ? local.transform.right * 6f : -local.transform.forward * 6f) + Vector3.up;
-            Vector3 to = spot - local.transform.position;
-            float distance = to.magnitude;
-            float dot = distance <= 0.01f ? 1f : Vector3.Dot(local.transform.forward, to / distance);
-            RaycastHit hit = new RaycastHit();
-            bool surface = !visual || Physics.Raycast(spot + Vector3.up, Vector3.down, out hit, 8f, ~0, QueryTriggerInteraction.Ignore);
-            if (surface && visual) spot = hit.point;
-            bool clear = true;
+            Vector3 spot = local.transform.position - local.transform.forward * 6f + Vector3.up;
             if (visual)
             {
-                RaycastHit wall;
-                bool blocked = Physics.Linecast(local.transform.position + Vector3.up * 1.4f, spot, out wall);
-                clear = !blocked || wall.distance >= distance - 0.5f;
-            }
-            if (!PhantomRules.Spot(visual, distance, dot, surface, clear))
-            {
-                UncannyStats.NavFails++;
-                Logger.LogInfo("CEGA outcome: Uncanny.HallucinationRejected op=horror-" + id.ToString() + " stage=failed reason=placement");
-                return false;
-            }
-            if (visual)
-            {
-                float life = HorrorEvents.Life(id, NextRoll());
-                if (!ShowCopy(id, spot, life)) return false;
-                Logger.LogInfo("CEGA outcome: Horror.Started op=horror-" + id.ToString() + " stage=started reason=visual sourceKind=render_copy");
+                Camera view = local.gameplayCamera;
+                if (view == null || !view.isActiveAndEnabled) return false;
+                Vector3 forward = Vector3.ProjectOnPlane(view.transform.forward, Vector3.up).normalized;
+                float side = NextRoll() % 2 == 0 ? 1f : -1f;
+                bool placed = TryPhantomSpot(view, forward, side, id, out spot)
+                    || TryPhantomSpot(view, forward, -side, id, out spot);
+                if (!placed)
+                {
+                    UncannyStats.NavFails++;
+                    Logger.LogInfo("CEGA outcome: Uncanny.HallucinationRejected op=horror-" + id + " stage=failed reason=placement");
+                    return false;
+                }
+                if (!ShowCopy(id, view, spot, HorrorEvents.Life(id, NextRoll()))) return false;
+                Logger.LogInfo("CEGA outcome: Horror.Started op=horror-" + id + " stage=started reason=visual effect=" + HorrorEvents.EffectName(id) + " sourceKind=render_copy");
                 return true;
             }
             AudioClip clip = ClipFor(id);
@@ -1437,113 +1430,67 @@ namespace CEGACompany
             ready[HorrorEvents.Crowbar] = crowbarClip != null;
             ready[HorrorEvents.Breath] = breathClip != null;
             for (int i = 0; i < horrorClips.Length; i++) ready[HorrorEvents.GirlLaugh + i] = HorrorReady(i);
-            bool playerReady = HorrorEvents.ResourceReady(playerMesh != null && playerMesh.sharedMesh != null, playerMesh != null && playerMesh.GetComponent<MeshRenderer>() != null, playerMesh != null && playerMesh.GetComponent<MeshRenderer>() != null && playerMesh.GetComponent<MeshRenderer>().sharedMaterials != null);
-            ready[HorrorEvents.Shadow] = playerReady;
-            ready[HorrorEvents.Silhouette] = playerReady;
-            ready[HorrorEvents.Employee] = playerReady;
-            ready[HorrorEvents.Vanish] = playerReady;
-            ready[HorrorEvents.Monster] = enemyMesh != null && enemyMesh.sharedMesh != null;
-            ready[HorrorEvents.Item] = itemMesh != null && itemMesh.sharedMesh != null;
+            ready[HorrorEvents.Shadow] = playerMesh != null;
+            ready[HorrorEvents.Silhouette] = playerMesh != null;
+            ready[HorrorEvents.Employee] = playerMesh != null;
+            ready[HorrorEvents.Vanish] = playerMesh != null;
+            ready[HorrorEvents.Monster] = enemyMesh != null;
+            ready[HorrorEvents.Item] = itemMesh != null;
             return ready;
         }
 
-        bool ShowCopy(int id, Vector3 spot, float life)
+        bool ShowCopy(int id, Camera view, Vector3 spot, float life)
         {
-            MeshFilter source = VisualSource(id);
-            MeshRenderer sourceRenderer = source == null ? null : source.GetComponent<MeshRenderer>();
-            if (source == null || source.sharedMesh == null || sourceRenderer == null)
-            {
-                Logger.LogInfo("CEGA outcome: Horror.Rejected op=horror-" + id.ToString() + " stage=failed reason=unsupported_asset");
-                return false;
-            }
-            if (phantom == null) phantom = new GameObject("CEGA Horror Visual");
-            if (phantom.GetComponent<Collider>() != null || phantom.GetComponent<NavMeshAgent>() != null) return false;
-            MeshFilter filter = phantom.GetComponent<MeshFilter>();
-            if (filter == null) filter = phantom.AddComponent<MeshFilter>();
-            MeshRenderer renderer = phantom.GetComponent<MeshRenderer>();
-            if (renderer == null) renderer = phantom.AddComponent<MeshRenderer>();
-            filter.sharedMesh = source.sharedMesh;
+            ClearPhantom();
             Camera[] cameras = Camera.allCameras;
-            Camera view = Camera.main;
-            int[] others = new int[cameras == null ? 0 : cameras.Length];
-            int otherCount = 0;
-            if (cameras != null)
+            int[] others = new int[cameras.Length];
+            int count = 0;
+            foreach (Camera camera in cameras)
+                if (camera != null && camera != view) others[count++] = camera.cullingMask;
+            VisibilityPlan isolation = HorrorVisibility.Plan(view.cullingMask, others);
+            if (isolation.Layer < 0)
             {
-                for (int i = 0; i < cameras.Length; i++)
-                {
-                    if (cameras[i] == null || cameras[i] == view) continue;
-                    others[otherCount] = cameras[i].cullingMask;
-                    otherCount++;
-                }
-            }
-            int[] used = new int[otherCount];
-            for (int i = 0; i < otherCount; i++) used[i] = others[i];
-            VisibilityPlan isolation = HorrorVisibility.Plan(view == null ? 0 : view.cullingMask, used);
-            int layer = view == null ? -1 : isolation.Layer;
-            if (layer < 0)
-            {
-                Logger.LogInfo("CEGA outcome: Horror.Rejected op=horror-" + id.ToString() + " stage=failed reason=isolation_unverified");
+                Logger.LogInfo("CEGA outcome: Horror.Rejected op=horror-" + id + " stage=failed reason=isolation_unverified");
                 return false;
             }
-            Material[] sourceMaterials = sourceRenderer.sharedMaterials;
-            Material[] copy = new Material[sourceMaterials == null ? 0 : sourceMaterials.Length];
-            for (int i = 0; i < copy.Length; i++)
+            Renderer[] source = id == HorrorEvents.Monster ? enemyMesh : id == HorrorEvents.Item ? itemMesh : playerMesh;
+            try { phantom = PhantomVisual.Create(source, view, isolation.Layer, id, spot); }
+            catch (Exception error)
             {
-                if (sourceMaterials[i] == null) continue;
-                copy[i] = new Material(sourceMaterials[i]);
-                if ((id == HorrorEvents.Shadow || id == HorrorEvents.Silhouette) && copy[i].HasProperty("_Color"))
-                    copy[i].color = new Color(0.02f, 0.02f, 0.02f, 0.85f);
+                Logger.LogDebug("Phantom mesh capture failed: " + error.GetType().Name);
             }
-            ReleaseOwnedMaterials();
-            if (isolation.Borrow) ApplyBorrow(view, cameras, layer);
-            ownedMaterials = copy;
-            renderer.sharedMaterials = copy;
-            phantom.layer = layer;
-            phantom.transform.position = spot;
-            phantom.transform.localScale = id == HorrorEvents.Item ? Vector3.one * 0.6f : Vector3.one;
-            phantom.SetActive(true);
+            if (phantom == null)
+            {
+                Logger.LogInfo("CEGA outcome: Horror.Rejected op=horror-" + id + " stage=failed reason=unsupported_asset");
+                return false;
+            }
+            if (isolation.Borrow) ApplyBorrow(view, isolation.Layer);
             phantomKind = id;
             phantomBorn = Time.time;
             phantomUntil = Time.time + life;
+            UncannyStats.Phantoms = 1;
             return true;
         }
 
         void RefreshVisuals()
         {
-            if (Time.time < nextMeshLook) return;
+            if (!horrorVisual.Value || Time.time < nextMeshLook) return;
             nextMeshLook = Time.time + 5f;
             StartOfRound round = StartOfRound.Instance;
             PlayerControllerB local = round == null ? null : round.localPlayerController;
-            if (local != null && local.thisPlayerModel != null)
-                playerMesh = local.thisPlayerModel.GetComponentInChildren<MeshFilter>();
-            RoundManager manager = RoundManager.Instance;
+            playerMesh = PhantomVisual.FindMeshes(local == null || local.thisPlayerModel == null ? null : local.thisPlayerModel.gameObject);
             enemyMesh = null;
+            RoundManager manager = RoundManager.Instance;
             if (manager != null && manager.SpawnedEnemies != null)
-            {
-                for (int i = 0; i < manager.SpawnedEnemies.Count; i++)
-                {
-                    EnemyAI enemy = manager.SpawnedEnemies[i];
-                    if (enemy == null) continue;
-                    MeshFilter filter = enemy.GetComponentInChildren<MeshFilter>();
-                    if (filter != null && filter.sharedMesh != null) { enemyMesh = filter; break; }
-                }
-            }
+                foreach (EnemyAI enemy in manager.SpawnedEnemies)
+                    if (enemy != null && (enemyMesh = PhantomVisual.FindMeshes(enemy.gameObject)) != null) break;
+            if (enemyMesh == null && round != null && round.currentLevel != null && round.currentLevel.Enemies != null)
+                foreach (SpawnableEnemyWithRarity entry in round.currentLevel.Enemies)
+                    if (entry.enemyType != null && (enemyMesh = PhantomVisual.FindMeshes(entry.enemyType.enemyPrefab)) != null) break;
             itemMesh = null;
-            UnityEngine.Object[] items = UnityEngine.Object.FindObjectsOfType(typeof(GrabbableObject));
-            for (int i = 0; i < items.Length; i++)
-            {
-                GrabbableObject item = items[i] as GrabbableObject;
-                if (item == null) continue;
-                MeshFilter filter = item.GetComponentInChildren<MeshFilter>();
-                if (filter != null && filter.sharedMesh != null) { itemMesh = filter; break; }
-            }
-        }
-
-        MeshFilter VisualSource(int id)
-        {
-            if (id == HorrorEvents.Monster) return enemyMesh;
-            if (id == HorrorEvents.Item) return itemMesh;
-            return playerMesh;
+            if (round != null && round.allItemsList != null && round.allItemsList.itemsList != null)
+                foreach (Item item in round.allItemsList.itemsList)
+                    if (item != null && item.isScrap && (itemMesh = PhantomVisual.FindMeshes(item.spawnPrefab)) != null) break;
         }
 
         public static int Lease(int instanceId)
@@ -1640,27 +1587,41 @@ namespace CEGACompany
             return slot;
         }
 
+        static bool TryPhantomSpot(Camera view, Vector3 forward, float side, int id, out Vector3 spot)
+        {
+            Vector3 eye = view.transform.position;
+            Vector3 probe = eye + (forward * 0.88f + Vector3.Cross(Vector3.up, forward) * (0.48f * side)) * 6f;
+            RaycastHit floor;
+            spot = probe;
+            if (!Physics.Raycast(probe + Vector3.up, Vector3.down, out floor, 7f, ~0, QueryTriggerInteraction.Ignore)
+                || floor.normal.y < 0.65f) return false;
+            spot = floor.point;
+            float center = id == HorrorEvents.Shadow ? 0.06f : id == HorrorEvents.Item ? 0.23f : 0.85f;
+            Vector3 target = spot + Vector3.up * center;
+            Vector3 viewport = view.WorldToViewportPoint(target);
+            return PhantomRules.InFrame(viewport.x, viewport.y, viewport.z)
+                && !Physics.Linecast(eye, target, ~0, QueryTriggerInteraction.Ignore);
+        }
+
         void ExpirePhantom(float now)
         {
-            if (phantom == null || !phantom.activeSelf) return;
+            if (phantom == null) return;
             PlayerControllerB local = StartOfRound.Instance == null ? null : StartOfRound.Instance.localPlayerController;
-            float distance = local == null ? 0f : Vector3.Distance(local.transform.position, phantom.transform.position);
-            bool item = phantomKind == HorrorEvents.Item;
-            if ((item && PhantomRules.ItemGone(distance, now - phantomBorn, phantomUntil - phantomBorn)) || now >= phantomUntil || local == null || local.isPlayerDead)
+            if (!horrorEnabled.Value || !horrorVisual.Value || !phantom.IsVisibleToPlayer() ||
+                local == null || local.isPlayerDead || !local.isPlayerControlled || now >= phantomUntil)
             {
-                RestoreBorrow();
-                phantom.SetActive(false);
-                phantomKind = -1;
-                UncannyStats.Phantoms = 0;
+                ClearPhantom();
+                return;
             }
+            float distance = Vector3.Distance(local.transform.position, phantom.Root.transform.position);
+            if ((phantomKind == HorrorEvents.Item && PhantomRules.ItemGone(distance, now - phantomBorn, phantomUntil - phantomBorn))
+                || (phantomKind == HorrorEvents.Vanish && now - phantomBorn > 0.12f && phantom.LookedAt()))
+                ClearPhantom();
         }
 
         void StopLocal(bool includeBait)
         {
-            RestoreBorrow();
-            if (phantom != null) phantom.SetActive(false);
-            phantomKind = -1;
-            UncannyStats.Phantoms = 0;
+            ClearPhantom();
             if (leases != null) leases.Cancel(includeBait);
             ReleasePulses();
             if (!includeBait) return;
@@ -2091,7 +2052,7 @@ namespace CEGACompany
             leases = new AudioLeaseBook(voices.Length);
             baitMarks = new int[8];
             baitMarkUntil = new float[8];
-            phantom = null;
+
         }
 
         int NextRoll()

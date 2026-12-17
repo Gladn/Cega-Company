@@ -491,9 +491,10 @@ static class UncannyHarness
         Assert(PhantomRules.Legal(false, false, false, false, false, false, false), "Empty phantom");
         Assert(!PhantomRules.Legal(true, false, false, false, false, false, false), "No network object");
         Assert(!PhantomRules.Legal(false, true, false, false, false, false, false), "No collider");
-        Assert(!PhantomRules.Spot(true, 4f, 0f, true, true), "Too close");
-        Assert(!PhantomRules.Spot(true, 8f, 0.9f, true, true), "In front of the camera");
-        Assert(PhantomRules.Spot(true, 8f, 0f, true, true), "Peripheral spot");
+        Assert(!PhantomRules.InFrame(0.5f, 0.5f, -1f), "Reject a point behind the camera");
+        Assert(!PhantomRules.InFrame(1.05f, 0.5f, 6f), "Reject an off-screen point");
+        Assert(!PhantomRules.InFrame(0.5f, 0.02f, 6f), "Reject an effect below the visible floor margin");
+        Assert(PhantomRules.InFrame(0.25f, 0.5f, 6f), "Allow a visible peripheral effect");
         Assert(PhantomRules.ItemGone(1.6f, 0.2f, 4f), "Item vanishes on approach");
 
         BaitQuery masked = Ready(EnemyKind.Masked);
