@@ -4,10 +4,11 @@ using System.Runtime.CompilerServices;
 using BepInEx;
 using HarmonyLib;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.bodycamspectator", "CEGA Spectator BodyCam", "1.2.0")]
+    [BepInPlugin("cega.company.bodycamspectator", "CEGA Spectator BodyCam", "1.3.0")]
     [BepInDependency("Zaggy1024.OpenBodyCams", BepInDependency.DependencyFlags.HardDependency)]
     public sealed class SpectatorBodyCam : BaseUnityPlugin
     {
@@ -16,12 +17,18 @@ namespace CEGACompany
             internal bool Owned;
             internal bool Prior;
             internal float NextLog;
+            internal float LastFrame;
+            internal int Frames;
+            internal int LastReportedFrames;
+            internal bool Recovery;
+            internal Camera Camera;
             public FeedState() {}
         }
         private static readonly ConditionalWeakTable<object, FeedState> States =
             new ConditionalWeakTable<object, FeedState>();
         private static SpectatorBodyCam instance;
         private static Harmony patcher;
+        private static FeedState activeState;
         private static FieldInfo main;
         private static PropertyInfo force, invalid, target;
         private static MethodInfo powered;
@@ -58,12 +65,15 @@ namespace CEGACompany
                 h.Patch(late, prefix: new HarmonyMethod(typeof(SpectatorBodyCam), "BeforeRender"),
                     postfix: new HarmonyMethod(typeof(SpectatorBodyCam), "AfterRender"));
                 patcher = h;
-                Logger.LogInfo("CEGA BodyCam 1.2: observer recovery and camera diagnostics active.");
+                RenderPipelineManager.endCameraRendering += OnCameraRendered;
+                Logger.LogInfo("CEGA BodyCam 1.3: HDRP frame watchdog active.");
             }
             catch (Exception ex) { h.UnpatchSelf(); Logger.LogError(ex.ToString()); }
         }
         private void OnDestroy()
         {
+            RenderPipelineManager.endCameraRendering -= OnCameraRendered;
+            activeState = null;
             if (patcher != null) patcher.UnpatchSelf();
             patcher = null;
             instance = null;
@@ -98,13 +108,15 @@ namespace CEGACompany
                     !(bool)invalid.GetValue(__instance, null);
                 if (allow)
                 {
-                    if (!state.Owned) { state.Prior = (bool)force.GetValue(__instance, null); state.Owned = true; }
+                    if (!state.Owned) { state.Prior = (bool)force.GetValue(__instance, null); state.Owned = true; state.LastFrame = Time.unscaledTime; }
                     if (!(bool)force.GetValue(__instance, null)) force.SetValue(__instance, true, null);
                 }
                 else if (state.Owned)
                 {
                     force.SetValue(__instance, state.Prior, null);
                     state.Owned = false;
+                    state.Recovery = false;
+                    if (ReferenceEquals(activeState, state)) activeState = null;
                 }
             }
             catch (Exception ex) { ReportError(state, ex); }
@@ -115,7 +127,17 @@ namespace CEGACompany
             var state = States.GetOrCreateValue(__instance);
             var round = StartOfRound.Instance;
             if (round == null || round.localPlayerController == null ||
-                !round.localPlayerController.isPlayerDead || Time.unscaledTime < state.NextLog) return;
+                !round.localPlayerController.isPlayerDead || !state.Owned) return;
+            var cam = GetCamera(__instance);
+            if (cam == null) return;
+            if (state.Camera != cam) { state.Camera = cam; state.LastFrame = Time.unscaledTime; state.Recovery = false; }
+            activeState = state;
+            // Do not mistake normal FPS throttling for a stalled render pipeline.
+            if (Time.unscaledTime - state.LastFrame > 0.75f && cam.targetTexture != null &&
+                cam.targetTexture.IsCreated() && (blanked == null || !(bool)blanked.GetValue(__instance, null)))
+                state.Recovery = true;
+            if (state.Recovery) cam.enabled = true;
+            if (Time.unscaledTime < state.NextLog) return;
             state.NextLog = Time.unscaledTime + 2f;
             try
             {
@@ -123,14 +145,28 @@ namespace CEGACompany
                     powered.Invoke(__instance, null) + " force=" + force.GetValue(__instance, null) +
                     " invalid=" + invalid.GetValue(__instance, null) +
                     " targetPresent=" + (target.GetValue(__instance, null) as Transform != null) +
-                    " owned=" + state.Owned + " " + DescribeCamera(__instance));
+                    " owned=" + state.Owned + " renderedFrames=" + (state.Frames - state.LastReportedFrames) +
+                    " recovery=" + state.Recovery + " " + DescribeCamera(__instance));
             }
             catch (Exception ex) { ReportError(state, ex); }
+            state.LastReportedFrames = state.Frames;
+        }
+        private static void OnCameraRendered(ScriptableRenderContext context, Camera camera)
+        {
+            var state = activeState;
+            if (state == null || state.Camera != camera) return;
+            state.LastFrame = Time.unscaledTime;
+            state.Frames++;
+            state.Recovery = false;
+        }
+        private static Camera GetCamera(object receiver)
+        {
+            return (cameraProperty != null ? cameraProperty.GetValue(receiver, null) :
+                cameraField != null ? cameraField.GetValue(receiver) : null) as Camera;
         }
         private static string DescribeCamera(object receiver)
         {
-            var cam = (cameraProperty != null ? cameraProperty.GetValue(receiver, null) :
-                cameraField != null ? cameraField.GetValue(receiver) : null) as Camera;
+            var cam = GetCamera(receiver);
             if (cam == null) return "cameraMissing=true";
             var texture = cam.targetTexture;
             return "cameraEnabled=" + cam.enabled + " cameraActive=" + cam.isActiveAndEnabled +
