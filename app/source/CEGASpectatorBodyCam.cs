@@ -111,7 +111,7 @@ namespace CEGACompany
             bool localDead = round.localPlayerController.isPlayerDead;
             PlayerControllerB selected = radar.targetedPlayer;
             bool selectedDead = selected != null && selected.isPlayerDead;
-            if (!selectedDead && !(selected == null && localDead)) return true;
+            if (!selectedDead && !(selected == null && localDead && !RadarBoosterSelected(radar))) return true;
 
             var living = PickLiving(round.allPlayerScripts, selected);
             var spectator = round.spectateCamera;
@@ -222,16 +222,7 @@ namespace CEGACompany
             // A dead radar target may already have been dropped from targetedPlayer.
             // Preserve explicit radar-booster targets rather than hijacking them.
             if (selected == null && localDead)
-            {
-                bool boosterSelected = false;
-                if (radar.radarTargets != null && radar.targetTransformIndex >= 0 &&
-                    radar.targetTransformIndex < radar.radarTargets.Count)
-                {
-                    Transform t = radar.radarTargets[radar.targetTransformIndex].transform;
-                    boosterSelected = t != null && t.GetComponent<RadarBoosterItem>() != null;
-                }
-                selectedDead = !boosterSelected;
-            }
+                selectedDead = !RadarBoosterSelected(radar);
             Camera spectator = round.spectateCamera;
             SpectatorFeedChoice choice = SpectatorFeedPolicy.Decide(selectedDead, localDead,
                 spectator != null && spectator.transform != null, living != null);
@@ -275,6 +266,15 @@ namespace CEGACompany
             state.TargetOverridden = false;
             updateTarget.Invoke(synchronizer, null);
             NoteChange(state, "stock", "radar_target_available");
+        }
+
+        private static bool RadarBoosterSelected(ManualCameraRenderer radar)
+        {
+            if (radar.radarTargets == null || radar.targetTransformIndex < 0 ||
+                radar.targetTransformIndex >= radar.radarTargets.Count)
+                return false;
+            Transform target = radar.radarTargets[radar.targetTransformIndex].transform;
+            return target != null && target.GetComponent<RadarBoosterItem>() != null;
         }
 
         private static PlayerControllerB PickLiving(PlayerControllerB[] players, PlayerControllerB selected)
