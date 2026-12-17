@@ -36,6 +36,7 @@ namespace CEGACompany
         private static string clipsFolder;
         private static string localPeer = "";
         private static string activePeer;
+        private static string lastCrewPeer;
         private static string lastPlayedId;
         private static bool enabled;
         private static bool sessionOnly;
@@ -155,6 +156,7 @@ namespace CEGACompany
         internal static void BeginLobby()
         {
             LobbyGeneration++;
+            lastCrewPeer = null;
             sessionStart = DateTime.UtcNow.Ticks;
             ReleaseClip();
         }
@@ -399,6 +401,22 @@ namespace CEGACompany
                 }
             }
             return Take(PreferFresh(owned));
+        }
+
+        internal static Phrase ChooseForCrew()
+        {
+            List<Phrase> crew = new List<Phrase>();
+            List<Phrase> different = new List<Phrase>();
+            for (int i = 0; i < phrases.Count; i++)
+            {
+                Phrase phrase = phrases[i];
+                if (phrase.PeerId != localPeer && !peerOwners.ContainsKey(phrase.PeerId)) continue;
+                crew.Add(phrase);
+                if (phrase.PeerId != lastCrewPeer) different.Add(phrase);
+            }
+            Phrase selected = Take(PreferFresh(different.Count == 0 ? crew : different));
+            if (selected != null) lastCrewPeer = selected.PeerId;
+            return selected;
         }
 
         internal static int AcceptRemote(float[] pcm, int frequency, string peerId, long createdUtc)
