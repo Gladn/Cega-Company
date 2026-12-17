@@ -26,10 +26,10 @@ try {
     }
 
     $source = Get-Content -LiteralPath (Join-Path $root 'app\source\CEGASpectatorBodyCam.cs') -Raw
-    foreach ($forbidden in @('cam.enabled =','SetTargetToTransform','SetTargetToPlayer','SetScreenPowered','h.Patch')) {
+    foreach ($forbidden in @('cam.enabled =','material.SetTexture','SetTargetToTransform','SetTargetToPlayer','SetScreenPowered','h.Patch')) {
         if ($source.Contains($forbidden)) { throw "Monitor repair must preserve stock camera behavior: $forbidden" }
     }
-    foreach ($required in @('endCameraRendering','MonitorRenderer','GetTexture','SetTexture','existing is RenderTexture','rendered > 0','BeforeRender','AfterRender','force.SetValue(__instance, __state.Value, null)','CEGA render transition')) {
+    foreach ($required in @('endCameraRendering','MonitorRenderer','GetTexture','sharedMaterials','AsyncGPUReadback.Request','GetData<Color32>','rendered > 0','BeforeRender','AfterRender','force.SetValue(__instance, __state.Value, null)','CEGA render transition')) {
         if (!$source.Contains($required)) { throw "Monitor recovery missing: $required" }
     }
     foreach ($relative in @('app\source\Build-SpectatorBodyCam.ps1',
@@ -44,7 +44,7 @@ try {
         }
     }
 
-    Write-Host 'PASS: scoped ghost render permission and monitor recovery compile.'
+    Write-Host 'PASS: scoped ghost render permission and read-only GPU diagnostics compile.'
 }
 finally {
     if (Test-Path -LiteralPath $fixture) { Remove-Item -LiteralPath $fixture -Recurse -Force }
