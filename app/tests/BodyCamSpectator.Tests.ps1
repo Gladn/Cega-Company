@@ -11,26 +11,12 @@ try {
     & $out
     if ($LASTEXITCODE -ne 0) { throw 'Spectator target policy fixture failed.' }
 
-    # Compile the actual plugin source against isolated Unity/BepInEx/Harmony stubs.
-    # This proves syntax/reference wiring, but does NOT prove gameplay/rendering.
-    $library = Join-Path $fixture 'SpectatorBridge.dll'
-    & $compiler /nologo /target:library /optimize+ ('/out:'+$library) (Join-Path $root 'app\source\CEGASpectatorFeedPolicy.cs') (Join-Path $root 'app\source\CEGASpectatorBodyCam.cs') (Join-Path $PSScriptRoot 'BodyCamSpectator.Stubs.cs')
-    if ($LASTEXITCODE -ne 0) { throw 'Spectator BodyCam plugin failed to compile against fixture API.' }
-
-    $stock = Join-Path $root 'app\extras\BepInEx\config\Zaggy1024.OpenBodyCams.cfg'
-    $config = Get-Content -LiteralPath $stock -Raw
-    if ($config -notmatch '(?m)^Enabled = false\s*$') { throw 'Stock camera purchase was re-enabled.' }
-    if ($config -notmatch '(?m)^EnableCamera = true\s*$') { throw 'Stock camera was switched off.' }
-    if (Test-Path -LiteralPath (Join-Path $root 'app\extras\BepInEx\plugins\CEGABodyCam\CEGABodyCam.dll')) {
-        throw 'Old render-patching CEGA Body Cam was repackaged.'
-    }
-
     $source = Get-Content -LiteralPath (Join-Path $root 'app\source\CEGASpectatorBodyCam.cs') -Raw
-    foreach ($forbidden in @('cam.enabled =','material.SetTexture','SetTargetToTransform','SetTargetToPlayer','SetScreenPowered','h.Patch')) {
-        if ($source.Contains($forbidden)) { throw "Monitor repair must preserve stock camera behavior: $forbidden" }
+    foreach ($required in @('new RenderTexture','AddComponent<Camera>','targetedPlayer','sharedMaterials','DisplayTint','RestoreMonitor','DisableCameraWhileTargetIsOnShip')) {
+        if (!$source.Contains($required)) { throw "Standalone camera contract missing: $required" }
     }
-    foreach ($required in @('endCameraRendering','MonitorRenderer','GetTexture','sharedMaterials','AsyncGPUReadback.Request','GetData<Color32>','rendered > 0','BeforeRender','AfterRender','force.SetValue(__instance, __state.Value, null)','CEGA render transition')) {
-        if (!$source.Contains($required)) { throw "Monitor recovery missing: $required" }
+    foreach ($list in @('app\mods.txt','app\MODS-LOCK.txt')) {
+        if ((Get-Content -LiteralPath (Join-Path $root $list) -Raw) -match 'Zaggy1024-OpenBodyCams-') { throw 'Stock package still declared.' }
     }
     foreach ($relative in @('app\source\Build-SpectatorBodyCam.ps1',
                              'app\source\Test-Install-SpectatorBodyCam.ps1',
@@ -44,7 +30,7 @@ try {
         }
     }
 
-    Write-Host 'PASS: scoped ghost render permission and read-only GPU diagnostics compile.'
+    Write-Host 'PASS: policy fixture and standalone source contracts; actual game compilation is separate.'
 }
 finally {
     if (Test-Path -LiteralPath $fixture) { Remove-Item -LiteralPath $fixture -Recurse -Force }
