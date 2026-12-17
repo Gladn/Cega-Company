@@ -88,6 +88,34 @@ static class UncannyHarness
     static void Main()
     {
         TestStress();
+        StressAccumulator shock = new StressAccumulator();
+        shock.Scope(1, 2, true);
+        shock.Observe(0f, true, 0.9f, true, true, 20f, 1f);
+        StressEqual(shock, 0.15f, "correlated shocks use maximum");
+        Assert(shock.Shocks == 1, "Shock count");
+        shock.Observe(1f, true, 0.9f, true, true, 20f, 1f);
+        StressEqual(shock, 0.15f, "sustained threat not repeated");
+        shock.Observe(2f, true, 0f, false, false, 20f, 1f);
+        shock.Observe(3f, true, 0.9f, false, false, 20f, 1f);
+        StressEqual(shock, 0.15f, "shared shock cooldown");
+        shock.Sample(3f, 1, 2, true, true, 0f, 0.01f, false);
+        shock.Sample(4f, 1, 2, true, true, 0f, 0.01f, false);
+        StressEqual(shock, 0.15f, "recovery hold");
+        shock.Observe(24f, true, 0f, false, false, 20f, 1f);
+        shock.Observe(25f, true, 0.9f, false, false, 20f, 1f);
+        StressEqual(shock, 0.30f, "new shock after cooldown");
+        Assert(shock.Stage == 1 && shock.Shocks == 2, "Stress stage and shock count");
+        shock.Sample(46f, 1, 2, true, true, 0f, 0.1f, false);
+        shock.Sample(47f, 1, 2, true, true, 0f, 0.11f, false);
+        Assert(shock.Stage == 1, "Stage hysteresis retains tension below entry");
+        shock.Sample(48f, 1, 2, true, true, 0f, 0.05f, false);
+        Assert(shock.Stage == 0, "Stage exits below hysteresis threshold");
+        shock.Scope(1, 2, false);
+        Assert(shock.Stage == 0 && shock.Shocks == 0 && shock.RecoveryUntil == 0f, "Lifecycle clears shock state");
+        Assert(Math.Abs(StressAccumulator.Gap(20f, 1f, 0.3f) - 14f) < 0.001f, "Stress pacing");
+        Assert(StressAccumulator.Gap(20f, 0f, 0.3f) == 20f, "Zero stress pacing");
+        Assert(StressAccumulator.Gap(20f, 1f, 10f) == 10f, "Pacing safety cap");
+
         Assert(Math.Abs(HorrorScale.Blend(1f, 0f) - 0.75f) < 0.001f, "Blend weights");
         Assert(HorrorScale.Blend(-1f, 0.4f) == 0.4f, "Fear alone");
         Assert(HorrorScale.Blend(0.4f, -1f) == 0.4f, "Insanity alone");
