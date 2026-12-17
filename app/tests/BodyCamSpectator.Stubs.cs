@@ -103,3 +103,13 @@ public sealed class StartOfRound
 }
 
 namespace BepInEx.Configuration { public class ConfigEntry<T> { public T Value; } public class ConfigFile { public ConfigEntry<T> Bind<T>(string section, string key, T value, string description) { return new ConfigEntry<T> { Value = value }; } } }
+
+namespace UnityEngine.Rendering
+{
+    public struct ScriptableRenderContext {}
+    public static class RenderPipelineManager
+    {
+        public static event System.Action<ScriptableRenderContext, UnityEngine.Camera> endCameraRendering;
+        public static void Emit(UnityEngine.Camera camera) { if (endCameraRendering != null) endCameraRendering(new ScriptableRenderContext(), camera); }
+    }
+}
