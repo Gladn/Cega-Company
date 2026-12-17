@@ -16,6 +16,7 @@ Implementation: PARTIAL. Формула Intensity 0.75/0.25 остаётся д�
 fixture: PASS для порогов, hysteresis, AdjustedGap(30, fear=1)=24 и весов (`Uncanny.Tests.ps1`); telemetry: PARTIAL, отдельные Fear.StateChanged / Horror.EffectResult в outbox не добавлялись; runtime: WAITING_GAMEPLAY_LOGS. Слышимость и видимость эффектов не подтверждены. Бюджет 0.2 мс не измерялся.
 
 ### RV-VOICE-01 — Мимик выбирает и запускает общую фразу
+В журнале 1.126 клиента были отказы передачи полки и только локальное воспроизведение у обычных мобов. Голосовые блоки примерно по 3 КБ превышали стандартный нефрагментированный лимит NGO 1296 байт. В 1.127 используется ReliableFragmentedSequenced. Общая реплика обычных мобов привязана к сетевому объекту, как и у мимиков. Проверить хоста и клиента в одном лобби, включая `Voice.ShelfAccepted`, общий `op` и слышимость записи другого игрока. Runtime: WAITING_GAMEPLAY_LOGS.
 Связанные ID: STAB-09, RT-12, GAME-11
 Приоритет: P1
 Происхождение: RUNTIME_PENDING

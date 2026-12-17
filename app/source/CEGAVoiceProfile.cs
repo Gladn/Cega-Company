@@ -252,15 +252,16 @@ namespace CEGACompany
         {
             bool fromLibrary = false;
             bool accounted = false;
+            if (attempting != null) CurrentPlaybackOp = ++voiceOp;
+            AudioClip originalSample = __0;
+            bool consumed = __result && __1;
+            bool custom = originalSample != null && originalSample.name != null && originalSample.name.IndexOf("Custom", StringComparison.OrdinalIgnoreCase) >= 0;
             if (attempting is MaskedPlayerEnemy && !RemoteClient())
             {
                 var mimic = (MaskedPlayerEnemy)attempting;
                 AudioClip original = __0;
                 bool originalValid = __result && original != null;
-                bool custom = original != null && original.name != null && original.name.IndexOf("Custom", StringComparison.OrdinalIgnoreCase) >= 0;
                 int owner = mimic.GetInstanceID();
-                voiceOp++;
-                CurrentPlaybackOp = voiceOp;
                 VoiceLibrary.Phrase phrase = PhraseForMimic(mimic, owner);
                 VoiceLibrary.WireClip shared = phrase == null ? null : SharedClip(phrase, mimic.NetworkObjectId);
                 bool libraryReady = shared != null && shared.Pcm != null;
@@ -297,26 +298,23 @@ namespace CEGACompany
                     accounted = true;
                 }
             }
-            // Ordinary creatures keep native samples when available, otherwise use
-            // the existing enabled CEGA library with a separate clip per emitter.
-            if (attempting != null && !(attempting is MaskedPlayerEnemy) &&
-                (!__result || __0 == null) && LibraryEnabled &&
-                VoicePolicy.Profile(attempting.GetType().Name) != "Silent")
+            // While sharing crew speech, only the host starts a recording. The
+            // receivers play that same phrase on the originating enemy.
+            if (attempting != null && !(attempting is MaskedPlayerEnemy) && !custom && LibraryEnabled)
             {
-                Emitter emitter;
-                if (emitters.TryGetValue(attempting, out emitter) && emitter.Source != null)
+                bool authority = !RemoteClient() && attempting.IsSpawned;
+                VoiceLibrary.Phrase phrase = authority ? VoiceLibrary.ChooseForCrew() : null;
+                VoiceLibrary.WireClip shared = phrase == null ? null : SharedClip(phrase, attempting.NetworkObjectId);
+                __0 = shared == null ? null : VoiceLibrary.ClipFromSamples(shared.Pcm, shared.Frequency, attempting.GetInstanceID());
+                __result = fromLibrary = __0 != null;
+                __1 = false;
+                if (!__result)
                 {
-                    int owner = emitter.Source.GetInstanceID();
-                    AudioClip fallback = VoiceLibrary.LibraryVoiceAllowed(owner) ? VoiceLibrary.ChooseClip(owner) : null;
-                    if (fallback != null)
-                    {
-                        __0 = fallback;
-                        __result = fromLibrary = true;
-                        __1 = false;
-                        if (log != null) log.LogInfo("CEGA outcome: CreatureVoice.LibraryFallback enemyType=" + attempting.GetType().Name + " stage=selected");
-                    }
+                    HoldOff(attempting, authority ? "library_empty" : "wrong_authority");
+                    accounted = true;
                 }
             }
+            if (consumed && originalSample != null && originalSample != __0) UnityEngine.Object.Destroy(originalSample);
             SampleTaken(__result, ref __1);
             if (fromLibrary) normalizeSample = LegacyNormalize();
             if (!__result && attempting != null && !accounted)
@@ -332,7 +330,6 @@ namespace CEGACompany
             VoiceSlot slot = voiceSlots.GetValue(attempting, delegate(EnemyAI key) { return new VoiceSlot(); });
             slot.NextAttempt = Time.time;
             slot.Attempts++;
-            if (!(attempting is MaskedPlayerEnemy)) voiceOp++;
             VoicePolicy.Speech.Select(profile);
             if (log != null && Time.time >= nextVoiceReport) PublishSpeech();
             if (log != null && attempting is MaskedPlayerEnemy) log.LogInfo("CEGA outcome: Mimic.VoiceSelected op=voice-" + voiceOp.ToString() + " stage=selected profile=" + profile);
@@ -362,12 +359,6 @@ namespace CEGACompany
             if (archiveSample)
             {
                 VoiceLibrary.Remember(clip, SpeakerOf(clip));
-                int owner = MimicOwner(source);
-                if (!(attempting is MaskedPlayerEnemy) && VoiceLibrary.LibraryVoiceAllowed(owner))
-                {
-                    AudioClip stored = VoiceLibrary.ChooseClip(owner);
-                    if (stored != null) played = stored;
-                }
             }
             if (source == null || played == null || !source.enabled || !source.gameObject.activeInHierarchy)
             {
@@ -416,7 +407,11 @@ namespace CEGACompany
                 VoiceSlot slot = voiceSlots.GetValue(attempting, delegate(EnemyAI key) { return new VoiceSlot(); });
                 slot.Plays++;
             }
-            if (log != null && attempting is MaskedPlayerEnemy) log.LogInfo("CEGA outcome: Mimic.VoicePlayStarted op=voice-" + voiceOp.ToString() + " stage=started");
+            if (log != null && attempting != null)
+            {
+                string outcome = mimic ? "Mimic.VoicePlayStarted" : "CreatureVoice.PlayStarted";
+                log.LogInfo("CEGA outcome: " + outcome + " op=voice-" + voiceOp.ToString() + " stage=started");
+            }
         }
 
         private static void RememberAudioUri(string uri, object __result)
@@ -448,7 +443,7 @@ namespace CEGACompany
                 return VoiceLibrary.ChooseForDonor(donor);
             }
             if (!VoiceLibrary.LibraryVoiceAllowed(owner)) return null;
-            return VoiceLibrary.ChooseForDonor(null);
+            return VoiceLibrary.ChooseForCrew();
         }
 
         private static string DonorPeer(PlayerControllerB player)
@@ -469,15 +464,15 @@ namespace CEGACompany
             return shared;
         }
 
-        internal static string PlayShared(MaskedPlayerEnemy mimic, float[] pcm, int frequency)
+        internal static string PlayShared(EnemyAI enemy, float[] pcm, int frequency)
         {
-            if (mimic == null) return "invalid_actor";
+            if (enemy == null || enemy.isEnemyDead) return "invalid_actor";
             if (pcm == null || pcm.Length == 0 || frequency < 8000) return "invalid_clip";
-            AudioClip clip = VoiceLibrary.ClipFromSamples(pcm, frequency, mimic.GetInstanceID());
+            AudioClip clip = VoiceLibrary.ClipFromSamples(pcm, frequency, enemy.GetInstanceID());
             if (clip == null) return "clip_creation_failed";
-            AudioSource source = SharedSource(mimic);
+            AudioSource source = SharedSource(enemy);
             bool active = source != null && source.enabled && source.gameObject.activeInHierarchy;
-            VoicePolicy.VoicePlayback.Plan plan = VoicePolicy.VoicePlayback.Prepare(pcm, frequency, mimicBoostDb == null ? 1f : mimicBoostDb.Value, true, LegacyNormalize(), source != null, active);
+            VoicePolicy.VoicePlayback.Plan plan = VoicePolicy.VoicePlayback.Prepare(pcm, frequency, mimicBoostDb == null ? 1f : mimicBoostDb.Value, enemy is MaskedPlayerEnemy, LegacyNormalize(), source != null, active);
             if (!plan.Start) { NotePlay(plan); return plan.Reason; }
             float scale = plan.Reason == "legacy" ? RecordingGain(clip) : plan.Gain;
             try
@@ -487,10 +482,10 @@ namespace CEGACompany
             }
             catch (Exception)
             {
-                Arm(mimic, "exception");
+                Arm(enemy, "exception");
                 return "play_call_failed";
             }
-            NoteSuccess(mimic);
+            NoteSuccess(enemy);
             NotePlay(plan);
             return null;
         }
@@ -556,32 +551,19 @@ namespace CEGACompany
         }
 
 
-        private static AudioSource SharedSource(MaskedPlayerEnemy mimic)
+        private static AudioSource SharedSource(EnemyAI enemy)
         {
-            Emitter emitter = emitters.GetValue(mimic, delegate(EnemyAI key) { return new Emitter(); });
+            Emitter emitter = emitters.GetValue(enemy, delegate(EnemyAI key) { return new Emitter(); });
             if (emitter.Source == null)
             {
                 GameObject child = new GameObject("CEGA Creature Voice");
-                child.transform.SetParent(mimic.transform, false);
+                child.transform.SetParent(enemy.transform, false);
                 AudioSource source = child.AddComponent<AudioSource>();
                 ConfigureEmitter(source);
                 emitter.Source = source;
             }
             ConfigureEmitter(emitter.Source);
             return emitter.Source;
-        }
-
-        private static int MimicOwner(AudioSource source)
-        {
-            if (source == null) return 0;
-            Transform cursor = source.transform;
-            while (cursor != null)
-            {
-                MaskedPlayerEnemy mimic = cursor.GetComponent<MaskedPlayerEnemy>();
-                if (mimic != null) return mimic.GetInstanceID();
-                cursor = cursor.parent;
-            }
-            return source.GetInstanceID();
         }
 
         private static string SpeakerOf(AudioClip clip)
