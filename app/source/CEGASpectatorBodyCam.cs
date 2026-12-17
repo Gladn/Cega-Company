@@ -134,7 +134,10 @@ namespace CEGACompany
                 state.TargetOverridden = true;
                 if (choice == SpectatorFeedChoice.Spectator)
                     forceInvalid.SetValue(receiver, false, null);
-                setPowered.Invoke(receiver, new object[] { localDead || radar.isScreenOn });
+                // In the installed game ManualCameraRenderer has no isScreenOn member.
+                // Read the original OpenBodyCams receiver state instead.
+                if (localDead && !(bool)isPowered.Invoke(receiver, null))
+                    setPowered.Invoke(receiver, new object[] { true });
                 NoteChange(state, choice == SpectatorFeedChoice.Spectator ? "spectator" : "living",
                     "dead_radar_target");
                 return false;
