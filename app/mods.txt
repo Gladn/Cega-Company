@@ -50,6 +50,9 @@ Reiko88-Observer-2.1.0
 SoftDiamond-RollingGiant-2.6.3
 super_fucking_cool_and_badass_team-Biodiversity-0.2.95
 x753-Peepers-1.0.5
+readthisifbad-SnatchinBracken-1.5.4
+Fneaky-ImmortalSnailFork-0.1.1
+x753-Mimics-2.7.4
 Necessitas-LightBat-1.1.0
 
 seechela-LethalElementsForky-1.4.2
