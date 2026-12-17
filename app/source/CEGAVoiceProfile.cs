@@ -293,7 +293,14 @@ namespace CEGACompany
                     HoldOff(mimic, failure);
                     accounted = true;
                 }
-                if (choice == "transient") pendingBroadcast = null;
+                if (choice == "transient")
+                {
+                    pendingBroadcast = null;
+                    __0 = null;
+                    __result = false;
+                    HoldOff(mimic, "donor_unavailable");
+                    accounted = true;
+                }
             }
             // Ordinary creatures keep native samples when available, otherwise use
             // the existing enabled CEGA library with a separate clip per emitter.
@@ -361,7 +368,7 @@ namespace CEGACompany
             {
                 VoiceLibrary.Remember(clip, SpeakerOf(clip));
                 int owner = MimicOwner(source);
-                if (VoiceLibrary.LibraryVoiceAllowed(owner))
+                if (!(attempting is MaskedPlayerEnemy) && VoiceLibrary.LibraryVoiceAllowed(owner))
                 {
                     AudioClip stored = VoiceLibrary.ChooseClip(owner);
                     if (stored != null) played = stored;
