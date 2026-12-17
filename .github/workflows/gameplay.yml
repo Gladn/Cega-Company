@@ -20,6 +20,9 @@ on:
       - app/tests/Uncanny.Harness.cs
       - app/tests/BodyCam.Tests.ps1
       - app/tests/BodyCamPackage.Tests.ps1
+      - app/tests/BodyCamSpectator.Tests.ps1
+      - app/tests/BodyCamSpectator.Harness.cs
+      - app/tests/BodyCamSpectator.Stubs.cs
       - app/tests/BodyCam.Harness.cs
       - app/tests/CarriedLoot.Harness.cs
       - .github/workflows/gameplay.yml
@@ -42,6 +45,9 @@ on:
       - app/tests/Uncanny.Harness.cs
       - app/tests/BodyCam.Tests.ps1
       - app/tests/BodyCamPackage.Tests.ps1
+      - app/tests/BodyCamSpectator.Tests.ps1
+      - app/tests/BodyCamSpectator.Harness.cs
+      - app/tests/BodyCamSpectator.Stubs.cs
       - app/tests/BodyCam.Harness.cs
       - app/tests/CarriedLoot.Harness.cs
       - .github/workflows/gameplay.yml
@@ -83,6 +89,9 @@ jobs:
       - name: Stock BodyCam packaging regression
         shell: pwsh
         run: ./app/tests/BodyCamPackage.Tests.ps1
+      - name: Spectator BodyCam target and compiler fixture
+        shell: pwsh
+        run: ./app/tests/BodyCamSpectator.Tests.ps1
       - name: Baboon fear fixture
         shell: pwsh
         run: ./app/tests/Baboon.Tests.ps1
