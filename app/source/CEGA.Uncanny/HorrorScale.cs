@@ -300,7 +300,7 @@ namespace CEGACompany
             if (id == HorrorEvents.GirlLaugh) return 0.45f;
             if (id == HorrorEvents.PossessedLaugh) return 0.80f;
             if (id == HorrorEvents.Crying) return 0.60f;
-            if (id == HorrorEvents.Knocking) return 0.25f;
+            if (id == HorrorEvents.Knocking) return 0.35f;
             if (id == HorrorEvents.MetalScrape) return 0.50f;
             if (id == HorrorEvents.Meow) return 0.25f;
             if (id == HorrorEvents.Run || id == HorrorEvents.Flash) return 0.35f;
@@ -322,6 +322,7 @@ namespace CEGACompany
             if (id == HorrorEvents.Crying) return 150f;
             if (id == HorrorEvents.PossessedLaugh) return 240f;
             if (id == HorrorEvents.MetalScrape) return 120f;
+            if (id == HorrorEvents.Knocking) return 90f;
             if (id == HorrorEvents.Footsteps) return 20f;
             if (id == HorrorEvents.Run) return 35f;
             if (id == HorrorEvents.Monster) return 45f;
@@ -413,6 +414,11 @@ namespace CEGACompany
             if (HorrorEvents.Visual(id)) { if (!visuals) return false; }
             else if (!audio) return false;
             if (since != null && id < since.Length && since[id] < Cooldown(id)) return false;
+            if (since != null && (id == HorrorEvents.Knocking || id == HorrorEvents.MetalScrape))
+            {
+                int other = id == HorrorEvents.Knocking ? HorrorEvents.MetalScrape : HorrorEvents.Knocking;
+                if (other < since.Length && since[other] < 60f) return false;
+            }
             if (avoidRecent && recent != null)
             {
                 for (int i = 0; i < recent.Length; i++) if (recent[i] == id) return false;
@@ -1407,7 +1413,7 @@ namespace CEGACompany
         static readonly float[] minimum = new float[]
         {
             0.20f, 0.20f, 0.20f, 0.20f, 0.20f, 0.20f, 0.20f, 0.20f, 0.20f, 0.20f,
-            0.40f, 0.40f, 0.60f, 0.60f, 0.70f, 0.80f, 0.45f, 0.80f, 0.60f, 0.25f, 0.50f
+            0.40f, 0.40f, 0.60f, 0.60f, 0.70f, 0.80f, 0.45f, 0.80f, 0.60f, 0.35f, 0.50f
         };
         static readonly bool[] visual = new bool[]
         {
