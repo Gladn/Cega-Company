@@ -34,8 +34,8 @@ namespace CEGACompany
         ConfigEntry<bool> routeSteering;
         Harmony harmony;
         AudioSource[] voices;
-        readonly AudioClip[][] horrorClips = new AudioClip[3][];
-        readonly int[] lastHorrorClip = new int[] { -1, -1, -1 };
+        readonly AudioClip[][] horrorClips = new AudioClip[5][];
+        readonly int[] lastHorrorClip = new int[] { -1, -1, -1, -1, -1 };
         bool[] leasePlaying;
         bool[] leasePresent;
         GameObject rig;
@@ -593,6 +593,7 @@ namespace CEGACompany
             source.transform.position = spot;
             source.maxDistance = 18f;
             float volume = id == HorrorEvents.Meow ? catLoudness : (id == HorrorEvents.Footsteps || id == HorrorEvents.Run || MoodPolicy.IsVoiceHorror(id) ? 0.35f + (id == HorrorEvents.Crying ? 0.30f : 0.40f) * ((NextRoll() % 1024) / 1023f) : 0.35f);
+            if (id == HorrorEvents.MetalScrape) volume = 0.25f + 0.20f * ((NextRoll() % 1024) / 1023f);
             int pulses = HorrorEvents.SequenceCount(id);
             int voiceSlot = VoiceSlot(source);
             if (pulses > 1 && series.Open) return false;
@@ -1467,7 +1468,7 @@ namespace CEGACompany
 
         AudioClip ClipFor(int id)
         {
-            if (MoodPolicy.IsVoiceHorror(id)) return PickHorrorClip(id - HorrorEvents.GirlLaugh);
+            if (MoodPolicy.IsVoiceHorror(id) || id == HorrorEvents.MetalScrape) return PickHorrorClip(id - HorrorEvents.GirlLaugh);
             if (id == HorrorEvents.Footsteps || id == HorrorEvents.Run) return CacheStep(StartOfRound.Instance) ? ClipForPulse() : null;
             if (id == HorrorEvents.Door) return Door();
             if (id == HorrorEvents.Meow)
@@ -1888,7 +1889,9 @@ namespace CEGACompany
             string[][] names = new string[][] {
                 new string[] { "GirlLaugh_01", "GirlLaugh_02", "GirlLaugh_05" },
                 new string[] { "PossessedLaugh_01" },
-                new string[] { "GirlCrying_01", "GirlCrying_02", "GirlCrying_03", "GirlCrying_04" }
+                new string[] { "GirlCrying_01", "GirlCrying_02", "GirlCrying_03", "GirlCrying_04" },
+                new string[0],
+                new string[] { "530075__magnuswaker__metal-scrape", "MetalScrape_03", "MetalScrape_07" }
             };
             for (int group = 0; group < names.Length; group++)
             {
@@ -1921,10 +1924,19 @@ namespace CEGACompany
                                     else if (tag == 0x61746164 && size <= 4000000) data = reader.ReadBytes((int)size);
                                     stream.Position = Math.Min(stream.Length, end + (size & 1));
                                 }
-                                if (format != 1 || channels != 1 || bits != 16 || rate != 44100 || data == null || data.Length == 0 || data.Length % 2 != 0)
-                                    throw new System.IO.InvalidDataException("PCM16 mono 44100 required");
-                                float[] samples = new float[data.Length / 2];
-                                for (int i = 0; i < samples.Length; i++) samples[i] = unchecked((short)(data[2*i] | (data[2*i+1] << 8))) / 32768f;
+                                if (format != 1 || (channels != 1 && channels != 2) || bits != 16 || rate != 44100 || data == null || data.Length == 0 || data.Length % (2 * channels) != 0)
+                                    throw new System.IO.InvalidDataException("PCM16 mono/stereo 44100 required");
+                                float[] samples = new float[data.Length / (2 * channels)];
+                                for (int i = 0; i < samples.Length; i++)
+                                {
+                                    float sum = 0f;
+                                    for (int c = 0; c < channels; c++)
+                                    {
+                                        int offset = 2 * (i * channels + c);
+                                        sum += unchecked((short)(data[offset] | (data[offset+1] << 8))) / 32768f;
+                                    }
+                                    samples[i] = sum / channels;
+                                }
                                 AudioClip clip = AudioClip.Create(name, samples.Length, 1, rate, false);
                                 if (clip == null) throw new InvalidOperationException("clip_create");
                                 if (!clip.SetData(samples, 0)) { Destroy(clip); throw new InvalidOperationException("clip_data"); }
