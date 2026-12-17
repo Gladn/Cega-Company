@@ -57,6 +57,7 @@ try {
     $stream=[IO.File]::Open($zip,[IO.FileMode]::Create,[IO.FileAccess]::ReadWrite)
     $archive=[IO.Compression.ZipArchive]::new($stream,[IO.Compression.ZipArchiveMode]::Create)
     try {
+        # Fixed entry time and sorted names keep two archives from the same tree identical.
         $stamp=[DateTimeOffset]::new(2020,1,1,0,0,0,[TimeSpan]::Zero)
         foreach ($file in @($files | Sort-Object FullName)+(Get-Item -LiteralPath $manifest -Force)) {
             $name=$file.FullName.Substring($stage.Length+1).Replace('\','/')
