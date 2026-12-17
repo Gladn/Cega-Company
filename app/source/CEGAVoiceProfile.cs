@@ -80,6 +80,8 @@ namespace CEGACompany
                 finalizer: new HarmonyMethod(typeof(VoiceProfile), "CloseAttempt"),
                 ilmanipulator: null);
             harmony.Patch(sample, postfix: new HarmonyMethod(typeof(VoiceProfile), "CompleteSample"));
+            MethodInfo destroy = AccessTools.DeclaredMethod(typeof(EnemyAI), "OnDestroy");
+            if (destroy != null) harmony.Patch(destroy, prefix: new HarmonyMethod(typeof(VoiceProfile), "ReleaseCreatureClip"));
             Type multimedia = AccessTools.TypeByName("UnityEngine.Networking.UnityWebRequestMultimedia");
             MethodInfo loadClip = multimedia == null ? null : AccessTools.Method(multimedia, "GetAudioClip", new[] { typeof(string), typeof(AudioType) });
             Type handler = AccessTools.TypeByName("UnityEngine.Networking.DownloadHandlerAudioClip");
@@ -94,6 +96,11 @@ namespace CEGACompany
         }
 
         internal static bool LibraryEnabled { get { return libraryEnabled != null && libraryEnabled.Value; } }
+
+        private static void ReleaseCreatureClip(EnemyAI __instance)
+        {
+            if (__instance != null && !(__instance is MaskedPlayerEnemy)) VoiceLibrary.ReleaseOwner(__instance.GetInstanceID());
+        }
         internal static bool LibraryPersist { get { return libraryPersist != null && libraryPersist.Value; } }
         internal static bool LibraryDeleteOnDisable { get { return libraryDelete == null || libraryDelete.Value; } }
         internal static int LibraryMaxAge { get { int days = libraryAge == null ? 30 : libraryAge.Value; if (days < 1) return 1; if (days > 365) return 365; return days; } }
