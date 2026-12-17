@@ -19,7 +19,7 @@ fixture: PASS для порогов, hysteresis, AdjustedGap(30, fear=1)=24 и �
 Связанные ID: STAB-09, RT-12, GAME-11
 Приоритет: P1
 Происхождение: RUNTIME_PENDING
-Implementation: CODE_FIXED; fixture: PASS (разбор строки outcome); telemetry: PARTIAL; runtime: WAITING_GAMEPLAY_LOGS
+Implementation: CODE_FIXED (локальный образец без библиотеки не стартует; `Mimic.VoiceSent` после доставки всех фрагментов); fixture: PASS (разбор строки outcome); telemetry: PARTIAL; runtime: WAITING_GAMEPLAY_LOGS
 Симптом: выбор записи логировался текстом BepInEx и не доказывал цепочку хост → клиент → Play.
 Ожидание: playback kind=3 идёт пакетом версии 2, и каждый фрагмент несёт тот же `PlaybackOp`. Версия 1 kind=3 отклоняется. Хост пишет `Mimic.VoiceQueued` только для допущенных peer, а `Mimic.VoiceSent` — когда насос подал все фрагменты этой передачи. Клиент пишет `Mimic.VoiceReceived` и `Mimic.VoicePlayStarted` с тем же `op=voice-N`. Общей паузы между существами нет: каждое ждёт свой интервал. Если в пределах 30 м никого нет, фраза не начинается и запись библиотеки не тратится.
 Условие: живой мимик, общая фраза, отправка логов включена.
@@ -31,7 +31,7 @@ INSUFFICIENT_EVIDENCE: мимик молчал или архив без `CEGA ou
 
 ### RV-VOICE-02 — Полка голоса и обрыв клиента
 Связанные ID: GAME-11, RT-12
-Implementation: CODE_FIXED (одна очередь, CancelPeer/CancelAll, не больше 4 пакетов за проход, 256 фрагментов); fixture: PASS (`VoiceTransfer.Tests.ps1`); telemetry: PARTIAL; runtime: WAITING_GAMEPLAY_LOGS
+Implementation: CODE_FIXED (одна очередь, CancelPeer/CancelAll, не больше 4 пакетов за проход, 256 фрагментов, полка сдаётся после 4 отказов); fixture: PASS (`VoiceTransfer.Tests.ps1`); telemetry: PARTIAL; runtime: WAITING_GAMEPLAY_LOGS
 Условие: несколько игроков, затем выход одного во время передачи.
 PASS: sent завершается или обрыв не копит очередь без предела.
 FAIL: очередь растёт после отключения.
@@ -72,7 +72,7 @@ FAIL: второй spawned на тот же id.
 Ручное: подобрали ли предмет. Лог подбор не доказывает, если никто не поднимал.
 
 ### RV-VOICE-03 — Профили речи
-Implementation: CODE_FIXED для таблицы профилей и запрета Silent/неподтверждённого Stealth; fixture: PASS (`VoicePolicy.Tests.ps1`); telemetry: PARTIAL; runtime: WAITING_GAMEPLAY_LOGS
+Implementation: CODE_FIXED для таблицы профилей, запрета Silent/неподтверждённого Stealth и раздельных интервалов; fixture: PASS (`VoicePolicy.Tests.ps1`, `VoiceCodec.Tests.ps1` для версии протокола и повторного подключения); telemetry: PARTIAL; runtime: WAITING_GAMEPLAY_LOGS
 Known ставится только если обязательные поля типа прочитаны. Отсутствующее поле не превращается в false или 0. Stealth молчит, если аренда приманки неизвестна. Индивидуальный интервал берётся из профиля, общая пауза остаётся отдельной. HORROR-08 не менялся.
 
 ### RV-HORROR-01 — Галлюцинация

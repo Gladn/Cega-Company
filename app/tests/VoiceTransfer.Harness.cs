@@ -68,6 +68,9 @@ namespace CEGACompany
             epochs.Pump(4, 0f, delegate(VoiceTransferQueue.Item item, byte[] payload) { mask |= 1 << item.Op; sentOps++; return true; });
             if (sentOps != 2 || (mask & 2) == 0 || (mask & 4) != 0 || (mask & 8) == 0) return Fail("round change ate the shelf or the current phrase");
             if (epochs.Admit(1, 9, 4, false, 0, part, 1f, out reason) && epochs.CancelGeneration(4) != 1) return Fail("a new lobby kept the old shelf");
+            if (VoiceTransferQueue.ShelfCursor.Advance(0, 3, false, 0) != 0) return Fail("shelf retried");
+            if (VoiceTransferQueue.ShelfCursor.Advance(0, 3, false, 3) != 1) return Fail("shelf gave up");
+            if (VoiceTransferQueue.ShelfCursor.Advance(2, 3, true, 0) != -1) return Fail("shelf finished");
             Console.WriteLine("PASS");
             return 0;
         }
