@@ -6,7 +6,7 @@ using UnityEngine.Rendering;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.bodycamspectator", "CEGA Spectator BodyCam", "1.4.0")]
+    [BepInPlugin("cega.company.bodycamspectator", "CEGA Spectator BodyCam", "1.5.0")]
     [BepInDependency("Zaggy1024.OpenBodyCams", BepInDependency.DependencyFlags.HardDependency)]
     public sealed class SpectatorBodyCam : BaseUnityPlugin
     {
@@ -14,6 +14,14 @@ namespace CEGACompany
         private PropertyInfo monitorProperty, blanked;
         private MethodInfo powered;
         private float next;
+        private static PropertyInfo force, invalid, target, status;
+        private static FieldInfo player;
+        private static MethodInfo screen;
+        private static FieldInfo mainReceiver;
+        private static SpectatorBodyCam instance;
+        private HarmonyLib.Harmony harmony;
+        private static string lastState;
+        private static float nextError;
         private int frames;
         private Camera observed;
         private void Awake()
@@ -28,10 +36,72 @@ namespace CEGACompany
             monitorProperty = body.GetProperty("MonitorRenderer", flags);
             blanked = body.GetProperty("IsBlanked", flags);
             powered = body.GetMethod("IsScreenPowered", flags, null, Type.EmptyTypes, null);
+            force = body.GetProperty("ForceEnableCamera", flags);
+            invalid = body.GetProperty("ForceTargetInvalid", flags);
+            target = body.GetProperty("CurrentTarget", flags);
+            status = body.GetProperty("CameraStatus", flags);
+            player = body.GetField("currentPlayer", flags);
+            screen = powered;
+            mainReceiver = main;
+            instance = this;
+            var late = body.GetMethod("LateUpdate", flags);
+            if (late != null && force != null && force.CanWrite && mainReceiver != null && screen != null)
+            {
+                harmony = new HarmonyLib.Harmony("cega.company.bodycamspectator.render");
+                harmony.Patch(late, prefix: new HarmonyLib.HarmonyMethod(typeof(SpectatorBodyCam), "BeforeRender"),
+                    finalizer: new HarmonyLib.HarmonyMethod(typeof(SpectatorBodyCam), "AfterRender"));
+            }
+            else Logger.LogWarning("CEGA render hook unavailable; stock behavior retained");
             RenderPipelineManager.endCameraRendering += CountFrame;
-            Logger.LogInfo("CEGA BodyCam 1.4: stock renderer restored; monitor binding recovery only.");
+            Logger.LogInfo("CEGA BodyCam 1.5: scoped ghost render permission and status diagnostics.");
         }
-        private void OnDestroy() { RenderPipelineManager.endCameraRendering -= CountFrame; }
+        private void OnDestroy() {
+            RenderPipelineManager.endCameraRendering -= CountFrame;
+            if (harmony != null) harmony.UnpatchSelf();
+            instance = null;
+        }
+        private static void BeforeRender(object __instance, out bool? __state)
+        {
+            __state = null;
+            try
+            {
+                if (!ReferenceEquals(mainReceiver.GetValue(null), __instance)) return;
+                var round = StartOfRound.Instance;
+                if (round == null || round.localPlayerController == null ||
+                    !round.localPlayerController.isPlayerDead || !(bool)screen.Invoke(__instance, null)) return;
+                // Keep stock target selection, validity checks and frame limiter.
+                __state = (bool)force.GetValue(__instance, null);
+                force.SetValue(__instance, true, null);
+            }
+            catch (Exception ex) { ReportError(ex); }
+        }
+        private static Exception AfterRender(object __instance, bool? __state, Exception __exception)
+        {
+            try
+            {
+                if (__state.HasValue) force.SetValue(__instance, __state.Value, null);
+                if (instance == null || !ReferenceEquals(mainReceiver.GetValue(null), __instance)) return __exception;
+                var round = StartOfRound.Instance;
+                var local = round == null ? null : round.localPlayerController;
+                var selected = player == null ? null : player.GetValue(__instance) as GameNetcodeStuff.PlayerControllerB;
+                var t = target == null ? null : target.GetValue(__instance, null) as Transform;
+                string state = "observerDead=" + (local != null && local.isPlayerDead) +
+                    " targetDead=" + (selected != null && selected.isPlayerDead) +
+                    " target=" + (t == null ? "null" : t.name) +
+                    " status=" + (status == null ? "unknown" : status.GetValue(__instance, null)) +
+                    " invalid=" + (invalid == null ? "unknown" : invalid.GetValue(__instance, null)) +
+                    " ghostOverride=" + __state.HasValue;
+                if (state != lastState) { lastState = state; instance.Logger.LogInfo("CEGA render transition " + state); }
+            }
+            catch (Exception ex) { ReportError(ex); }
+            return __exception;
+        }
+        private static void ReportError(Exception ex)
+        {
+            if (instance == null || Time.unscaledTime < nextError) return;
+            nextError = Time.unscaledTime + 5f;
+            instance.Logger.LogWarning("CEGA render hook: " + ex);
+        }
         private void CountFrame(ScriptableRenderContext context, Camera cam)
         {
             if (observed != null && cam == observed) frames++;
