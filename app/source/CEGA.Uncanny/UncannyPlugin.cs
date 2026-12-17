@@ -34,6 +34,7 @@ namespace CEGACompany
         ConfigEntry<bool> routeSteering;
         Harmony harmony;
         AudioSource[] voices;
+        readonly AudioClip[] horrorSynth = new AudioClip[5];
         bool[] leasePlaying;
         bool[] leasePresent;
         GameObject rig;
@@ -178,6 +179,7 @@ namespace CEGACompany
             memoryEnabled = Config.Bind("Memory", "Enabled", true, "Remember how the copied player moved during this session.");
             routeSteering = Config.Bind("Memory", "ApplyRoutes", false, "Steer a searching mimic toward a remembered point. Off: it would fight the existing AI.");
             BuildRig();
+            BuildHorrorSounds();
             harmony = new Harmony("cega.company.uncanny");
             try
             {
@@ -243,6 +245,7 @@ namespace CEGACompany
             if (phantom != null) Destroy(phantom);
             phantom = null;
             if (rig != null) Destroy(rig);
+            for (int i = 0; i < horrorSynth.Length; i++) if (horrorSynth[i] != null) Destroy(horrorSynth[i]);
         }
 
         void ReleasePulses()
@@ -529,9 +532,9 @@ namespace CEGACompany
             if (!missingAssetsNoted && insanity.Normalized >= 0.45f)
             {
                 missingAssetsNoted = true;
-                bool girlLaugh = GirlLaughReady();
+                bool girlLaugh = horrorSynth[0] != null;
                 Logger.LogInfo("CEGA outcome: Horror.Rejected op=horror-asset stage=asset reason=" + AssetAvailability.Category("GirlLaugh", girlLaugh) + " effect=GirlLaugh sourceKind=girl_laugh");
-                Logger.LogInfo("CEGA outcome: Horror.Rejected op=horror-asset stage=asset reason=" + AssetAvailability.Category("Whisper", false) + " effect=Whisper sourceKind=whisper");
+                Logger.LogInfo("CEGA outcome: Horror.Rejected op=horror-asset stage=asset reason=" + AssetAvailability.Category("Whisper", horrorSynth[1] != null) + " effect=Whisper sourceKind=whisper");
                 Logger.LogInfo("CEGA outcome: Horror.Rejected op=horror-asset stage=asset reason=" + SequencePlan.Start("S02", girlLaugh, insanity.Normalized) + " effect=Sequence sourceKind=girl_laugh");
             }
             float unit = (NextRoll() % 1024) / 1023f;
@@ -1336,6 +1339,7 @@ namespace CEGACompany
             ready[HorrorEvents.Ladder] = ladderClip != null;
             ready[HorrorEvents.Crowbar] = crowbarClip != null;
             ready[HorrorEvents.Breath] = breathClip != null;
+            for (int i = 0; i < horrorSynth.Length; i++) ready[HorrorEvents.GirlLaugh + i] = horrorSynth[i] != null;
             bool playerReady = HorrorEvents.ResourceReady(playerMesh != null && playerMesh.sharedMesh != null, playerMesh != null && playerMesh.GetComponent<MeshRenderer>() != null, playerMesh != null && playerMesh.GetComponent<MeshRenderer>() != null && playerMesh.GetComponent<MeshRenderer>().sharedMaterials != null);
             ready[HorrorEvents.Shadow] = playerReady;
             ready[HorrorEvents.Silhouette] = playerReady;
@@ -1462,6 +1466,7 @@ namespace CEGACompany
 
         AudioClip ClipFor(int id)
         {
+            if (id >= HorrorEvents.GirlLaugh && id < HorrorEvents.Count) return horrorSynth[id - HorrorEvents.GirlLaugh];
             if (id == HorrorEvents.Footsteps || id == HorrorEvents.Run) return CacheStep(StartOfRound.Instance) ? ClipForPulse() : null;
             if (id == HorrorEvents.Door) return Door();
             if (id == HorrorEvents.Meow)
@@ -1859,6 +1864,66 @@ namespace CEGACompany
             if (bait && volume > 1f) volume = 1f;
             source.volume = volume;
             source.PlayOneShot(clip, 1f);
+        }
+
+        // Original deterministic synthesized effects; no external samples or streaming.
+        void BuildHorrorSounds()
+        {
+            const int rate = 22050;
+            for (int kind = 0; kind < horrorSynth.Length; kind++)
+            {
+                try
+                {
+                    float duration = kind == 2 ? 3.6f : kind == 3 ? 1.8f : 2.8f;
+                    float[] samples = new float[(int)(rate * duration)];
+                    System.Random rng = new System.Random(8127 + kind);
+                    double phase = 0, smooth = 0, previous = 0;
+                    for (int i = 0; i < samples.Length; i++)
+                    {
+                        double t = (double)i / rate;
+                        double noise = rng.NextDouble() * 2 - 1;
+                        smooth += 0.12 * (noise - smooth);
+                        double high = noise - previous;
+                        previous = noise;
+                        double value = 0;
+                        if (kind == 0 || kind == 2)
+                        {
+                            double cycle = kind == 0 ? t * 3.7 : t * 1.35;
+                            double p = cycle - Math.Floor(cycle);
+                            double envelope = Math.Pow(Math.Sin(Math.PI * p), kind == 0 ? 3 : 1.5);
+                            double hz = (kind == 0 ? 410 : 340) + 85 * Math.Sin(t * 5.3) + 32 * Math.Sin(t * 36);
+                            phase += 2 * Math.PI * hz / rate;
+                            value = envelope * (0.32 * Math.Sin(phase) + 0.16 * Math.Sin(2 * phase) + 0.09 * Math.Sin(3 * phase) + 0.10 * smooth);
+                        }
+                        else if (kind == 1)
+                        {
+                            double syllable = Math.Max(0, Math.Sin(t * 13 + 0.8 * Math.Sin(t * 4)));
+                            value = syllable * (0.30 * smooth + 0.07 * high);
+                        }
+                        else if (kind == 3)
+                        {
+                            double age = t < 0.48 ? t : t < 1.08 ? t - 0.48 : t - 1.08;
+                            value = Math.Exp(-age * 38) * (0.65 * Math.Sin(t * 2 * Math.PI * 105) + 0.24 * noise);
+                        }
+                        else
+                        {
+                            double motion = 0.5 + 0.5 * Math.Sin(t * 8);
+                            phase += 2 * Math.PI * (780 + 240 * Math.Sin(t * 2.1)) / rate;
+                            value = motion * (0.19 * Math.Sin(phase) + 0.10 * Math.Sin(phase * 2.73) + 0.16 * high);
+                        }
+                        double fade = Math.Min(1, Math.Min(t / 0.035, (duration - t) / 0.18));
+                        samples[i] = Mathf.Clamp((float)(value * fade), -0.85f, 0.85f);
+                    }
+                    AudioClip clip = AudioClip.Create("CEGA_" + HorrorEvents.EffectName(HorrorEvents.GirlLaugh + kind), samples.Length, 1, rate, false);
+                    if (clip == null) continue;
+                    if (!clip.SetData(samples, 0)) { Destroy(clip); continue; }
+                    horrorSynth[kind] = clip;
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogWarning("CEGA horror synthesis failed: " + kind + " " + ex.GetType().Name);
+                }
+            }
         }
 
         void BuildRig()
