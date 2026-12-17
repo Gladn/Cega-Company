@@ -5,7 +5,7 @@ using System.Reflection;
 
 namespace UnityEngine
 {
-    public class Object {}
+    public class Object { public string name; }
     public class Component : Object
     {
         public Transform transform { get; set; }
@@ -17,7 +17,10 @@ namespace UnityEngine
     }
     public class Transform : Component {}
     public class Camera : Behaviour { public bool enabled; public int cullingMask; public RenderTexture targetTexture; }
-    public class RenderTexture : Object { public bool IsCreated() { return true; } }
+    public class Texture : Object {}
+    public class Renderer : Component { public Material[] materials; }
+    public class Material : Object { public bool HasProperty(string slot) { return false; } public Texture GetTexture(string slot) { return null; } public void SetTexture(string slot, Texture texture) {} }
+    public class RenderTexture : Texture { public bool IsCreated() { return true; } }
     public static class Time
     {
         public static float unscaledTime { get; set; }
