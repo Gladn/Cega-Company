@@ -57,9 +57,13 @@ try {
     $stream=[IO.File]::Open($zip,[IO.FileMode]::Create,[IO.FileAccess]::ReadWrite)
     $archive=[IO.Compression.ZipArchive]::new($stream,[IO.Compression.ZipArchiveMode]::Create)
     try {
-        foreach ($file in @($files)+(Get-Item -LiteralPath $manifest -Force)) {
+        $stamp=[DateTimeOffset]::new(2020,1,1,0,0,0,[TimeSpan]::Zero)
+        foreach ($file in @($files | Sort-Object FullName)+(Get-Item -LiteralPath $manifest -Force)) {
             $name=$file.FullName.Substring($stage.Length+1).Replace('\','/')
-            [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,$file.FullName,$name,[IO.Compression.CompressionLevel]::Optimal) | Out-Null
+            $entry=$archive.CreateEntry($name,[IO.Compression.CompressionLevel]::Optimal)
+            $entry.LastWriteTime=$stamp
+            $sourceStream=[IO.File]::OpenRead($file.FullName)
+            try { $packed=$entry.Open(); try { $sourceStream.CopyTo($packed) } finally { $packed.Dispose() } } finally { $sourceStream.Dispose() }
         }
     } finally { $archive.Dispose(); $stream.Dispose() }
     [IO.File]::WriteAllText(($zip+'.sha256'),((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()+'  '+$asset+"`n"),[Text.UTF8Encoding]::new($false))

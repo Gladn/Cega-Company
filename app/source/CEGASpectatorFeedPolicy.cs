@@ -20,4 +20,14 @@ namespace CEGACompany
             return SpectatorFeedChoice.Unavailable;
         }
     }
+
+    public static class SpectatorFeedWatchdog
+    {
+        public const int RebuildLimit = 1;
+
+        public static bool ShouldRebuild(int rebuildsAlreadyUsed)
+        {
+            return rebuildsAlreadyUsed >= 0 && rebuildsAlreadyUsed < RebuildLimit;
+        }
+    }
 }

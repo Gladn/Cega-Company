@@ -5,10 +5,15 @@ $compiler=Join-Path $env:WINDIR 'Microsoft.NET/Framework/v4.0.30319/csc.exe'
 $fixture=Join-Path ([IO.Path]::GetTempPath()) ('bodycam-tests-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $fixture | Out-Null
 $exe=Join-Path $fixture 'BodyCam.exe'
-& $compiler /nologo /target:exe ('/out:'+$exe) (Join-Path $ReleaseRoot 'source/CEGABodyCamFeed.cs') (Join-Path $PSScriptRoot 'BodyCam.Harness.cs')
-if ($LASTEXITCODE -ne 0) { throw 'Body cam fixture compilation failed.' }
+& $compiler /nologo /target:exe ('/out:'+$exe) (Join-Path $ReleaseRoot 'source/CEGASpectatorFeedPolicy.cs') (Join-Path $PSScriptRoot 'BodyCamSpectator.Harness.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Independent body cam fixture compilation failed.' }
 & $exe
-if ($LASTEXITCODE -ne 0) { throw 'Body cam fixture failed.' }
+if ($LASTEXITCODE -ne 0) { throw 'Independent body cam fixture failed.' }
+$legacy=Join-Path $fixture 'LegacyBodyCam.exe'
+& $compiler /nologo /target:exe ('/out:'+$legacy) (Join-Path $ReleaseRoot 'source/CEGABodyCamFeed.cs') (Join-Path $PSScriptRoot 'BodyCam.Harness.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Legacy body cam fixture compilation failed.' }
+& $legacy
+if ($LASTEXITCODE -ne 0) { throw 'Legacy body cam fixture failed.' }
 $camera=Get-Content -LiteralPath (Join-Path $ReleaseRoot 'extras/BepInEx/config/cega.company.bodycamspectator.cfg') -Raw -Encoding UTF8
 foreach ($line in @('EnableCamera = true','DisableCameraWhileTargetIsOnShip = false','Resolution = 320','Framerate = 20','RenderDistance = 25')) {
     if ($camera -notmatch ('(?m)^'+[regex]::Escape($line)+'\s*$')) { throw "Body cam preset missing: $line" }
@@ -18,7 +23,7 @@ $configuration=Get-Content -LiteralPath (Join-Path $ReleaseRoot 'CONFIGURATION.m
 if ($configuration -notmatch 'EnableCamera = true') { throw 'CONFIGURATION.md does not keep the camera enabled.' }
 if ($configuration -notmatch 'DisableCameraWhileTargetIsOnShip = false') { throw 'CONFIGURATION.md still turns the body cam off on the ship.' }
 if ($configuration -notmatch 'cega\.company\.bodycamspectator\.cfg') { throw 'CONFIGURATION.md does not name the spectator preset.' }
-Write-Host 'PASS: body cam feed selection, player head offset, face filter and always-on preset.'
+Write-Host 'PASS: independent feed watchdog, legacy feed fixture and always-on preset.'
 $crew=Join-Path $fixture 'CrewLook.exe'
 & $compiler /nologo /target:exe ('/out:'+$crew) (Join-Path $ReleaseRoot 'source/CEGACrewLook.cs') (Join-Path $PSScriptRoot 'CrewLook.Harness.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Crew look fixture compilation failed.' }
