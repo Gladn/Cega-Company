@@ -26,20 +26,11 @@ try {
     }
 
     $source = Get-Content -LiteralPath (Join-Path $root 'app\source\CEGASpectatorBodyCam.cs') -Raw
-    foreach ($forbidden in @('ApplyCullingOverrides','RevertCullingOverrides',
-        'ApplyRenderingOverrides','RenderTexture','MonitorOnMaterial','UpdateScreenMaterial',
-        'SetMonitorMaterial')) {
-        if ($source.Contains($forbidden)) { throw "Spectator bridge must not patch rendering: $forbidden" }
+    foreach ($forbidden in @('cam.enabled =','SetTargetToTransform','SetTargetToPlayer','SetScreenPowered','ForceEnableCamera','ForceTargetInvalid','h.Patch')) {
+        if ($source.Contains($forbidden)) { throw "Monitor repair must preserve stock camera behavior: $forbidden" }
     }
-    if ($source.Contains('radar.isScreenOn')) {
-        throw 'Spectator bridge references nonexistent v81 ManualCameraRenderer.isScreenOn.'
-    }
-    foreach ($required in @('LateUpdate','BeforeRender','AfterRender','ForceEnableCamera',
-        'ForceTargetInvalid','CurrentTarget','IsScreenPowered','UseSpectatorFallback','textureCreated','cameraEnabled')) {
-        if (!$source.Contains($required)) { throw "Spectator bridge API missing: $required" }
-    }
-    foreach ($forbidden in @('SetTargetToPlayer','SetScreenPowered','SyncBodyCamToRadarMap')) {
-        if ($source.Contains($forbidden)) { throw "Recovery must preserve stock power and radar synchronization: $forbidden" }
+    foreach ($required in @('endCameraRendering','MonitorRenderer','GetTexture','SetTexture','existing is RenderTexture','rendered > 0')) {
+        if (!$source.Contains($required)) { throw "Monitor recovery missing: $required" }
     }
     foreach ($relative in @('app\source\Build-SpectatorBodyCam.ps1',
                              'app\source\Test-Install-SpectatorBodyCam.ps1',
@@ -53,7 +44,7 @@ try {
         }
     }
 
-    Write-Host 'PASS: spectator patch stays isolated from the render stack.'
+    Write-Host 'PASS: monitor repair preserves stock camera lifecycle.'
 }
 finally {
     if (Test-Path -LiteralPath $fixture) { Remove-Item -LiteralPath $fixture -Recurse -Force }
