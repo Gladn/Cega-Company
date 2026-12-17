@@ -88,7 +88,6 @@ public sealed class ManualCameraRenderer : UnityEngine.Behaviour
     public GameNetcodeStuff.PlayerControllerB targetedPlayer;
     public List<RadarTarget> radarTargets;
     public int targetTransformIndex;
-    public bool isScreenOn;
 }
 
 public sealed class RadarBoosterItem : UnityEngine.Behaviour {}
