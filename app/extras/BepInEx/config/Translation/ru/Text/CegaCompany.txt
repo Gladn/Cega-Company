@@ -1,6 +1,8 @@
 // CEGA COMPANY Russian Text 1.0.13 — original offline translations
 #1 SCAVENGER=ЛУЧШИЙ СБОРЩИК
 #1 Scavenger=Лучший сборщик
+(DEAD)=(МЁРТВ)
+(Dead)=(Мёртв)
 (RECOMMENDED)=(РЕКОМЕНДУЕТСЯ)
 (Recommended)=(рекомендуется)
 > Cancel=> Отмена
