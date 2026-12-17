@@ -49,7 +49,7 @@ $list = $terminal.Invoke($null, @("CONTRACTS`nContract: Extraction — 21 Offens
 Assert-True ($list.Contains('Контракт: Эвакуация — 21 Offense')) 'Contract list changed or failed to translate the assignment.'
 $rich = $terminal.Invoke($null, @("CONTRACT: <color=#00D7E6>[Defusal]</color>`nlookup <serial>", $lookup))
 Assert-True ($rich.Contains('<color=#00D7E6>[Обезвреживание]</color>') -and $rich.EndsWith('lookup <serial>')) 'Contract tags or command syntax changed.'
-foreach($sample in @(@('Grab : [E]','Взять : [E]'),@('3 days left','Дней осталось: 3'),@('Risk level: S','Уровень опасности: S'),@('Spectating: Alice','Наблюдение: Alice'),
+foreach($sample in @(@('Exit : [E]','Выход : [E]'),@('exit:[F]','Выход : [F]'),@('EXIT : [LeftShift]','Выход : [LeftShift]'),@('Grab : [E]','Взять : [E]'),@('3 days left','Дней осталось: 3'),@('Risk level: S','Уровень опасности: S'),@('Spectating: Alice','Наблюдение: Alice'),
     @('Trap and contain 3 specimens','Поймайте особей: 3'), @('Load $15/$90 scrap into the chamber','Загрузите лут в камеру: $15 / $90'),
     @('Use door : [F]','Открыть/закрыть дверь : [F]'),
     @('Climb : [E]','Залезть : [E]'),
