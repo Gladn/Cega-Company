@@ -77,6 +77,7 @@ namespace CEGACompany
             Harmony candidate = new Harmony("cega.company.bodycamspectator");
             try
             {
+                candidate.Patch(updateTarget, prefix: new HarmonyMethod(typeof(SpectatorBodyCam), "BeforeTargetUpdate"));
                 candidate.Patch(tick, postfix: new HarmonyMethod(typeof(SpectatorBodyCam), "AfterRadarTick"));
                 patcher = candidate;
                 Logger.LogInfo("Spectator target bridge active; original OpenBodyCams remains the renderer.");
@@ -93,6 +94,58 @@ namespace CEGACompany
             if (patcher != null) patcher.UnpatchSelf();
             patcher = null;
             instance = null;
+        }
+
+        // Intercept the original dead-body branch BEFORE it tries to find corpse head bones.
+        // Leave the entire original routing intact for living targets.
+        private static bool BeforeTargetUpdate(object __instance)
+        {
+            if (patcher == null || instance == null || __instance == null) return true;
+            var receiver = bodyField.GetValue(__instance) as Behaviour;
+            var radar = mapField.GetValue(__instance) as ManualCameraRenderer;
+            if (receiver == null || radar == null || !receiver.isActiveAndEnabled) return true;
+            if (!ReferenceEquals(mainBodyCamField.GetValue(null), receiver)) return true;
+
+            StartOfRound round = StartOfRound.Instance;
+            if (round == null || round.localPlayerController == null) return true;
+            bool localDead = round.localPlayerController.isPlayerDead;
+            PlayerControllerB selected = radar.targetedPlayer;
+            bool selectedDead = selected != null && selected.isPlayerDead;
+            if (!selectedDead && !(selected == null && localDead)) return true;
+
+            var living = PickLiving(round.allPlayerScripts, selected);
+            var spectator = round.spectateCamera;
+            SpectatorFeedChoice choice = SpectatorFeedPolicy.Decide(true, localDead,
+                spectator != null && spectator.transform != null, living != null);
+            if (choice == SpectatorFeedChoice.Unavailable) return true;
+
+            try
+            {
+                FeedState state = FeedStates.GetOrCreateValue(__instance);
+                Transform desired = choice == SpectatorFeedChoice.Spectator
+                    ? spectator.transform : living.transform;
+                if (!ReferenceEquals(currentTarget.GetValue(receiver, null), desired))
+                {
+                    if (choice == SpectatorFeedChoice.Spectator)
+                        targetTransform.Invoke(receiver, new object[] { desired });
+                    else
+                        targetPlayer.Invoke(receiver, new object[] { living });
+                }
+                state.TargetOverridden = true;
+                if (choice == SpectatorFeedChoice.Spectator)
+                    forceInvalid.SetValue(receiver, false, null);
+                setPowered.Invoke(receiver, new object[] { localDead || radar.isScreenOn });
+                NoteChange(state, choice == SpectatorFeedChoice.Spectator ? "spectator" : "living",
+                    "dead_radar_target");
+                return false;
+            }
+            catch (Exception ex)
+            {
+                instance.Logger.LogWarning("CEGA outcome: BodyCam.SpectatorBridge stage=failed reason=target_switch type=" +
+                    (ex is TargetInvocationException && ex.InnerException != null
+                        ? ex.InnerException.GetType().Name : ex.GetType().Name));
+                return true; // Fail open: keep the original mod's behavior when compatibility breaks.
+            }
         }
 
         private static void AfterRadarTick(object __instance)
