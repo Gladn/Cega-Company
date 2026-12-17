@@ -12,7 +12,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Spectator target policy fixture failed.' }
 
     $source = Get-Content -LiteralPath (Join-Path $root 'app\source\CEGASpectatorBodyCam.cs') -Raw
-    foreach ($required in @('new RenderTexture','AddComponent<Camera>','targetedPlayer','sharedMaterials','DisplayTint','RestoreMonitor','DisableCameraWhileTargetIsOnShip','IsMonitorPowered(round.mapScreen)','isScreenOn','selected.redirectToEnemy.eye','targetKind = "redirected enemy"')) {
+    foreach ($required in @('new RenderTexture','AddComponent<Camera>','targetedPlayer','sharedMaterials','DisplayTint','RestoreMonitor','DisableCameraWhileTargetIsOnShip','IsMonitorPowered(round.mapScreen)','isScreenOn','selected.redirectToEnemy.eye','targetKind = "redirected enemy"','texture.IsCreated()','RenderPipelineManager.endCameraRendering += OnRendered','RenderPipelineManager.endCameraRendering -= OnRendered','signal && frameReady','CEGA render watchdog','catch (Exception ex) { ReportError(ex); }')) {
         if (!$source.Contains($required)) { throw "Standalone camera contract missing: $required" }
     }
     foreach ($list in @('app\mods.txt','app\MODS-LOCK.txt')) {
