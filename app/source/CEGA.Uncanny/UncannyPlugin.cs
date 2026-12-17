@@ -249,7 +249,7 @@ namespace CEGACompany
             mood.SetConsent(false);
             if (current == this) current = null;
             StopLocal(true);
-            if (pauseOwned && pausedAgent != null) pausedAgent.isStopped = false;
+            ReleaseMemoryPause();
             pausedAgent = null;
             pauseOwned = false;
             pausedMimic = null;
@@ -855,21 +855,30 @@ namespace CEGACompany
             }
         }
 
+        void ReleaseMemoryPause()
+        {
+            if (pauseOwned && pausedMimic != null && pausedMimic.IsOwner && pausedAgent != null && pausedAgent.enabled && pausedAgent.isOnNavMesh && pausedAgent.isStopped)
+                pausedAgent.isStopped = false;
+            pausedAgent = null;
+            pausedMimic = null;
+            pauseOwned = false;
+        }
+
         void ConsiderMemory(float now)
         {
-            if (pausedAgent != null && (now >= pauseUntil || pausedMimic == null || pausedMimic.isEnemyDead || pausedMimic.targetPlayer != null || pausedMimic.inSpecialAnimation || SceneRunning(pausedMimic)))
+            if (pausedAgent != null && (now >= pauseUntil || pausedMimic == null || pausedMimic.isEnemyDead || !pausedMimic.IsOwner || pausedMimic.stunNormalizedTimer > 0f || pausedMimic.stunnedIndefinitely > 0 || pausedMimic.targetPlayer != null || pausedMimic.inSpecialAnimation || SceneRunning(pausedMimic)))
             {
-                if (pauseOwned && pausedAgent != null) pausedAgent.isStopped = false;
+                ReleaseMemoryPause();
                 pausedAgent = null;
                 pausedMimic = null;
                 pauseOwned = false;
             }
             RoundManager manager = RoundManager.Instance;
-            if (manager.SpawnedEnemies == null) return;
+            if (manager == null || manager.SpawnedEnemies == null) return;
             for (int i = 0; i < manager.SpawnedEnemies.Count; i++)
             {
                 MaskedPlayerEnemy mimic = manager.SpawnedEnemies[i] as MaskedPlayerEnemy;
-                if (mimic == null || mimic.isEnemyDead || !DonorPresent(mimic.mimickingPlayer)) continue;
+                if (mimic == null || mimic.isEnemyDead || !mimic.IsOwner || !DonorPresent(mimic.mimickingPlayer)) continue;
                 ulong donor = mimic.mimickingPlayer.actualClientId;
                 MemoryProfile profile = book.Find(donor);
                 MemoryPhase phase = PhaseOf(mimic);
@@ -887,7 +896,7 @@ namespace CEGACompany
                     Logger.LogInfo("CEGA outcome: Mimic.MemoryRejected op=mem-" + donor.ToString() + " stage=rejected reason=pose");
                     continue;
                 }
-                if (act == MemoryAct.Pause && pausedAgent == null && mimic.agent != null && mimic.agent.enabled && mimic.agent.isOnNavMesh)
+                if (act == MemoryAct.Pause && phase == MemoryPhase.Search && pausedAgent == null && mimic.agent != null && mimic.agent.enabled && mimic.agent.isOnNavMesh && !mimic.agent.isStopped)
                 {
                     pausedAgent = mimic.agent;
                     pausedMimic = mimic;
@@ -896,7 +905,7 @@ namespace CEGACompany
                     pausedAgent.isStopped = true;
                     Logger.LogInfo("CEGA outcome: Mimic.MemoryApplied op=mem-" + donor.ToString() + " stage=applied act=pause");
                 }
-                else if (act == MemoryAct.Toward && routeSteering.Value && mimic.agent != null)
+                else if (act == MemoryAct.Toward && phase == MemoryPhase.Search && routeSteering.Value && pausedAgent == null && mimic.agent != null && mimic.agent.enabled && mimic.agent.isOnNavMesh && !mimic.agent.isStopped)
                 {
                     float x, y, z;
                     if (!MimicMemory.TryPoint(profile, now, NextRoll(), out x, out y, out z))
@@ -910,7 +919,7 @@ namespace CEGACompany
                         UncannyStats.NavFails++;
                         continue;
                     }
-                    mimic.agent.SetDestination(navHit.position);
+                    if (!mimic.agent.SetDestination(navHit.position)) UncannyStats.NavFails++;
                 }
             }
         }
