@@ -16,6 +16,9 @@ try {
         if (!$source.Contains($required)) { throw "Standalone camera contract missing: $required" }
     }
     if ($source.Contains('playerUsername')) { throw 'BodyCam log records a player name.' }
+    foreach ($required in @('__0 != camera.feed','renderer.forceRenderingOff) continue','renderer.forceRenderingOff = true','renderer.forceRenderingOff = false','finalizer: new HarmonyMethod(typeof(SpectatorBodyCam), "AfterFeedCull")','__state.RestoreFirstPersonRenderers()','player.thisPlayerModelLOD2','mimic.maskTypes')) {
+        if (!$source.Contains($required)) { throw "BodyCam first-person culling contract missing: $required" }
+    }
     foreach ($list in @('app\mods.txt','app\MODS-LOCK.txt')) {
         if ((Get-Content -LiteralPath (Join-Path $root $list) -Raw) -match 'Zaggy1024-OpenBodyCams-') { throw 'Stock package still declared.' }
     }
