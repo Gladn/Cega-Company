@@ -1,10 +1,11 @@
-param([string]$GamePath)
+param([string]$GamePath, [string]$BepRoot)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $root 'AutoInstall.ps1')
 $game = Find-LethalCompany $GamePath
 $managed = Join-Path $game 'Lethal Company_Data\Managed'
-$core = Join-Path $root 'BepInEx\core'
+if (!$BepRoot) { $BepRoot = Join-Path $root 'extras\BepInEx' }
+$core = Join-Path $BepRoot 'core'
 if (!(Test-Path -LiteralPath (Join-Path $core 'BepInEx.dll'))) {
     throw 'Run Build.ps1 -BuildOnly to obtain BepInEx compiler references first.'
 }
@@ -13,7 +14,7 @@ foreach ($dll in @('BepInEx.dll','0Harmony.dll')) {
         throw "Missing compiler reference: $dll"
     }
 }
-$destination = Join-Path $root 'extras\BepInEx\plugins\CEGASpectatorBodyCam'
+$destination = Join-Path $BepRoot 'plugins\CEGASpectatorBodyCam'
 New-Item -ItemType Directory -Force -Path $destination | Out-Null
 $references = @('mscorlib.dll','netstandard.dll','System.dll','System.Core.dll',
     'UnityEngine.dll','UnityEngine.CoreModule.dll','UnityEngine.IMGUIModule.dll','UnityEngine.InputLegacyModule.dll','Unity.Netcode.Runtime.dll','Assembly-CSharp.dll') |
