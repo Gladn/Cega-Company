@@ -209,9 +209,22 @@ Assert-Fails { Expand-CegaRelease $badZip (Join-Path $fixture 'unsafe-extract') 
 Assert-True (!(Test-Path (Join-Path $fixture 'escape.txt'))) 'ZIP escaped extraction root.'
 Write-Host 'PASS: tampered release file and ZIP traversal rejected.'
 $menu=Get-Content -LiteralPath (Join-Path $repo 'CegaCompany.ps1') -Raw
-foreach ($line in @('1. Информация','2. Установить моды','3. Обновить сборку','4. Проверить целостность','5. Диагностика','6. Откатить обновление','7. Очистить кеш','8. Удалить моды','0. Выход')) {
+foreach ($line in @('1. Информация','2. Установить моды','3. Обновить сборку','4. Проверить целостность','5. Диагностика','6. Откатить обновление','7. Очистить кеш','8. Удалить моды','10. Выбрать версию','0. Выход')) {
     Assert-True ($menu.Contains($line)) "Menu is missing: $line"
 }
+Assert-True ($menu.Contains('function Read-CegaMenuChoice')) 'The choice prompt is not isolated from menu items.'
+$releaseConfig=Get-CegaVersion $repo
+$sampleZip='https://github.com/Gladn/Cega-Company/releases/download/v1.10/CegaCompany.zip'
+$sampleHash='https://github.com/Gladn/Cega-Company/releases/download/v1.10/CegaCompany.zip.sha256'
+$sample=[pscustomobject]@{draft=$false;prerelease=$false;tag_name='v1.10';html_url='https://github.com/Gladn/Cega-Company/releases/tag/v1.10';assets=@(
+    [pscustomobject]@{name='CegaCompany.zip';browser_download_url=$sampleZip;digest='sha256:abc'},
+    [pscustomobject]@{name='CegaCompany.zip.sha256';browser_download_url=$sampleHash;digest=$null}
+)}
+$parsedRelease=Convert-CegaGitHubRelease $releaseConfig $sample
+Assert-True ($parsedRelease.Version -eq '1.10' -and $parsedRelease.ZipUrl -eq $sampleZip) 'A published release was not accepted.'
+Assert-True ($null -eq (Convert-CegaGitHubRelease $releaseConfig ([pscustomobject]@{draft=$true;prerelease=$false;tag_name='v1.10';assets=@()}))) 'A draft release was offered.'
+Assert-True ($null -eq (Convert-CegaGitHubRelease $releaseConfig ([pscustomobject]@{draft=$false;prerelease=$true;tag_name='v1.10';assets=$sample.assets}))) 'A prerelease was offered.'
+Assert-True ($null -eq (Convert-CegaGitHubRelease $releaseConfig ([pscustomobject]@{draft=$false;prerelease=$false;tag_name='v1.1';assets=$sample.assets}))) 'A short version tag was offered.'
 function New-FixtureRelease([string]$Path,[string]$Version,[string]$Body) {
     New-Item -ItemType Directory -Path $Path -Force | Out-Null
     Write-CegaJson (Join-Path $Path 'version.json') ([ordered]@{product='Cega Company';version=$Version;repository='Gladn/Cega-Company';assetName='CegaCompany.zip';schemaVersion=1})
