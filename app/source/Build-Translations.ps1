@@ -38,6 +38,8 @@ foreach ($pair in $map.GetEnumerator()) {
     $lines.Add($key+'='+$value)
 }
 $rules=@(
+    @('(?i)^Pet cat[ \t]*:[ \t]*(\[[^\]\r\n]+\])$','Погладить кота : $1'),
+    @('(?i)^([^\r\n]+?) was left behind\.$','$1 остался на планете.'),
     @('(?i)^Disable speaker[ \t]*:[ \t]*(\[[^\]\r\n]+\])$','Отключить динамик: $1'),
     @('(?i)^Enable speaker[ \t]*:[ \t]*(\[[^\]\r\n]+\])$','Включить динамик: $1'),
     @('(?i)^Toggle lights?[ \t]*:[ \t]*(\[[^\]\r\n]+\])$','Переключить свет: $1'),
