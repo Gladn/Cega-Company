@@ -19,7 +19,7 @@ foreach($line in $dictionary) {
 }
 Assert-True ($literalCount -eq $report.literalEntries -and $regexCount -eq $report.regexRules) 'Compiled dictionary count mismatch.'
 foreach ($label in @('> Host', '> Join a crew', '> Join LAN session', '> Settings', '> Credits', '> Quit', '> LethalConfig',
-        'Launch mode:', 'Launch mode', '> Online', '> LAN', '(Recommended)', '> Resume', '> Invite friends', 'Full-Timer',
+        'Fines', 'FINES', 'Launch mode:', 'Launch mode', '> Online', '> LAN', '(Recommended)', '> Resume', '> Invite friends', 'Full-Timer',
         'CONDITIONS: Arid. Thick haze, worsened by industrial artifacts.', 'Weather: Clear', 'Population: Abandoned', 'Conditions: Arid. Thick haze, worsened by industrial artifacts.',
         'POPULATION: Abandoned\nCONDITIONS: Arid. Thick haze, worsened by industrial artifacts.\nFAUNA: Dominated by a few species.')) {
     Assert-True ($keys.Contains($label)) "Missing menu label: $label"
@@ -103,6 +103,11 @@ foreach($sample in @(@('Exit : [E]','Выход : [E]'),@('exit:[F]','Выход
     @('Show Poltergeist Controls; [H]','Управление полтергейстом: [H]'),
     @('Hide Poltergeist Controls: [H]','Скрыть управление: [H]'),
     @('Manifest; [J] (Cost: 10)','Проявиться: [J] (Цена: 10)'),
+    @('1 casualties: -8%','Погибших: 1 (-8%)'),
+    @('3 casualties: -60%','Погибших: 3 (-60%)'),
+    @('(1 bodies recovered)','(Возвращено тел: 1)'),
+    @('(0 bodies recovered)','(Возвращено тел: 0)'),
+    @('DUE: $120','К ОПЛАТЕ: $120'),
     @('Celestial body: 41 Experimentation','Луна: 41 Experimentation'),
     @('<color=#ffff00>226 EXP</color>','<color=#ffff00>226 ОПЫТ</color>'), @('+160 CREDITS','+160 кр.'))) {
     $matched=$false
