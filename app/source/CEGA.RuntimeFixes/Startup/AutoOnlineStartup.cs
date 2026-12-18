@@ -10,7 +10,7 @@ namespace CEGACompany
 {
     internal static class AutoOnlineStartup
     {
-        private enum SelectionState { Waiting, Selecting, Returned, Failed }
+        private enum SelectionState { Waiting, Selecting, Returned, Failed, Manual }
         private static MethodInfo choose;
         private static ManualLogSource log;
         private static object scene;
@@ -36,6 +36,10 @@ namespace CEGACompany
                 PatchTarget.Apply(harmony, typeof(AutoOnlineStartup), start, postfix: "AfterLifecycle");
             if (IsInstanceVoid(awake))
                 PatchTarget.Apply(harmony, typeof(AutoOnlineStartup), awake, postfix: "AfterLifecycle");
+            if (IsInstanceVoid(parameterless))
+                PatchTarget.Apply(harmony, typeof(AutoOnlineStartup), parameterless, postfix: "AfterPanels");
+            if (IsInstanceVoid(flagged))
+                PatchTarget.Apply(harmony, typeof(AutoOnlineStartup), flagged, postfix: "AfterPanelsWithFlag");
             log.LogInfo("Startup.AutoSelectOnline: lifecycle installed; choose=" + choose +
                 ", panels=" + flagged + "/" + parameterless);
 
@@ -49,6 +53,9 @@ namespace CEGACompany
         private static void TrackScene(object instance)
         {
             if (ReferenceEquals(scene, instance)) return;
+            if (runner != null && pending != null) runner.StopCoroutine(pending);
+            runner = null;
+            pending = null;
             scene = instance;
             state = SelectionState.Waiting;
         }
@@ -59,48 +66,67 @@ namespace CEGACompany
             TrackScene(__instance);
             // Respect a manual or third-party choice and prevent recursive selection.
             if (state == SelectionState.Waiting)
-                state = SelectionState.Selecting;
+                state = SelectionState.Manual;
         }
 
         private static MonoBehaviour runner;
         private static Coroutine pending;
+
+        private static void AfterPanelsWithFlag(object __instance, bool __0)
+        {
+            if (__0) AfterPanels(__instance);
+        }
+
+        private static void AfterPanels(object __instance)
+        {
+            AfterLifecycle(__instance);
+        }
 
         private static void AfterLifecycle(object __instance)
         {
             var owner = __instance as MonoBehaviour;
             if (owner == null || !owner.isActiveAndEnabled) return;
             TrackScene(owner);
+            if (state != SelectionState.Waiting) return;
+            TrySelect(owner);
             if (state != SelectionState.Waiting || pending != null) return;
             runner = owner;
             pending = owner.StartCoroutine(WaitForOnlineButton(owner));
         }
 
+        private static void TrySelect(MonoBehaviour owner)
+        {
+            if (state != SelectionState.Waiting || owner == null) return;
+            try
+            {
+                Button online = FindOnlineButton(owner);
+                if (online == null) return;
+                state = SelectionState.Selecting;
+                log.LogInfo("Startup.AutoSelectOnline: invoking stock Online button; frame=" + Time.frameCount);
+                online.onClick.Invoke();
+                state = SelectionState.Returned;
+                log.LogInfo("Startup.AutoSelectOnline: handler returned; selectorActive=" +
+                    (online != null && online.gameObject.activeInHierarchy) +
+                    "; transition=unverified; frame=" + Time.frameCount);
+            }
+            catch (Exception error)
+            {
+                state = SelectionState.Failed;
+                log.LogWarning("Startup.AutoSelectOnline: selection failed; no retry: " + error);
+            }
+        }
+
         private static IEnumerator WaitForOnlineButton(MonoBehaviour owner)
         {
-            // Wait for the real interactive launch controls, not a guessed bool argument.
-            for (int attempt = 0; attempt < 120; attempt++)
+            float deadline = Time.realtimeSinceStartup + 30f;
+            while (Time.realtimeSinceStartup < deadline)
             {
                 yield return new WaitForSecondsRealtime(0.25f);
-                if (owner == null || state != SelectionState.Waiting) break;
-                Button online = FindOnlineButton(owner);
-                if (online == null) continue;
-                state = SelectionState.Selecting;
-                try
-                {
-                    log.LogInfo("Startup.AutoSelectOnline: invoking stock Online button " + online.name);
-                    online.onClick.Invoke();
-                    state = SelectionState.Returned;
-                    log.LogInfo("Startup.AutoSelectOnline: button returned; verify main menu.");
-                }
-                catch (Exception error)
-                {
-                    state = SelectionState.Failed;
-                    log.LogWarning("Startup.AutoSelectOnline: button failed: " + error);
-                }
-                break;
+                if (owner == null || !ReferenceEquals(scene, owner) || state != SelectionState.Waiting) break;
+                TrySelect(owner);
             }
             if (state == SelectionState.Waiting && log != null)
-                log.LogWarning("Startup.AutoSelectOnline: no unambiguous active Online button; manual menu retained.");
+                log.LogWarning("Startup.AutoSelectOnline: readiness timeout; manual menu retained.");
             pending = null;
             runner = null;
         }
@@ -108,7 +134,8 @@ namespace CEGACompany
         private static Button FindOnlineButton(MonoBehaviour owner)
         {
             Button match = null;
-            foreach (Button button in Resources.FindObjectsOfTypeAll<Button>())
+            foreach (var root in owner.gameObject.scene.GetRootGameObjects())
+            foreach (Button button in root.GetComponentsInChildren<Button>(true))
             {
                 if (button == null || button.gameObject.scene != owner.gameObject.scene ||
                     !button.isActiveAndEnabled || !button.IsInteractable()) continue;
