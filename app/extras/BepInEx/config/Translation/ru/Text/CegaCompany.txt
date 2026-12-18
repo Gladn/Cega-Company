@@ -2216,6 +2216,7 @@ Zap gun=Электрошокер
 at a time. Please pick up your items when they land!=Заберите их, когда капсула сядет.
 extension ladder=Выдвижная лестница
 use Ladder=Залезть
+r:"(?i)^Change[ \t]*:[ \t]*([^\r\n]+)$"=Сменить: $1
 r:"(?i)^Use lever[ \t]*:[ \t]*(\[[^\]\r\n]+\])$"=Использовать рычаг : $1
 r:"(?i)^Start ship[ \t]*:[ \t]*(\[[^\]\r\n]+\])$"=Взлететь : $1
 r:"(?i)^Land ship[ \t]*:[ \t]*(\[[^\]\r\n]+\])$"=Приземлиться : $1
