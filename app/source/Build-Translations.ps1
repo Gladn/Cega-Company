@@ -29,6 +29,7 @@ foreach ($weather in @{
     'MajoraMoon'='луна Маджоры'; 'Majora Moon'='луна Маджоры'; 'Gusty'='сильный ветер'; 'Infested'='заражение'
     'AcidRain'='кислотный дождь'; 'Acid Rain'='кислотный дождь'
 }.GetEnumerator()) { $map['WEATHER: '+$weather.Key]='ПОГОДА: '+$weather.Value }
+$map['CONDITIONS: Arid. Thick haze, worsened by industrial artifacts.']='УСЛОВИЯ: засушливо. Промышленные объекты усиливают густую дымку.'
 $map['POPULATION: Abandoned']='НАСЕЛЕНИЕ: никого'
 $lines=[Collections.Generic.List[string]]::new()
 $lines.Add('// CEGA COMPANY Russian Text '+$source.version+' — original offline translations')
