@@ -20,7 +20,7 @@ foreach($line in $dictionary) {
 Assert-True ($literalCount -eq $report.literalEntries -and $regexCount -eq $report.regexRules) 'Compiled dictionary count mismatch.'
 foreach ($label in @('> Host', '> Join a crew', '> Join LAN session', '> Settings', '> Credits', '> Quit', '> LethalConfig',
         'Launch mode:', 'Launch mode', '> Online', '> LAN', '(Recommended)', '> Resume', '> Invite friends', 'Full-Timer',
-        'Weather: Clear', 'Population: Abandoned', 'Conditions: Arid. Thick haze, worsened by industrial artifacts.',
+        'CONDITIONS: Arid. Thick haze, worsened by industrial artifacts.', 'Weather: Clear', 'Population: Abandoned', 'Conditions: Arid. Thick haze, worsened by industrial artifacts.',
         'POPULATION: Abandoned\nCONDITIONS: Arid. Thick haze, worsened by industrial artifacts.\nFAUNA: Dominated by a few species.')) {
     Assert-True ($keys.Contains($label)) "Missing menu label: $label"
 }
