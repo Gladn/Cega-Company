@@ -113,12 +113,15 @@ namespace CEGACompany
             var texture = field == null ? null : field.GetValue(null) as Texture2D;
             if (texture == null) return;
             banner.texture = texture;
+            // Empirical splash-only tint: preserve red and alpha, attenuate orange cast.
+            // The original texture and main-menu material remain untouched.
+            banner.color = new Color(1f, 0.08f, 0.35f, 1f);
             // Top anchored banner, sized explicitly without a full-canvas fitter.
             LayoutBanner(texture);
             banner.enabled = true;
             fallbackTitle.enabled = false;
             fallbackSubtitle.enabled = false;
-            log.LogInfo("Startup.Splash: original branding texture applied");
+            log.LogInfo("Startup.Splash: original branding texture applied; tint=" + banner.color + "; colorSpace=" + QualitySettings.activeColorSpace);
         }
 
         private void LayoutBanner(Texture2D texture)
