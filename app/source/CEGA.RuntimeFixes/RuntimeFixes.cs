@@ -2,7 +2,30 @@ using BepInEx;
 
 namespace CEGACompany
 {
-    [BepInPlugin(PluginId, "CEGA Runtime Fixes", "1.3.23")]
+    // Independent of gameplay mod dependencies: establish the overlay before their Awake calls where possible.
+    [BepInPlugin("cega.company.earlystartup", "CEGA Early Startup", "1.0.0")]
+    public sealed class EarlyStartup : BaseUnityPlugin
+    {
+        private void Awake()
+        {
+            try
+            {
+                var config = new BepInEx.Configuration.ConfigFile(
+                    System.IO.Path.Combine(Paths.ConfigPath, RuntimeFixes.PluginId + ".cfg"), false);
+                config.SaveOnConfigSet = false;
+                if (!config.Bind("Startup", "AutoSelectOnline", true).Value) return;
+                Logger.LogInfo("Startup.Splash: early bootstrap; frame=" + UnityEngine.Time.frameCount);
+                StartupSplashController.Show(Logger);
+            }
+            catch (System.Exception error)
+            {
+                Logger.LogWarning("Startup.Splash: early bootstrap unavailable: " + error.Message);
+            }
+        }
+    }
+
+    [BepInPlugin(PluginId, "CEGA Runtime Fixes", "1.3.24")]
+    [BepInDependency("cega.company.earlystartup", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("LCBetterSaves", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("rectorado.JKConfig", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("imabatby.lethallevelloader", BepInDependency.DependencyFlags.SoftDependency)]
