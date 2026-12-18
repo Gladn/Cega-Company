@@ -16,6 +16,7 @@ namespace CEGACompany
         private static object scene;
         private static SelectionState state;
         private static CanvasGroup hiddenPanel;
+        private static readonly System.Collections.Generic.Dictionary<Graphic, bool> hiddenTitles = new System.Collections.Generic.Dictionary<Graphic, bool>();
         private static float originalAlpha;
         private static bool addedGroup;
         private static int hiddenAtFrame;
@@ -115,7 +116,7 @@ namespace CEGACompany
                 state != SelectionState.Verifying) return;
             var owner = scene as MonoBehaviour;
             if (owner == null || !owner.isActiveAndEnabled) { RestorePanel(); return; }
-            if (hiddenPanel != null) { hiddenPanel.alpha = 0f; return; }
+            if (hiddenPanel != null) { hiddenPanel.alpha = 0f; HideTitles(owner); return; }
             try
             {
                 Button online = FindOnlineButton(owner);
@@ -146,6 +147,7 @@ namespace CEGACompany
                 if (addedGroup) hiddenPanel = panel.gameObject.AddComponent<CanvasGroup>();
                 originalAlpha = hiddenPanel.alpha;
                 hiddenPanel.alpha = 0f;
+                HideTitles(owner);
                 hiddenAtFrame = Time.frameCount;
                 log.LogInfo("Startup.AutoSelectOnline: selector visual suppression applied; frame=" + hiddenAtFrame);
             }
@@ -160,8 +162,37 @@ namespace CEGACompany
             }
         }
 
+        private static void HideTitles(MonoBehaviour owner)
+        {
+            // Exact launch-title text only, within the pre-init scene.
+            foreach (var root in owner.gameObject.scene.GetRootGameObjects())
+            {
+                foreach (var label in root.GetComponentsInChildren<Text>(true))
+                    HideTitle(label, label.text);
+                foreach (var label in root.GetComponentsInChildren<TMPro.TextMeshProUGUI>(true))
+                    HideTitle(label, label.text);
+            }
+        }
+
+        private static void HideTitle(Graphic label, string value)
+        {
+            if (label == null || !label.gameObject.activeInHierarchy) return;
+            string title = (value ?? string.Empty).Trim().TrimEnd(':', '>', ' ').Trim();
+            if (!string.Equals(title, "Режим запуска", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(title, "Launch mode", StringComparison.OrdinalIgnoreCase)) return;
+            if (!hiddenTitles.ContainsKey(label))
+            {
+                hiddenTitles.Add(label, label.canvasRenderer.cull);
+                log.LogInfo("Startup.AutoSelectOnline: launch title suppressed; frame=" + Time.frameCount);
+            }
+            label.canvasRenderer.cull = true;
+        }
+
         private static void RestorePanel()
         {
+            foreach (var entry in hiddenTitles)
+                if (entry.Key != null) entry.Key.canvasRenderer.cull = entry.Value;
+            hiddenTitles.Clear();
             if (hiddenPanel != null)
             {
                 hiddenPanel.alpha = originalAlpha;
