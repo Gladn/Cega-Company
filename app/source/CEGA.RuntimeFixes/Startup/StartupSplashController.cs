@@ -18,6 +18,7 @@ namespace CEGACompany
         private Text fallbackSubtitle;
         private float nextLogoCheck;
         private bool selected;
+        private bool handoffLogged;
         private float nextCheck;
 
         internal static void Show(ManualLogSource logger)
@@ -159,6 +160,11 @@ namespace CEGACompany
             float x = Mathf.PingPong(Time.realtimeSinceStartup * .45f, .8f);
             indicator.anchorMin = new Vector2(x,0f);
             indicator.anchorMax = new Vector2(x+.2f,1f);
+            if (!handoffLogged && banner.enabled && Time.frameCount > 0 && SceneManager.GetActiveScene().name == "InitSceneLaunchOptions")
+            {
+                handoffLogged = true;
+                StartCoroutine(ReportHandoff());
+            }
             if (!selected || Time.realtimeSinceStartup < nextCheck) return;
             nextCheck = Time.realtimeSinceStartup + .25f;
             var scene = SceneManager.GetActiveScene();
@@ -167,6 +173,13 @@ namespace CEGACompany
             foreach (var button in root.GetComponentsInChildren<Button>(false))
                 if (button.isActiveAndEnabled && button.IsInteractable())
                 { Close("main_menu_interactable_candidate"); return; }
+        }
+
+        private System.Collections.IEnumerator ReportHandoff()
+        {
+            yield return new WaitForEndOfFrame();
+            if (instance == this && isActiveAndEnabled && banner.enabled)
+                log.LogInfo("Startup.Splash: render_handoff; frame=" + Time.frameCount);
         }
 
         private void OnDestroy()
