@@ -34,7 +34,8 @@ namespace CEGACompany
                 view.deadline = Time.realtimeSinceStartup + 145f;
                 var canvas = root.GetComponent<Canvas>();
                 canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-                canvas.sortingOrder = 32760;
+                canvas.sortingOrder = 32767;
+                canvas.overrideSorting = true;
                 var scaler = root.AddComponent<CanvasScaler>();
                 scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
                 scaler.referenceResolution = new Vector2(1920, 1080);
@@ -45,13 +46,14 @@ namespace CEGACompany
                 view.banner = view.Rect("Original CEGA banner", root.transform, new Vector2(.15f,.34f), new Vector2(.85f,.76f)).gameObject.AddComponent<RawImage>();
                 view.banner.raycastTarget = false;
                 view.banner.enabled = false;
-                view.TryBranding();
+                // Branding may initialize later; never let its failure abort the overlay.
                 view.status = view.Label("Loading game content...", 28, new Vector2(.1f,.17f), new Vector2(.9f,.24f), Color.white);
                 var track = view.Rect("Track", root.transform, new Vector2(.25f,.14f), new Vector2(.75f,.145f));
                 track.gameObject.AddComponent<Image>().color = new Color(.18f,.18f,.18f);
                 view.indicator = view.Rect("Activity", track, Vector2.zero, new Vector2(.2f,1f));
                 view.indicator.gameObject.AddComponent<Image>().color = new Color(.83f,.13f,.10f);
-                logger.LogInfo("Startup.Splash: shown");
+                Canvas.willRenderCanvases += view.BeforeRender;
+                logger.LogInfo("Startup.Splash: shown; frame=" + Time.frameCount + "; scene=" + SceneManager.GetActiveScene().name);
             }
             catch (Exception error)
             {
@@ -124,14 +126,20 @@ namespace CEGACompany
             var parent = (RectTransform)transform;
             var rect = banner.rectTransform;
             float aspect = (float)texture.width / texture.height;
-            float width = Mathf.Min(parent.rect.width * .48f, parent.rect.height * .36f * aspect);
+            float width = Mathf.Min(parent.rect.width * .66f, parent.rect.height * .50f * aspect);
             if (width <= 0f) return;
             rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(.5f, 1f);
-            rect.anchoredPosition = new Vector2(0f, -12f);
+            rect.anchoredPosition = new Vector2(0f, -parent.rect.height * .038f);
             rect.sizeDelta = new Vector2(width, width / aspect);
         }
 
         private void OnRectTransformDimensionsChange()
+        {
+            if (banner != null && banner.texture is Texture2D)
+                LayoutBanner((Texture2D)banner.texture);
+        }
+
+        private void BeforeRender()
         {
             if (banner != null && banner.texture is Texture2D)
                 LayoutBanner((Texture2D)banner.texture);
@@ -160,6 +168,7 @@ namespace CEGACompany
 
         private void OnDestroy()
         {
+            Canvas.willRenderCanvases -= BeforeRender;
             if (instance == this) instance = null;
         }
     }
