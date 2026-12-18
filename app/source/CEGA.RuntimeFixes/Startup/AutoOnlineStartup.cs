@@ -15,6 +15,11 @@ namespace CEGACompany
         private static ManualLogSource log;
         private static object scene;
         private static SelectionState state;
+        private static CanvasGroup hiddenPanel;
+        private static float originalAlpha;
+        private static bool addedGroup;
+        private static int hiddenAtFrame;
+        private static bool hideUnavailableLogged;
 
         internal static void Install(Harmony harmony, ManualLogSource logger)
         {
@@ -28,6 +33,8 @@ namespace CEGACompany
                 throw new MissingMethodException("PreInitSceneScript lifecycle hook unavailable.");
 
             log = logger;
+            Canvas.willRenderCanvases -= BeforeRender;
+            Canvas.willRenderCanvases += BeforeRender;
             scene = null;
             state = SelectionState.Waiting;
             if (IsInstanceVoid(choose))
@@ -53,6 +60,8 @@ namespace CEGACompany
         private static void TrackScene(object instance)
         {
             if (ReferenceEquals(scene, instance)) return;
+            RestorePanel();
+            hideUnavailableLogged = false;
             if (runner != null && pending != null) runner.StopCoroutine(pending);
             runner = null;
             pending = null;
@@ -68,6 +77,7 @@ namespace CEGACompany
             if (state == SelectionState.Waiting)
             {
                 state = SelectionState.Manual;
+                RestorePanel();
                 log.LogInfo("Startup.AutoSelectOnline: external choice observed; automation cancelled.");
             }
         }
@@ -91,9 +101,75 @@ namespace CEGACompany
             if (owner == null || !owner.isActiveAndEnabled) return;
             TrackScene(owner);
             if (state != SelectionState.Waiting) return;
+            BeforeRender();
             if (pending != null) return;
             runner = owner;
             pending = owner.StartCoroutine(WaitForOnlineButton(owner));
+        }
+
+        // Restrict visual suppression to a subtree containing only the two
+        // stock launch controls. Never hide the entire scene or disable objects.
+        private static void BeforeRender()
+        {
+            if (state != SelectionState.Waiting && state != SelectionState.Selecting &&
+                state != SelectionState.Verifying) return;
+            var owner = scene as MonoBehaviour;
+            if (owner == null || !owner.isActiveAndEnabled) { RestorePanel(); return; }
+            if (hiddenPanel != null) { hiddenPanel.alpha = 0f; return; }
+            try
+            {
+                Button online = FindOnlineButton(owner);
+                if (online == null) return;
+                Button other = null;
+                foreach (var root in owner.gameObject.scene.GetRootGameObjects())
+                foreach (Button button in root.GetComponentsInChildren<Button>(true))
+                {
+                    if (button == null || button == online || !button.gameObject.activeInHierarchy) continue;
+                    for (int i = 0; i < button.onClick.GetPersistentEventCount(); i++)
+                    {
+                        if (button.onClick.GetPersistentTarget(i) != owner ||
+                            button.onClick.GetPersistentMethodName(i) != "ChooseLaunchOption") continue;
+                        if (other != null && other != button) return;
+                        other = button;
+                    }
+                }
+                if (other == null) return;
+                Transform panel = online.transform.parent;
+                while (panel != null && !other.transform.IsChildOf(panel)) panel = panel.parent;
+                if (panel == null || panel.parent == null) return;
+                foreach (Button button in panel.GetComponentsInChildren<Button>(true))
+                    if (button != online && button != other) return;
+                foreach (CanvasGroup group in panel.GetComponentsInChildren<CanvasGroup>(true))
+                    if (group.transform != panel && group.ignoreParentGroups) return;
+                hiddenPanel = panel.GetComponent<CanvasGroup>();
+                addedGroup = hiddenPanel == null;
+                if (addedGroup) hiddenPanel = panel.gameObject.AddComponent<CanvasGroup>();
+                originalAlpha = hiddenPanel.alpha;
+                hiddenPanel.alpha = 0f;
+                hiddenAtFrame = Time.frameCount;
+                log.LogInfo("Startup.AutoSelectOnline: selector visual suppression applied; frame=" + hiddenAtFrame);
+            }
+            catch (Exception error)
+            {
+                RestorePanel();
+                if (!hideUnavailableLogged)
+                {
+                    hideUnavailableLogged = true;
+                    log.LogWarning("Startup.AutoSelectOnline: visual suppression unavailable: " + error);
+                }
+            }
+        }
+
+        private static void RestorePanel()
+        {
+            if (hiddenPanel != null)
+            {
+                hiddenPanel.alpha = originalAlpha;
+                if (addedGroup) UnityEngine.Object.Destroy(hiddenPanel);
+                if (log != null) log.LogInfo("Startup.AutoSelectOnline: selector visual suppression released; frame=" + Time.frameCount);
+            }
+            hiddenPanel = null;
+            addedGroup = false;
         }
 
         private static Button TrySelect(MonoBehaviour owner)
@@ -117,6 +193,7 @@ namespace CEGACompany
             catch (Exception error)
             {
                 state = SelectionState.Failed;
+                RestorePanel();
                 log.LogWarning("Startup.AutoSelectOnline: selection failed; no retry: " + error);
                 return null;
             }
@@ -152,6 +229,7 @@ namespace CEGACompany
                     if (selected == null || !selected.gameObject.activeInHierarchy)
                     {
                         state = SelectionState.Completed;
+                        RestorePanel();
                         log.LogInfo("Startup.AutoSelectOnline: selector disappeared; main menu not independently verified.");
                         break;
                     }
@@ -167,6 +245,7 @@ namespace CEGACompany
                 state = SelectionState.Failed;
                 log.LogWarning("Startup.AutoSelectOnline: readiness timeout; manual choice retained.");
             }
+            RestorePanel();
             pending = null;
             runner = null;
         }
@@ -203,6 +282,8 @@ namespace CEGACompany
 
         internal static void Shutdown()
         {
+            Canvas.willRenderCanvases -= BeforeRender;
+            RestorePanel();
             if (runner != null && pending != null) runner.StopCoroutine(pending);
             runner = null;
             pending = null;
