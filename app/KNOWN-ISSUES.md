@@ -28,3 +28,5 @@
 Выгрузки для сравнения — `BepInEx/LogOutput.log`, `Player.log` и `Player-prev.log`. При сравнении отметьте версию CEGA и роль хоста или клиента. Старые журналы могут относиться к предыдущей установке.
 
 RV-STARTUP-01 / 1.3.26: player reports flashing external splash, original logos, then internal splash in 1.3.25. Remove external WinForms window and render handoff; retain Unity splash geometry and tint. Intro suppression remains unresolved pending actual startup scene/assembly evidence. Static removal check only; compile and fixture not executed. Not ready to merge.
+
+RV-STARTUP-01 / 1.3.27: PR-only launcher applies exact SHA-256 guarded native PlayerSettings splash candidate to a fresh physical game copy; three entries reduced to one, photosensitivity warning printed before launch. Candidate bytes verified offline in Python; PowerShell, compilation, repeated fixture and Unity runtime not verified. PASS: developer logo and original warning absent, CEGA appearance unchanged, menu available. FAIL: startup failure, unexpected logos, flicker or menu regression. Collect isolated LogOutput.log and Player.log on failure. No production integration or merge approval.
