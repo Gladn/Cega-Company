@@ -10,7 +10,7 @@ namespace CEGACompany
 {
     internal static class AutoOnlineStartup
     {
-        private enum SelectionState { Waiting, Selecting, Returned, Failed, Manual }
+        private enum SelectionState { Waiting, Selecting, Verifying, Completed, Failed, Manual }
         private static MethodInfo choose;
         private static ManualLogSource log;
         private static object scene;
@@ -20,8 +20,8 @@ namespace CEGACompany
         {
             Type type = PatchTarget.RequireType("PreInitSceneScript");
             choose = AccessTools.Method(type, "ChooseLaunchOption", new[] { typeof(bool) });
-            MethodInfo flagged = AccessTools.Method(type, "SetLaunchPanelsEnabled", new[] { typeof(bool) });
-            MethodInfo parameterless = AccessTools.Method(type, "SetLaunchPanelsEnabled", Type.EmptyTypes);
+            MethodInfo flagged = type.GetMethod("SetLaunchPanelsEnabled", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, new[] { typeof(bool) }, null);
+            MethodInfo parameterless = type.GetMethod("SetLaunchPanelsEnabled", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, Type.EmptyTypes, null);
             MethodInfo start = AccessTools.Method(type, "Start", Type.EmptyTypes);
             MethodInfo awake = AccessTools.Method(type, "Awake", Type.EmptyTypes);
             if (!IsInstanceVoid(start) && !IsInstanceVoid(awake))
@@ -88,47 +88,79 @@ namespace CEGACompany
             if (owner == null || !owner.isActiveAndEnabled) return;
             TrackScene(owner);
             if (state != SelectionState.Waiting) return;
-            TrySelect(owner);
-            if (state != SelectionState.Waiting || pending != null) return;
+            if (pending != null) return;
             runner = owner;
             pending = owner.StartCoroutine(WaitForOnlineButton(owner));
         }
 
-        private static void TrySelect(MonoBehaviour owner)
+        private static Button TrySelect(MonoBehaviour owner)
         {
-            if (state != SelectionState.Waiting || owner == null) return;
+            if (state != SelectionState.Waiting || owner == null) return null;
             try
             {
                 Button online = FindOnlineButton(owner);
-                if (online == null) return;
+                if (online == null) return null;
                 state = SelectionState.Selecting;
                 log.LogInfo("Startup.AutoSelectOnline: invoking stock Online button; frame=" + Time.frameCount);
                 online.onClick.Invoke();
-                state = SelectionState.Returned;
+                state = SelectionState.Verifying;
                 log.LogInfo("Startup.AutoSelectOnline: handler returned; selectorActive=" +
                     (online != null && online.gameObject.activeInHierarchy) +
                     "; transition=unverified; frame=" + Time.frameCount);
+                return online;
             }
             catch (Exception error)
             {
                 state = SelectionState.Failed;
                 log.LogWarning("Startup.AutoSelectOnline: selection failed; no retry: " + error);
+                return null;
             }
         }
 
         private static IEnumerator WaitForOnlineButton(MonoBehaviour owner)
         {
-            float deadline = Time.realtimeSinceStartup + 30f;
-            while (Time.realtimeSinceStartup < deadline)
+            float deadline = Time.realtimeSinceStartup + 120f;
+            // Do not invoke from Awake/Start or a nested panel activation callback.
+            yield return null;
+            Button candidate = null;
+            float stableSince = 0f;
+            while (Time.realtimeSinceStartup < deadline && state == SelectionState.Waiting)
             {
                 yield return new WaitForSecondsRealtime(0.25f);
-                if (owner == null || !ReferenceEquals(scene, owner) || state != SelectionState.Waiting) break;
-                TrySelect(owner);
+                if (owner == null || !ReferenceEquals(scene, owner)) break;
+                Button current = FindOnlineButton(owner);
+                if (current == null || current != candidate)
+                {
+                    candidate = current;
+                    stableSince = Time.realtimeSinceStartup;
+                    continue;
+                }
+                // A stable interactable control is a heuristic, not loader readiness.
+                if (Time.realtimeSinceStartup - stableSince < 3f) continue;
+                Button selected = TrySelect(owner);
+                if (state != SelectionState.Verifying) continue;
+                float verifyUntil = Time.realtimeSinceStartup + 20f;
+                while (Time.realtimeSinceStartup < verifyUntil && state == SelectionState.Verifying)
+                {
+                    yield return new WaitForSecondsRealtime(0.25f);
+                    if (!ReferenceEquals(scene, owner)) yield break;
+                    if (selected == null || !selected.gameObject.activeInHierarchy)
+                    {
+                        state = SelectionState.Completed;
+                        log.LogInfo("Startup.AutoSelectOnline: selector disappeared; main menu not independently verified.");
+                        break;
+                    }
+                }
+                if (state == SelectionState.Verifying)
+                {
+                    state = SelectionState.Failed;
+                    log.LogWarning("Startup.AutoSelectOnline: transition timeout; manual choice retained; no retry.");
+                }
             }
-            if (state == SelectionState.Waiting && log != null)
+            if (state == SelectionState.Waiting)
             {
                 state = SelectionState.Failed;
-                log.LogWarning("Startup.AutoSelectOnline: readiness timeout; no unique eligible Online control; manual menu retained.");
+                log.LogWarning("Startup.AutoSelectOnline: readiness timeout; manual choice retained.");
             }
             pending = null;
             runner = null;
