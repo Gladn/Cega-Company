@@ -20,7 +20,6 @@ namespace CEGACompany
         private bool selected;
         private float nextCheck;
         private bool firstUpdate, firstRender, nativeFinished, nativeProbeFailed;
-        private float firstBannerFrame = -1f;
         private bool bannerFrameQueued;
         private readonly System.Diagnostics.Stopwatch startupClock = System.Diagnostics.Stopwatch.StartNew();
 
@@ -160,8 +159,22 @@ namespace CEGACompany
         private System.Collections.IEnumerator ObserveBannerFrame()
         {
             yield return new WaitForEndOfFrame();
-            firstBannerFrame = Time.realtimeSinceStartup;
             TraceStartup("first_branding_end_of_frame");
+            if (!banner.enabled || banner.texture == null) return;
+            try
+            {
+                if (UnityEngine.Rendering.SplashScreen.isFinished)
+                {
+                    TraceStartup("native_handoff_already_finished");
+                    return;
+                }
+                UnityEngine.Rendering.SplashScreen.Stop(UnityEngine.Rendering.SplashScreen.StopBehavior.StopImmediate);
+                TraceStartup("native_handoff_stop_requested");
+            }
+            catch (Exception error)
+            {
+                log.LogWarning("Startup.Timing: native handoff unavailable: " + error.GetType().Name);
+            }
         }
 
         private void LayoutBanner(Texture2D texture)
@@ -172,14 +185,7 @@ namespace CEGACompany
             float width = Mathf.Min(parent.rect.width * .66f, parent.rect.height * .50f * aspect);
             if (width <= 0f) return;
             rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(.5f, 1f);
-            // Match the observed native logo on the first managed frame, then
-            // ease toward the established menu layout without fading.
-            float t = firstBannerFrame < 0f ? 0f : Mathf.Clamp01((Time.realtimeSinceStartup - firstBannerFrame - .15f) / .65f);
-            t = t * t * (3f - 2f * t);
-            float initialWidth = Mathf.Min(parent.rect.width * .436f, parent.rect.height * .775f);
-            width = Mathf.Lerp(initialWidth, width, t);
-            float initialTop = (parent.rect.height - width / aspect) * .5f;
-            rect.anchoredPosition = new Vector2(0f, -Mathf.Lerp(initialTop, parent.rect.height * .038f, t));
+            rect.anchoredPosition = new Vector2(0f, -parent.rect.height * .038f);
             rect.sizeDelta = new Vector2(width, width / aspect);
         }
 
