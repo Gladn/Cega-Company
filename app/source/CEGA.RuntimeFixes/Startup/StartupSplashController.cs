@@ -19,6 +19,37 @@ namespace CEGACompany
         private float nextLogoCheck;
         private bool selected;
         private float nextCheck;
+        private bool firstUpdate, firstRender, nativeFinished, nativeProbeFailed;
+        private readonly System.Diagnostics.Stopwatch startupClock = System.Diagnostics.Stopwatch.StartNew();
+
+        private void TraceStartup(string phase)
+        {
+            log.LogInfo("Startup.Timing: " + phase + "; elapsedMs=" + startupClock.ElapsedMilliseconds + "; frame=" + Time.frameCount);
+        }
+
+        private void ProbeNativeSplash()
+        {
+            if (nativeFinished || nativeProbeFailed) return;
+            try
+            {
+                if (UnityEngine.Rendering.SplashScreen.isFinished)
+                {
+                    nativeFinished = true;
+                    TraceStartup("native_finished_observed");
+                }
+            }
+            catch (Exception error)
+            {
+                nativeProbeFailed = true;
+                log.LogWarning("Startup.Timing: native probe unavailable: " + error.GetType().Name);
+            }
+        }
+
+        private System.Collections.IEnumerator ObserveEndOfFrame()
+        {
+            yield return new WaitForEndOfFrame();
+            TraceStartup("first_end_of_frame");
+        }
 
         internal static void Show(ManualLogSource logger)
         {
@@ -144,12 +175,20 @@ namespace CEGACompany
 
         private void BeforeRender()
         {
+            if (!firstRender && log != null) { firstRender = true; TraceStartup("first_canvas_callback"); }
             if (banner != null && banner.texture is Texture2D)
                 LayoutBanner((Texture2D)banner.texture);
         }
 
         private void Update()
         {
+            if (!firstUpdate)
+            {
+                firstUpdate = true;
+                TraceStartup("first_update");
+                StartCoroutine(ObserveEndOfFrame());
+            }
+            ProbeNativeSplash();
             if (Time.realtimeSinceStartup >= deadline) { Close("timeout"); return; }
             if (!banner.enabled && Time.realtimeSinceStartup >= nextLogoCheck)
             {
