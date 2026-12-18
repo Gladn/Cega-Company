@@ -40,12 +40,9 @@ namespace CEGACompany
                 scaler.referenceResolution = new Vector2(1920, 1080);
                 var background = view.Rect("Background", root.transform, Vector2.zero, Vector2.one);
                 background.gameObject.AddComponent<Image>().color = Color.black;
-                view.fallbackTitle = view.Label("CEGA", 112, new Vector2(.16f,.84f), new Vector2(.84f,.98f), new Color(.83f,.13f,.10f));
-                view.fallbackSubtitle = view.Label("COMPANY", 52, new Vector2(.16f,.76f), new Vector2(.84f,.84f), new Color(.83f,.13f,.10f));
-                // Fit inside a bounded top header, not the full-screen canvas.
-                var header = view.Rect("Logo header", root.transform, new Vector2(.16f,.76f), new Vector2(.84f,1f));
-                header.offsetMax = new Vector2(0f,-12f);
-                view.banner = view.Rect("Original CEGA banner", header, Vector2.zero, Vector2.one).gameObject.AddComponent<RawImage>();
+                view.fallbackTitle = view.Label("CEGA", 112, new Vector2(.1f,.49f), new Vector2(.9f,.68f), new Color(.83f,.13f,.10f));
+                view.fallbackSubtitle = view.Label("COMPANY", 52, new Vector2(.1f,.39f), new Vector2(.9f,.50f), new Color(.83f,.13f,.10f));
+                view.banner = view.Rect("Original CEGA banner", root.transform, new Vector2(.15f,.34f), new Vector2(.85f,.76f)).gameObject.AddComponent<RawImage>();
                 view.banner.raycastTarget = false;
                 view.banner.enabled = false;
                 view.TryBranding();
@@ -114,13 +111,30 @@ namespace CEGACompany
             var texture = field == null ? null : field.GetValue(null) as Texture2D;
             if (texture == null) return;
             banner.texture = texture;
-            var fit = banner.gameObject.AddComponent<AspectRatioFitter>();
-            fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
-            fit.aspectRatio = (float)texture.width / texture.height;
+            // Top anchored banner, sized explicitly without a full-canvas fitter.
+            LayoutBanner(texture);
             banner.enabled = true;
             fallbackTitle.enabled = false;
             fallbackSubtitle.enabled = false;
             log.LogInfo("Startup.Splash: original branding texture applied");
+        }
+
+        private void LayoutBanner(Texture2D texture)
+        {
+            var parent = (RectTransform)transform;
+            var rect = banner.rectTransform;
+            float aspect = (float)texture.width / texture.height;
+            float width = Mathf.Min(parent.rect.width * .48f, parent.rect.height * .36f * aspect);
+            if (width <= 0f) return;
+            rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(.5f, 1f);
+            rect.anchoredPosition = new Vector2(0f, -12f);
+            rect.sizeDelta = new Vector2(width, width / aspect);
+        }
+
+        private void OnRectTransformDimensionsChange()
+        {
+            if (banner != null && banner.texture is Texture2D)
+                LayoutBanner((Texture2D)banner.texture);
         }
 
         private void Update()
