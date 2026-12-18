@@ -66,7 +66,10 @@ namespace CEGACompany
             TrackScene(__instance);
             // Respect a manual or third-party choice and prevent recursive selection.
             if (state == SelectionState.Waiting)
+            {
                 state = SelectionState.Manual;
+                log.LogInfo("Startup.AutoSelectOnline: external choice observed; automation cancelled.");
+            }
         }
 
         private static MonoBehaviour runner;
@@ -101,8 +104,10 @@ namespace CEGACompany
                 Button online = FindOnlineButton(owner);
                 if (online == null) return null;
                 state = SelectionState.Selecting;
-                log.LogInfo("Startup.AutoSelectOnline: invoking stock Online button; frame=" + Time.frameCount);
-                online.onClick.Invoke();
+                log.LogInfo("Startup.AutoSelectOnline: invoking ChooseLaunchOption(true); frame=" + Time.frameCount);
+                // Invoke the known game method with explicit Online=true rather than relying on UnityEvent listeners.
+                if (!IsInstanceVoid(choose)) throw new MissingMethodException("ChooseLaunchOption(Boolean)");
+                choose.Invoke(owner, new object[] { true });
                 state = SelectionState.Verifying;
                 log.LogInfo("Startup.AutoSelectOnline: handler returned; selectorActive=" +
                     (online != null && online.gameObject.activeInHierarchy) +
@@ -127,7 +132,7 @@ namespace CEGACompany
             while (Time.realtimeSinceStartup < deadline && state == SelectionState.Waiting)
             {
                 yield return new WaitForSecondsRealtime(0.25f);
-                if (owner == null || !ReferenceEquals(scene, owner)) break;
+                if (owner == null || !ReferenceEquals(scene, owner) || state != SelectionState.Waiting) break;
                 Button current = FindOnlineButton(owner);
                 if (current == null || current != candidate)
                 {
