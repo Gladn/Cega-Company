@@ -126,7 +126,10 @@ namespace CEGACompany
                 TrySelect(owner);
             }
             if (state == SelectionState.Waiting && log != null)
-                log.LogWarning("Startup.AutoSelectOnline: readiness timeout; manual menu retained.");
+            {
+                state = SelectionState.Failed;
+                log.LogWarning("Startup.AutoSelectOnline: readiness timeout; no unique eligible Online control; manual menu retained.");
+            }
             pending = null;
             runner = null;
         }
@@ -143,16 +146,18 @@ namespace CEGACompany
                 for (int i = 0; i < button.onClick.GetPersistentEventCount(); i++)
                     if (button.onClick.GetPersistentTarget(i) == owner &&
                         button.onClick.GetPersistentMethodName(i) == "ChooseLaunchOption") bound = true;
-                if (!bound) continue;
+                // Dynamic UnityEvent listeners are not exposed by GetPersistentEventCount.
+                // Accept an explicitly named Online control under the pre-init owner as fallback.
                 string name = button.name.ToLowerInvariant();
                 bool online = name.Contains("online") && !name.Contains("offline");
                 foreach (var label in button.GetComponentsInChildren<TMPro.TMP_Text>(true))
-                    if (label.text.Trim().StartsWith("Online", StringComparison.OrdinalIgnoreCase) ||
-                        label.text.Trim().StartsWith("Онлайн", StringComparison.OrdinalIgnoreCase)) online = true;
+                    if ((label.text ?? string.Empty).Trim().StartsWith("Online", StringComparison.OrdinalIgnoreCase) ||
+                        (label.text ?? string.Empty).Trim().StartsWith("Онлайн", StringComparison.OrdinalIgnoreCase)) online = true;
                 foreach (var label in button.GetComponentsInChildren<Text>(true))
-                    if (label.text.Trim().StartsWith("Online", StringComparison.OrdinalIgnoreCase) ||
-                        label.text.Trim().StartsWith("Онлайн", StringComparison.OrdinalIgnoreCase)) online = true;
+                    if ((label.text ?? string.Empty).Trim().StartsWith("Online", StringComparison.OrdinalIgnoreCase) ||
+                        (label.text ?? string.Empty).Trim().StartsWith("Онлайн", StringComparison.OrdinalIgnoreCase)) online = true;
                 if (!online) continue;
+                if (!bound && !button.transform.IsChildOf(owner.transform)) continue;
                 if (match != null) return null;
                 match = button;
             }
