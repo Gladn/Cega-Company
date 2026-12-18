@@ -69,6 +69,8 @@ foreach($sample in @(@('Exit : [E]','Выход : [E]'),@('exit:[F]','Выход
     @('Swing Axe : [LMB]','Взмах : [LMB]'), @('File 2?','Файл 2?'), @('Press [V] to talk','Говорить: [V]'), @('Press " to talk.','Говорить: "'), @('Glad started the ship.','Glad запустил корабль.'), @('DETONATION : 01:00','ДЕТОНАЦИЯ : 01:00'), @('Price: $35','Цена: $35'), @('Wall13','Стена 13'), @('Quota Discovery granted constellation: DeepSpace','За квоту открыто созвездие: DeepSpace'), @('> Route to System $0 Frontier','> Маршрут в систему $0 Frontier'),
     @('Change: Smile','Сменить: Smile'),
     @('Change : Custom Suit','Сменить: Custom Suit'),
+    @('Open : [E]','Открыть : [E]'),
+    @('Close: [F]','Закрыть : [F]'),
     @('Use lever : [E]','Использовать рычаг : [E]'),
     @('Use lever: [F]','Использовать рычаг : [F]'),
     @('Start ship : [E]','Взлететь : [E]'),
