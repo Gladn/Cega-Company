@@ -55,7 +55,7 @@ try {
     Write-Warning 'PHOTOSENSITIVITY WARNING: This game contains flashing lights that may trigger seizures.'
     $logPath = Join-Path $profile 'BepInEx/LogOutput.log'
     if (Test-Path -LiteralPath $logPath) { Remove-Item -LiteralPath $logPath -Force }
-    Write-Host "TEST RuntimeFixes 1.3.27 prepared: $profile"
+    Write-Host "TEST RuntimeFixes 1.3.28 prepared: $profile"
     Write-Host "Logs: $logPath"
     Write-Host 'Normal Steam installation untouched. Unity saves may be shared.'
     Write-Host 'Steam launch redirection and shared saves are not verified; do not enter a save during this startup test.'
@@ -68,5 +68,7 @@ if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Test executable miss
 if ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ne $expectedHash) { throw 'Test DLL verification failed.' }
 if ((Get-FileHash -LiteralPath $settings -Algorithm SHA256).Hash -ne $patchedHash) { throw 'Splash verification failed before launch.' }
 Write-Host "Launching isolated test: $exe"
-$process = Start-Process -FilePath $exe -WorkingDirectory $profile -PassThru
+$playerLog = Join-Path $profile 'Player.log'
+Write-Host "Unity log: $playerLog"
+$process = Start-Process -FilePath $exe -WorkingDirectory $profile -ArgumentList ('-logFile "' + $playerLog + '"') -PassThru
 Write-Host "Started process ID: $($process.Id). Verify the test log appears at $logPath"
