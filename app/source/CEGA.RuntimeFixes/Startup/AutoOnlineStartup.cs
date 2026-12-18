@@ -2,6 +2,9 @@ using System;
 using System.Reflection;
 using BepInEx.Logging;
 using HarmonyLib;
+using UnityEngine;
+using UnityEngine.UI;
+using System.Collections;
 
 namespace CEGACompany
 {
@@ -19,20 +22,23 @@ namespace CEGACompany
             choose = AccessTools.Method(type, "ChooseLaunchOption", new[] { typeof(bool) });
             MethodInfo flagged = AccessTools.Method(type, "SetLaunchPanelsEnabled", new[] { typeof(bool) });
             MethodInfo parameterless = AccessTools.Method(type, "SetLaunchPanelsEnabled", Type.EmptyTypes);
-            if (!IsInstanceVoid(choose) || (!IsInstanceVoid(flagged) && !IsInstanceVoid(parameterless)))
-                throw new MissingMethodException("Unsupported PreInitSceneScript launch API.");
+            MethodInfo start = AccessTools.Method(type, "Start", Type.EmptyTypes);
+            MethodInfo awake = AccessTools.Method(type, "Awake", Type.EmptyTypes);
+            if (!IsInstanceVoid(start) && !IsInstanceVoid(awake))
+                throw new MissingMethodException("PreInitSceneScript lifecycle hook unavailable.");
 
             log = logger;
             scene = null;
             state = SelectionState.Waiting;
-            PatchTarget.Apply(harmony, typeof(AutoOnlineStartup), choose, prefix: "ObserveChoice");
-            // Both overloads may exist; do not assume the bool overload is the entry point.
-            if (IsInstanceVoid(flagged))
-                PatchTarget.Apply(harmony, typeof(AutoOnlineStartup), flagged, postfix: "AfterPanelsWithFlag");
-            if (IsInstanceVoid(parameterless))
-                PatchTarget.Apply(harmony, typeof(AutoOnlineStartup), parameterless, postfix: "AfterPanels");
-            log.LogInfo("Startup.AutoSelectOnline: installed; bool=" + IsInstanceVoid(flagged) +
-                ", parameterless=" + IsInstanceVoid(parameterless));
+            if (IsInstanceVoid(choose))
+                PatchTarget.Apply(harmony, typeof(AutoOnlineStartup), choose, prefix: "ObserveChoice");
+            if (IsInstanceVoid(start))
+                PatchTarget.Apply(harmony, typeof(AutoOnlineStartup), start, postfix: "AfterLifecycle");
+            if (IsInstanceVoid(awake))
+                PatchTarget.Apply(harmony, typeof(AutoOnlineStartup), awake, postfix: "AfterLifecycle");
+            log.LogInfo("Startup.AutoSelectOnline: lifecycle installed; choose=" + choose +
+                ", panels=" + flagged + "/" + parameterless);
+
         }
 
         private static bool IsInstanceVoid(MethodInfo method)
@@ -56,35 +62,81 @@ namespace CEGACompany
                 state = SelectionState.Selecting;
         }
 
-        private static void AfterPanelsWithFlag(object __instance, bool __0)
+        private static MonoBehaviour runner;
+        private static Coroutine pending;
+
+        private static void AfterLifecycle(object __instance)
         {
-            if (__0) AfterPanels(__instance);
+            var owner = __instance as MonoBehaviour;
+            if (owner == null || !owner.isActiveAndEnabled) return;
+            TrackScene(owner);
+            if (state != SelectionState.Waiting || pending != null) return;
+            runner = owner;
+            pending = owner.StartCoroutine(WaitForOnlineButton(owner));
         }
 
-        private static void AfterPanels(object __instance)
+        private static IEnumerator WaitForOnlineButton(MonoBehaviour owner)
         {
-            if (__instance == null || choose == null) return;
-            TrackScene(__instance);
-            if (state != SelectionState.Waiting) return;
-            state = SelectionState.Selecting;
-            try
+            // Wait for the real interactive launch controls, not a guessed bool argument.
+            for (int attempt = 0; attempt < 120; attempt++)
             {
-                log.LogInfo("Startup.AutoSelectOnline: requesting Online mode.");
-                choose.Invoke(__instance, new object[] { true });
-                state = SelectionState.Returned;
-                log.LogInfo("Startup.AutoSelectOnline: launch option returned; scene transition not yet verified.");
+                yield return new WaitForSecondsRealtime(0.25f);
+                if (owner == null || state != SelectionState.Waiting) break;
+                Button online = FindOnlineButton(owner);
+                if (online == null) continue;
+                state = SelectionState.Selecting;
+                try
+                {
+                    log.LogInfo("Startup.AutoSelectOnline: invoking stock Online button " + online.name);
+                    online.onClick.Invoke();
+                    state = SelectionState.Returned;
+                    log.LogInfo("Startup.AutoSelectOnline: button returned; verify main menu.");
+                }
+                catch (Exception error)
+                {
+                    state = SelectionState.Failed;
+                    log.LogWarning("Startup.AutoSelectOnline: button failed: " + error);
+                }
+                break;
             }
-            catch (Exception error)
+            if (state == SelectionState.Waiting && log != null)
+                log.LogWarning("Startup.AutoSelectOnline: no unambiguous active Online button; manual menu retained.");
+            pending = null;
+            runner = null;
+        }
+
+        private static Button FindOnlineButton(MonoBehaviour owner)
+        {
+            Button match = null;
+            foreach (Button button in Resources.FindObjectsOfTypeAll<Button>())
             {
-                state = SelectionState.Failed;
-                // The original method may have partially initialized networking.
-                // Never retry blindly or suppress the manual menu.
-                log.LogWarning("Startup.AutoSelectOnline: automatic selection failed; use the game menu if available. " + error);
+                if (button == null || button.gameObject.scene != owner.gameObject.scene ||
+                    !button.isActiveAndEnabled || !button.IsInteractable()) continue;
+                bool bound = false;
+                for (int i = 0; i < button.onClick.GetPersistentEventCount(); i++)
+                    if (button.onClick.GetPersistentTarget(i) == owner &&
+                        button.onClick.GetPersistentMethodName(i) == "ChooseLaunchOption") bound = true;
+                if (!bound) continue;
+                string name = button.name.ToLowerInvariant();
+                bool online = name.Contains("online") && !name.Contains("offline");
+                foreach (var label in button.GetComponentsInChildren<TMPro.TMP_Text>(true))
+                    if (label.text.Trim().StartsWith("Online", StringComparison.OrdinalIgnoreCase) ||
+                        label.text.Trim().StartsWith("Онлайн", StringComparison.OrdinalIgnoreCase)) online = true;
+                foreach (var label in button.GetComponentsInChildren<Text>(true))
+                    if (label.text.Trim().StartsWith("Online", StringComparison.OrdinalIgnoreCase) ||
+                        label.text.Trim().StartsWith("Онлайн", StringComparison.OrdinalIgnoreCase)) online = true;
+                if (!online) continue;
+                if (match != null) return null;
+                match = button;
             }
+            return match;
         }
 
         internal static void Shutdown()
         {
+            if (runner != null && pending != null) runner.StopCoroutine(pending);
+            runner = null;
+            pending = null;
             choose = null;
             log = null;
             scene = null;
