@@ -47,50 +47,58 @@ try {
     if ((Get-FileHash -LiteralPath $res -Algorithm SHA256).Hash -ne $resOriginal) { throw 'Unsupported texture stream revision.' }
     $logos = @(Get-ChildItem -LiteralPath $plugins -Recurse -File -Filter 'cega-company.png')
     if ($logos.Count -ne 1) { throw 'Expected exactly one CEGA branding PNG.' }
+    # Preserve existing stream bytes; append a new uncompressed RGBA32 image.
     Add-Type -AssemblyName System.Drawing
     Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
-public static class CegaNativeBC1 {
-    static int Pack(Color c) { return ((c.R>>3)<<11)|((c.G>>2)<<5)|(c.B>>3); }
-    static Color Unpack(int c) { return Color.FromArgb(((c>>11)&31)*255/31,((c>>5)&63)*255/63,(c&31)*255/31); }
-    static int Dist(Color a,Color b) { int r=a.R-b.R,g=a.G-b.G,z=a.B-b.B; return r*r+g*g+z*z; }
+public static class CegaNativeRGBA {
     public static byte[] Encode(string path) {
         using(var src=new Bitmap(path))
-        using(var img=new Bitmap(424,424)) {
+        using(var img=new Bitmap(2048,2048)) {
             using(var g=Graphics.FromImage(img)) {
                 g.Clear(Color.Black);
                 g.InterpolationMode=InterpolationMode.HighQualityBicubic;
-                float scale=Math.Min(424f/src.Width,424f/src.Height);
+                float scale=Math.Min(2048f/src.Width,2048f/src.Height);
                 float w=src.Width*scale,h=src.Height*scale;
-                g.DrawImage(src,(424-w)/2,(424-h)/2,w,h);
+                g.DrawImage(src,(2048-w)/2,(2048-h)/2,w,h);
             }
-            byte[] output=new byte[89888]; int pos=0;
-            Color[] pixels=new Color[16], palette=new Color[4];
-            for(int y=0;y<424;y+=4) for(int x=0;x<424;x+=4) {
-                int lo=65535,hi=0;
-                for(int i=0;i<16;i++) { Color p=img.GetPixel(x+i%4,423-y-i/4); pixels[i]=p; int v=Pack(p); lo=Math.Min(lo,v);hi=Math.Max(hi,v); }
-                if(hi==lo) { if(hi<65535) hi++; else lo--; }
-                palette[0]=Unpack(hi); palette[1]=Unpack(lo);
-                Color a=palette[0],b=palette[1];
-                palette[2]=Color.FromArgb((2*a.R+b.R)/3,(2*a.G+b.G)/3,(2*a.B+b.B)/3);
-                palette[3]=Color.FromArgb((a.R+2*b.R)/3,(a.G+2*b.G)/3,(a.B+2*b.B)/3);
-                uint bits=0;
-                for(int i=0;i<16;i++) { int best=0; for(int j=1;j<4;j++) if(Dist(pixels[i],palette[j])<Dist(pixels[i],palette[best])) best=j; bits|=(uint)best<<(2*i); }
-                output[pos++]=(byte)hi;output[pos++]=(byte)(hi>>8);output[pos++]=(byte)lo;output[pos++]=(byte)(lo>>8);
-                for(int j=0;j<4;j++) output[pos++]=(byte)(bits>>(8*j));
+            byte[] output=new byte[2048*2048*4]; int pos=0;
+            for(int y=2047;y>=0;y--) for(int x=0;x<2048;x++) {
+                Color p=img.GetPixel(x,y);
+                output[pos++]=p.R; output[pos++]=(byte)Math.Round(p.G*0.28);
+                output[pos++]=(byte)Math.Round(p.B*0.59); output[pos++]=255;
             }
             return output;
         }
     }
 }
 '@
-    $encoded = [CegaNativeBC1]::Encode($logos[0].FullName)
-    if ($encoded.Length -ne 89888) { throw 'Invalid BC1 output length.' }
-    $stream = [IO.File]::ReadAllBytes($res)
-    [Array]::Copy($encoded,0,$stream,8274480,89888)
-    [IO.File]::WriteAllBytes($res,$stream)
+    $encoded = [CegaNativeRGBA]::Encode($logos[0].FullName)
+    if ($encoded.Length -ne 16777216) { throw 'Invalid RGBA output length.' }
+    $metadata = [IO.File]::ReadAllBytes($assets)
+    $texture = 499704
+    $sprite = 89057960
+    foreach ($entry in @(@(40,2048),@(44,2048),@(48,16777216),@(56,4),@(128,16669456),@(132,0),@(136,16777216))) {
+        [Array]::Copy([BitConverter]::GetBytes([int]$entry[1]),0,$metadata,($texture+$entry[0]),4)
+    }
+    foreach ($offset in @(40,44,388,392)) {
+        [Array]::Copy([BitConverter]::GetBytes([single]2048),0,$metadata,($sprite+$offset),4)
+    }
+    foreach ($offset in @(72,416,424)) {
+        [Array]::Copy([BitConverter]::GetBytes([single](100.0*2048/424)),0,$metadata,($sprite+$offset),4)
+    }
+    foreach ($offset in @(420,428)) {
+        [Array]::Copy([BitConverter]::GetBytes([single]1024),0,$metadata,($sprite+$offset),4)
+    }
+    $assetPatched = '29DC0D71E0B0BB40035595ACC3FDAD42D5935A47658B2CF2F5DF821324D7AB52'
+    [IO.File]::WriteAllBytes($assets,$metadata)
+    if ((Get-FileHash -LiteralPath $assets -Algorithm SHA256).Hash -ne $assetPatched) { throw 'RGBA metadata candidate mismatch.' }
+    $stream = [IO.File]::Open($res,[IO.FileMode]::Append,[IO.FileAccess]::Write)
+    try { $stream.Write($encoded,0,$encoded.Length) } finally { $stream.Dispose() }
+    if ((Get-Item -LiteralPath $res).Length -ne 33446672) { throw 'RGBA stream length mismatch.' }
+    if ((Get-FileHash -LiteralPath (Join-Path $game 'Lethal Company_Data/globalgamemanagers.assets') -Algorithm SHA256).Hash -ne 'E77889B3B804695A55DC572DB13DA2E94DB37253DF0782F87F30DD9A46358CFB') { throw 'Original assets changed.' }
     $resPatched = (Get-FileHash -LiteralPath $res -Algorithm SHA256).Hash
     if ($resPatched -eq $resOriginal) { throw 'Texture replacement did not change stream.' }
     if ((Get-FileHash -LiteralPath (Join-Path $game 'Lethal Company_Data/globalgamemanagers.assets.resS') -Algorithm SHA256).Hash -ne $resOriginal) { throw 'Original texture stream changed.' }
@@ -109,7 +117,7 @@ public static class CegaNativeBC1 {
     Write-Warning 'PHOTOSENSITIVITY WARNING: This game contains flashing lights that may trigger seizures.'
     $logPath = Join-Path $profile 'BepInEx/LogOutput.log'
     if (Test-Path -LiteralPath $logPath) { Remove-Item -LiteralPath $logPath -Force }
-    Write-Host "TEST RuntimeFixes 1.3.29 prepared: $profile"
+    Write-Host "TEST RuntimeFixes 1.3.30 prepared: $profile"
     Write-Host "Logs: $logPath"
     Write-Host 'Normal Steam installation untouched. Unity saves may be shared.'
     Write-Host 'Steam launch redirection and shared saves are not verified; do not enter a save during this startup test.'
@@ -122,6 +130,7 @@ if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Test executable miss
 if ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ne $expectedHash) { throw 'Test DLL verification failed.' }
 if ((Get-FileHash -LiteralPath $settings -Algorithm SHA256).Hash -ne $patchedHash) { throw 'Splash verification failed before launch.' }
 if ((Get-FileHash -LiteralPath $res -Algorithm SHA256).Hash -ne $resPatched) { throw "Texture stream changed before launch." }
+if ((Get-FileHash -LiteralPath $assets -Algorithm SHA256).Hash -ne $assetPatched) { throw "RGBA metadata changed before launch." }
 Write-Host "Launching isolated test: $exe"
 $playerLog = Join-Path $profile 'Player.log'
 Write-Host "Unity log: $playerLog"
