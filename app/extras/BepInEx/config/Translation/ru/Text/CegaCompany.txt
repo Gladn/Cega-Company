@@ -2216,6 +2216,7 @@ Zap gun=Электрошокер
 at a time. Please pick up your items when they land!=Заберите их, когда капсула сядет.
 extension ladder=Выдвижная лестница
 use Ladder=Залезть
+r:"(?i)^Use (?:horn|airhorn|clown horn|loud horn)[ \t]*:[ \t]*(\[[^\]\r\n]+\])$"=Использовать гудок : $1
 r:"(?i)^Use key[ \t]*:[ \t]*\[[ \t]*([^\]\r\n]+?)[ \t]*\]$"=Использовать ключ : [$1]
 r:"(?i)^Pet cat[ \t]*:[ \t]*(\[[^\]\r\n]+\])$"=Погладить кота : $1
 r:"(?i)^([^\r\n]+?) was left behind\.$"=$1 остался на планете.
