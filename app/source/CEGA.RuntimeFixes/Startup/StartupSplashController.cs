@@ -13,7 +13,10 @@ namespace CEGACompany
         private Text status;
         private RectTransform indicator;
         private float deadline;
-        private bool selecting;
+        private RawImage banner;
+        private Text fallbackTitle;
+        private Text fallbackSubtitle;
+        private float nextLogoCheck;
         private bool selected;
         private float nextCheck;
 
@@ -37,8 +40,12 @@ namespace CEGACompany
                 scaler.referenceResolution = new Vector2(1920, 1080);
                 var background = view.Rect("Background", root.transform, Vector2.zero, Vector2.one);
                 background.gameObject.AddComponent<Image>().color = Color.black;
-                view.Label("CEGA", 112, new Vector2(.1f,.49f), new Vector2(.9f,.68f), new Color(.83f,.13f,.10f));
-                view.Label("COMPANY", 52, new Vector2(.1f,.39f), new Vector2(.9f,.50f), new Color(.83f,.13f,.10f));
+                view.fallbackTitle = view.Label("CEGA", 112, new Vector2(.1f,.49f), new Vector2(.9f,.68f), new Color(.83f,.13f,.10f));
+                view.fallbackSubtitle = view.Label("COMPANY", 52, new Vector2(.1f,.39f), new Vector2(.9f,.50f), new Color(.83f,.13f,.10f));
+                view.banner = view.Rect("Original CEGA banner", root.transform, new Vector2(.15f,.34f), new Vector2(.85f,.76f)).gameObject.AddComponent<RawImage>();
+                view.banner.raycastTarget = false;
+                view.banner.enabled = false;
+                view.TryBranding();
                 view.status = view.Label("Loading game content...", 28, new Vector2(.1f,.17f), new Vector2(.9f,.24f), Color.white);
                 var track = view.Rect("Track", root.transform, new Vector2(.25f,.14f), new Vector2(.75f,.145f));
                 track.gameObject.AddComponent<Image>().color = new Color(.18f,.18f,.18f);
@@ -76,7 +83,6 @@ namespace CEGACompany
         internal static void Selecting()
         {
             if (instance == null) return;
-            instance.selecting = true;
             instance.status.text = "Selecting Online mode...";
         }
 
@@ -97,9 +103,31 @@ namespace CEGACompany
             Destroy(view.gameObject);
         }
 
+        private void TryBranding()
+        {
+            if (banner == null || banner.enabled) return;
+            var type = HarmonyLib.AccessTools.TypeByName("CEGACompany.Branding");
+            var field = type == null ? null : HarmonyLib.AccessTools.Field(type, "logo");
+            var texture = field == null ? null : field.GetValue(null) as Texture2D;
+            if (texture == null) return;
+            banner.texture = texture;
+            var fit = banner.gameObject.AddComponent<AspectRatioFitter>();
+            fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+            fit.aspectRatio = (float)texture.width / texture.height;
+            banner.enabled = true;
+            fallbackTitle.enabled = false;
+            fallbackSubtitle.enabled = false;
+            log.LogInfo("Startup.Splash: original branding texture applied");
+        }
+
         private void Update()
         {
             if (Time.realtimeSinceStartup >= deadline) { Close("timeout"); return; }
+            if (!banner.enabled && Time.realtimeSinceStartup >= nextLogoCheck)
+            {
+                nextLogoCheck = Time.realtimeSinceStartup + .5f;
+                try { TryBranding(); } catch (Exception error) { log.LogWarning("Startup.Splash: branding unavailable: " + error.Message); nextLogoCheck = float.PositiveInfinity; }
+            }
             float x = Mathf.PingPong(Time.realtimeSinceStartup * .45f, .8f);
             indicator.anchorMin = new Vector2(x,0f);
             indicator.anchorMax = new Vector2(x+.2f,1f);
