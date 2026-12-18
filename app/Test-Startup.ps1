@@ -45,7 +45,9 @@ try {
     try {
         [IO.File]::WriteAllBytes($candidate,$bytes)
         if ((Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash -ne $patchedHash) { throw 'Splash candidate hash mismatch.' }
-        [IO.File]::Replace($candidate,$settings,$null)
+        $backup = $settings + '.cega-original'
+        [IO.File]::Replace($candidate,$settings,$backup)
+        if ((Get-FileHash -LiteralPath $backup -Algorithm SHA256).Hash -ne $originalHash) { throw 'Splash backup hash mismatch.' }
         if ((Get-FileHash -LiteralPath $settings -Algorithm SHA256).Hash -ne $patchedHash) { throw 'Splash activation hash mismatch.' }
     } finally { if (Test-Path -LiteralPath $candidate) { Remove-Item -LiteralPath $candidate -Force } }
     if ((Get-FileHash -LiteralPath (Join-Path $game 'Lethal Company_Data/globalgamemanagers') -Algorithm SHA256).Hash -ne $originalHash) { throw 'Original settings changed; test not launched.' }
