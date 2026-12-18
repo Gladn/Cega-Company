@@ -28,9 +28,32 @@ try {
     Assert-GameClosed $game
     $expectedHash = (Get-FileHash -LiteralPath $stage -Algorithm SHA256).Hash
     Copy-Item -LiteralPath $stage -Destination $target -Force
+    # Native splash experiment: exact known Unity asset revision, isolated copy only.
+    $data = Join-Path $profile 'Lethal Company_Data'
+    $settings = Join-Path $data 'globalgamemanagers'
+    $assets = Join-Path $data 'globalgamemanagers.assets'
+    $originalHash = '7FD137F06F804676F067E8711D6279B22E597609ED557481EE9E4F55BD8316AC'
+    $patchedHash = 'EF142CFD09327FE1EE822E1014CAC755276A8940757C9F9B6CBFB3E6BC4F0CD6'
+    if ((Get-FileHash -LiteralPath $settings -Algorithm SHA256).Hash -ne $originalHash) { throw 'Unsupported Unity settings revision; test not launched.' }
+    if ((Get-FileHash -LiteralPath $assets -Algorithm SHA256).Hash -ne 'E77889B3B804695A55DC572DB13DA2E94DB37253DF0782F87F30DD9A46358CFB') { throw 'Unsupported Unity assets revision; test not launched.' }
+    $bytes = [IO.File]::ReadAllBytes($settings)
+    [Array]::Copy($bytes,1572,$bytes,1540,648)
+    [Array]::Clear($bytes,2188,32)
+    [Array]::Copy([BitConverter]::GetBytes([int]1),0,$bytes,1520,4)
+    [Array]::Copy([BitConverter]::GetBytes([int]844),0,$bytes,504,4)
+    $candidate = $settings + '.cega-stage'
+    try {
+        [IO.File]::WriteAllBytes($candidate,$bytes)
+        if ((Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash -ne $patchedHash) { throw 'Splash candidate hash mismatch.' }
+        [IO.File]::Replace($candidate,$settings,$null)
+        if ((Get-FileHash -LiteralPath $settings -Algorithm SHA256).Hash -ne $patchedHash) { throw 'Splash activation hash mismatch.' }
+    } finally { if (Test-Path -LiteralPath $candidate) { Remove-Item -LiteralPath $candidate -Force } }
+    if ((Get-FileHash -LiteralPath (Join-Path $game 'Lethal Company_Data/globalgamemanagers') -Algorithm SHA256).Hash -ne $originalHash) { throw 'Original settings changed; test not launched.' }
+    Write-Host 'Native splash candidate verified: three entries reduced to one.'
+    Write-Warning 'PHOTOSENSITIVITY WARNING: This game contains flashing lights that may trigger seizures.'
     $logPath = Join-Path $profile 'BepInEx/LogOutput.log'
     if (Test-Path -LiteralPath $logPath) { Remove-Item -LiteralPath $logPath -Force }
-    Write-Host "TEST RuntimeFixes 1.3.26 prepared: $profile"
+    Write-Host "TEST RuntimeFixes 1.3.27 prepared: $profile"
     Write-Host "Logs: $logPath"
     Write-Host 'Normal Steam installation untouched. Unity saves may be shared.'
     Write-Host 'Steam launch redirection and shared saves are not verified; do not enter a save during this startup test.'
@@ -41,6 +64,7 @@ Assert-GameClosed $game
 $exe = Join-Path $profile 'Lethal Company.exe'
 if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Test executable missing.' }
 if ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ne $expectedHash) { throw 'Test DLL verification failed.' }
+if ((Get-FileHash -LiteralPath $settings -Algorithm SHA256).Hash -ne $patchedHash) { throw 'Splash verification failed before launch.' }
 Write-Host "Launching isolated test: $exe"
 $process = Start-Process -FilePath $exe -WorkingDirectory $profile -PassThru
 Write-Host "Started process ID: $($process.Id). Verify the test log appears at $logPath"
