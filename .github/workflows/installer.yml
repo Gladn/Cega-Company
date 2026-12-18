@@ -5,11 +5,15 @@ on:
     paths:
       - app/version.json
       - installer/**
+      - app/Build.ps1
+      - app/tests/InstallLock.Tests.ps1
       - .github/workflows/installer.yml
   pull_request:
     paths:
       - app/version.json
       - installer/**
+      - app/Build.ps1
+      - app/tests/InstallLock.Tests.ps1
       - .github/workflows/installer.yml
   workflow_dispatch:
 
@@ -27,6 +31,9 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      - name: PowerShell installer lock fixture
+        shell: powershell
+        run: ./app/tests/InstallLock.Tests.ps1
       - run: dotnet test installer/CEGA.Company.sln -c Release --nologo
       - run: dotnet publish installer/src/CEGA.Cli/CEGA.Cli.csproj -c Release -r win-x64 --self-contained false -p:UseAppHost=true -o artifacts/installer --nologo
       - run: artifacts/installer/CEGA.Cli.exe info --root . --json

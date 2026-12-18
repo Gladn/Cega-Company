@@ -77,68 +77,73 @@ public sealed class PackageDownloader
             throw new InvalidOperationException("Download concurrency must be from 1 to 8.");
         var packages = Normalize(request.Packages);
         Directory.CreateDirectory(request.CacheDirectory);
-        FileStream? installLock = null;
-        if (!request.ParentHoldsInstallLock)
+        using var installLock = request.ParentHoldsInstallLock ? null :
+            await AcquireCacheLockAsync(request.CacheDirectory, ".cega-install.lock", "установки", cancellation);
+        using var downloadLock = await AcquireCacheLockAsync(request.CacheDirectory, ".cega-download.lock", "загрузки", cancellation);
+        foreach (var partial in Directory.EnumerateFiles(request.CacheDirectory, "*.part"))
         {
+            try { File.Delete(partial); } catch (IOException) { }
+        }
+        var gate = new SemaphoreSlim(request.Concurrency);
+        var results = new PackageFetch[packages.Count];
+        var finished = 0;
+        long bytes = 0;
+        using var client = handler == null ? new HttpClient() : new HttpClient(handler, disposeHandler: false);
+        client.Timeout = TimeSpan.FromMinutes(30);
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("CegaCompany");
+        var work = new List<Task>();
+        for (var index = 0; index < packages.Count; index++)
+        {
+            var position = index;
+            var id = packages[index];
+            work.Add(Task.Run(async () =>
+            {
+                await gate.WaitAsync(cancellation);
+                try
+                {
+                    var fetch = await FetchOneAsync(request, id, client, cancellation);
+                    results[position] = fetch;
+                    var done = Interlocked.Increment(ref finished);
+                    if (fetch.Status == "downloaded") Interlocked.Add(ref bytes, new FileInfo(fetch.Path).Length);
+                    request.Progress?.Invoke(new DownloadProgress(done, packages.Count, Interlocked.Read(ref bytes), id, fetch.Status, fetch.Error));
+                }
+                finally
+                {
+                    gate.Release();
+                }
+            }, cancellation));
+        }
+        await Task.WhenAll(work);
+        return new DownloadBatch { Results = results };
+    }
+
+    static async Task<FileStream> AcquireCacheLockAsync(string directory, string name, string operation, CancellationToken cancellation)
+    {
+        var path = Path.Combine(directory, name);
+        for (var attempt = 0; ; attempt++)
+        {
+            cancellation.ThrowIfCancellationRequested();
             try
             {
-                installLock = new FileStream(Path.Combine(request.CacheDirectory, ".cega-install.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             }
-            catch (IOException)
+            catch (IOException error) when (IsSharingViolation(error))
             {
-                throw new InvalidOperationException("Другая установка уже выполняется.");
+                if (attempt >= 3)
+                    throw new InvalidOperationException($"Кеш {operation} занят другим процессом: {path}", error);
+                await Task.Delay(TimeSpan.FromMilliseconds(200), cancellation);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                throw new InvalidOperationException($"Не удалось открыть файл блокировки кеша '{path}': {error.Message}", error);
             }
         }
-        using (installLock)
-        {
-            FileStream lockStream;
-            try
-            {
-                lockStream = new FileStream(Path.Combine(request.CacheDirectory, ".cega-download.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-            }
-            catch (IOException)
-            {
-                throw new InvalidOperationException("Другая установка уже скачивает пакеты.");
-            }
-            using (lockStream)
-            {
-                foreach (var partial in Directory.EnumerateFiles(request.CacheDirectory, "*.part"))
-                {
-                    try { File.Delete(partial); } catch (IOException) { }
-                }
-                var gate = new SemaphoreSlim(request.Concurrency);
-                var results = new PackageFetch[packages.Count];
-                var finished = 0;
-                long bytes = 0;
-                using var client = handler == null ? new HttpClient() : new HttpClient(handler, disposeHandler: false);
-                client.Timeout = TimeSpan.FromMinutes(30);
-                client.DefaultRequestHeaders.UserAgent.ParseAdd("CegaCompany");
-                var work = new List<Task>();
-                for (var index = 0; index < packages.Count; index++)
-                {
-                    var position = index;
-                    var id = packages[index];
-                    work.Add(Task.Run(async () =>
-                    {
-                        await gate.WaitAsync(cancellation);
-                        try
-                        {
-                            var fetch = await FetchOneAsync(request, id, client, cancellation);
-                            results[position] = fetch;
-                            var done = Interlocked.Increment(ref finished);
-                            if (fetch.Status == "downloaded") Interlocked.Add(ref bytes, new FileInfo(fetch.Path).Length);
-                            request.Progress?.Invoke(new DownloadProgress(done, packages.Count, Interlocked.Read(ref bytes), id, fetch.Status, fetch.Error));
-                        }
-                        finally
-                        {
-                            gate.Release();
-                        }
-                    }, cancellation));
-                }
-                await Task.WhenAll(work);
-                return new DownloadBatch { Results = results };
-            }
-        }
+    }
+
+    static bool IsSharingViolation(IOException error)
+    {
+        var code = error.HResult & 0xffff;
+        return OperatingSystem.IsWindows() ? code is 32 or 33 : code == 11;
     }
 
     async Task<PackageFetch> FetchOneAsync(DownloadRequest request, string id, HttpClient client, CancellationToken cancellation)

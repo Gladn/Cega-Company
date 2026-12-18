@@ -144,6 +144,35 @@ public class DownloadTests
         }, new FailHandler(), CancellationToken.None).GetAwaiter().GetResult());
     }
 
+    [Theory]
+    [InlineData(".cega-install.lock")]
+    [InlineData(".cega-download.lock")]
+    public async Task DistinguishesActiveLockFromAnUnusablePath(string lockName)
+    {
+        var cache = Temp();
+        var path = Path.Combine(cache, lockName);
+        var request = new DownloadRequest { CacheDirectory = cache, Packages = [] };
+        var downloader = new PackageDownloader();
+        using var handler = new FailHandler();
+
+        using (var held = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+        {
+            var busy = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                downloader.FetchAsync(request, handler, CancellationToken.None));
+            Assert.Contains("занят другим процессом", busy.Message);
+            Assert.Contains(path, busy.Message);
+        }
+
+        Assert.Empty((await downloader.FetchAsync(request, handler, CancellationToken.None)).Results);
+        File.Delete(path);
+        Directory.CreateDirectory(path);
+
+        var failed = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            downloader.FetchAsync(request, handler, CancellationToken.None));
+        Assert.Contains("Не удалось открыть файл блокировки кеша", failed.Message);
+        Assert.Contains(path, failed.Message);
+    }
+
     [Fact]
     public async Task AcceptsAManifestWithAByteOrderMark()
     {

@@ -5,6 +5,7 @@
 - Build CegaCompany.zip and its SHA256 with source/New-Release.ps1. Do not manually omit Update.ps1, Common.ps1 or Compatibility.ps1. Keep package caches, working files and downloaded music out of the archive.
 - Preserve CEGA COMPANY branding and the independent Minecraft background player and boombox controller.
 - Do not install, remove mods from, or launch the real game as part of tests. Run tests/Console.Tests.ps1 on fixtures; use Build.ps1 -BuildOnly for authoring validation.
+- Before releasing installer changes, verify both PowerShell and .NET distinguish a held cache lock, an unused lock file left by an interrupted run, and failures opening the lock path. An unused lock file must allow immediate retry.
 - Keep update integrity checks, per-release staging, activation only after successful installation, save backups and rollback behavior. Never ship GitHub credentials.
 - Publish the reviewed commit and the matching CegaCompany.zip and SHA256 to Gladn/Cega-Company. Do not claim in-game compatibility or measured FPS from static checks.
 - Write commit messages as descriptions of the changes, without release/version numbers. Keep version numbers in version.json, Git tags and GitHub release titles.
