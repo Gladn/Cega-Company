@@ -14,6 +14,8 @@ namespace CEGACompany
     {
         private static Texture2D logo;
         private static FieldInfo logoField;
+        private static FieldInfo cosmeticsRootField;
+        private static BepInEx.Logging.ManualLogSource brandingLog;
         private Harmony harmony;
 
         private void Awake()
@@ -43,6 +45,10 @@ namespace CEGACompany
                 harmony.Patch(menuHook,
                     prefix: new HarmonyMethod(typeof(Branding), "ApplyLogo"),
                     postfix: new HarmonyMethod(typeof(Branding), "ArrangeMainMenu"));
+                brandingLog = Logger;
+                Type registry = AccessTools.TypeByName("MoreCompany.Cosmetics.CosmeticRegistry");
+                if (registry != null)
+                    cosmeticsRootField = AccessTools.Field(registry, "cosmeticGUIGlobalScale");
                 ApplyLogo();
                 Logger.LogInfo("CEGA COMPANY logo ready; MoreCompany gameplay remains enabled.");
             }
@@ -58,9 +64,42 @@ namespace CEGACompany
             if (logo != null && logoField != null) logoField.SetValue(null, logo);
         }
 
+        // MoreCompany creates this separate canvas during Awake_Postfix.
+        // Move only its main-menu activation button, never the cosmetic catalog.
+        private static void AlignCosmeticsButton()
+        {
+            try
+            {
+                var root = cosmeticsRootField == null ? null : cosmeticsRootField.GetValue(null) as Transform;
+                var button = root == null ? null : root.Find("ActivateButton") as RectTransform;
+                if (button == null || button.GetComponent<Button>() == null)
+                {
+                    brandingLog.LogWarning("CEGA cosmetics alignment: ActivateButton unavailable.");
+                    return;
+                }
+                if (button.GetComponent<CosmeticsCornerAligned>() != null) return;
+
+                // Offset in root-canvas reference units, accounting for MoreCompany's
+                // GlobalScale (2x in the main menu). Preserve anchors, size and hitbox.
+                var canvas = button.GetComponentInParent<Canvas>();
+                var parent = button.parent;
+                if (canvas == null || parent == null) return;
+                Vector3 worldDelta = canvas.rootCanvas.transform.TransformVector(new Vector3(-24f, -30f, 0f));
+                Vector3 localDelta = parent.InverseTransformVector(worldDelta);
+                button.anchoredPosition += new Vector2(localDelta.x, localDelta.y);
+                button.gameObject.AddComponent<CosmeticsCornerAligned>();
+                brandingLog.LogInfo("CEGA cosmetics alignment: main-menu button shifted left and down.");
+            }
+            catch (Exception error)
+            {
+                brandingLog.LogWarning("CEGA cosmetics alignment skipped: " + error);
+            }
+        }
+
         private static void ArrangeMainMenu(MenuManager __0)
         {
             if (__0.isInitScene || __0.transform.parent == null) return;
+            AlignCosmeticsButton();
             if (__0.versionNumberText != null) __0.versionNumberText.enabled = false;
 
             Transform buttons = __0.transform.parent.Find("MenuContainer/MainButtons");
@@ -77,6 +116,8 @@ namespace CEGACompany
             layout.Initialize(header, host, (float)logo.width / logo.height);
         }
     }
+
+    internal sealed class CosmeticsCornerAligned : MonoBehaviour { }
 
     internal sealed class MainMenuLogoLayout : MonoBehaviour
     {
