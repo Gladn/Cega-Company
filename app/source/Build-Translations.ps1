@@ -38,6 +38,7 @@ foreach ($pair in $map.GetEnumerator()) {
     $lines.Add($key+'='+$value)
 }
 $rules=@(
+    @('(?i)^Use (?:horn|airhorn|clown horn|loud horn)[ \t]*:[ \t]*(\[[^\]\r\n]+\])$','Использовать гудок : $1'),
     @('(?i)^Use key[ \t]*:[ \t]*\[[ \t]*([^\]\r\n]+?)[ \t]*\]$','Использовать ключ : [$1]'),
     @('(?i)^Pet cat[ \t]*:[ \t]*(\[[^\]\r\n]+\])$','Погладить кота : $1'),
     @('(?i)^([^\r\n]+?) was left behind\.$','$1 остался на планете.'),
