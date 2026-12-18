@@ -78,6 +78,7 @@ namespace CEGACompany
             if (state == SelectionState.Waiting)
             {
                 state = SelectionState.Manual;
+                StartupSplashController.Close("manual");
                 RestorePanel();
                 log.LogInfo("Startup.AutoSelectOnline: external choice observed; automation cancelled.");
             }
@@ -102,6 +103,7 @@ namespace CEGACompany
             if (owner == null || !owner.isActiveAndEnabled) return;
             TrackScene(owner);
             if (state != SelectionState.Waiting) return;
+            StartupSplashController.Show(log);
             BeforeRender();
             if (pending != null) return;
             runner = owner;
@@ -211,11 +213,13 @@ namespace CEGACompany
                 Button online = FindOnlineButton(owner);
                 if (online == null) return null;
                 state = SelectionState.Selecting;
+                StartupSplashController.Selecting();
                 log.LogInfo("Startup.AutoSelectOnline: invoking ChooseLaunchOption(true); frame=" + Time.frameCount);
                 // Invoke the known game method with explicit Online=true rather than relying on UnityEvent listeners.
                 if (!IsInstanceVoid(choose)) throw new MissingMethodException("ChooseLaunchOption(Boolean)");
                 choose.Invoke(owner, new object[] { true });
                 state = SelectionState.Verifying;
+                StartupSplashController.Selected();
                 log.LogInfo("Startup.AutoSelectOnline: handler returned; selectorActive=" +
                     (online != null && online.gameObject.activeInHierarchy) +
                     "; transition=unverified; frame=" + Time.frameCount);
@@ -224,6 +228,7 @@ namespace CEGACompany
             catch (Exception error)
             {
                 state = SelectionState.Failed;
+                StartupSplashController.Close("fallback");
                 RestorePanel();
                 log.LogWarning("Startup.AutoSelectOnline: selection failed; no retry: " + error);
                 return null;
@@ -268,12 +273,14 @@ namespace CEGACompany
                 if (state == SelectionState.Verifying)
                 {
                     state = SelectionState.Failed;
+                StartupSplashController.Close("fallback");
                     log.LogWarning("Startup.AutoSelectOnline: transition timeout; manual choice retained; no retry.");
                 }
             }
             if (state == SelectionState.Waiting)
             {
                 state = SelectionState.Failed;
+                StartupSplashController.Close("fallback");
                 log.LogWarning("Startup.AutoSelectOnline: readiness timeout; manual choice retained.");
             }
             RestorePanel();
@@ -313,6 +320,7 @@ namespace CEGACompany
 
         internal static void Shutdown()
         {
+            StartupSplashController.Close("shutdown");
             Canvas.willRenderCanvases -= BeforeRender;
             RestorePanel();
             if (runner != null && pending != null) runner.StopCoroutine(pending);
