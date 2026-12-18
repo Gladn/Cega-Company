@@ -20,6 +20,8 @@ namespace CEGACompany
         private bool selected;
         private float nextCheck;
         private bool firstUpdate, firstRender, nativeFinished, nativeProbeFailed;
+        private float firstBannerFrame = -1f;
+        private bool bannerFrameQueued;
         private readonly System.Diagnostics.Stopwatch startupClock = System.Diagnostics.Stopwatch.StartNew();
 
         private void TraceStartup(string phase)
@@ -155,6 +157,13 @@ namespace CEGACompany
             log.LogInfo("Startup.Splash: original branding texture applied; tint=" + banner.color + "; colorSpace=" + QualitySettings.activeColorSpace);
         }
 
+        private System.Collections.IEnumerator ObserveBannerFrame()
+        {
+            yield return new WaitForEndOfFrame();
+            firstBannerFrame = Time.realtimeSinceStartup;
+            TraceStartup("first_branding_end_of_frame");
+        }
+
         private void LayoutBanner(Texture2D texture)
         {
             var parent = (RectTransform)transform;
@@ -163,7 +172,14 @@ namespace CEGACompany
             float width = Mathf.Min(parent.rect.width * .66f, parent.rect.height * .50f * aspect);
             if (width <= 0f) return;
             rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(.5f, 1f);
-            rect.anchoredPosition = new Vector2(0f, -parent.rect.height * .038f);
+            // Match the observed native logo on the first managed frame, then
+            // ease toward the established menu layout without fading.
+            float t = firstBannerFrame < 0f ? 0f : Mathf.Clamp01((Time.realtimeSinceStartup - firstBannerFrame - .15f) / .65f);
+            t = t * t * (3f - 2f * t);
+            float initialWidth = Mathf.Min(parent.rect.width * .436f, parent.rect.height * .775f);
+            width = Mathf.Lerp(initialWidth, width, t);
+            float initialTop = (parent.rect.height - width / aspect) * .5f;
+            rect.anchoredPosition = new Vector2(0f, -Mathf.Lerp(initialTop, parent.rect.height * .038f, t));
             rect.sizeDelta = new Vector2(width, width / aspect);
         }
 
@@ -177,7 +193,14 @@ namespace CEGACompany
         {
             if (!firstRender && log != null) { firstRender = true; TraceStartup("first_canvas_callback"); }
             if (banner != null && banner.texture is Texture2D)
+            {
                 LayoutBanner((Texture2D)banner.texture);
+                if (banner.enabled && !bannerFrameQueued)
+                {
+                    bannerFrameQueued = true;
+                    StartCoroutine(ObserveBannerFrame());
+                }
+            }
         }
 
         private void Update()
