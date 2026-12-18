@@ -65,6 +65,15 @@ function Show-CegaInformation {
     Write-Host ('Инструкция: '+(Join-Path $documentRoot 'README.md'))
     Write-Host ('Что нового: '+(Join-Path $root 'CHANGELOG.md'))
     Write-Host ('Релизы: https://github.com/'+$config.repository+'/releases')
+    Write-Host ''
+    Show-CegaFolders
+}
+
+function Show-CegaFolders {
+    Write-Host 'Папки. Строку можно вставить в адресную строку Проводника:'
+    Write-Host 'Записи мимиков: %LOCALAPPDATA%\CEGA Company\Voices\clips'
+    Write-Host 'Сохранения и Player.log: %USERPROFILE%\AppData\LocalLow\ZeekerssRBLX\Lethal Company'
+    Write-Host ('Моды и LogOutput.log: ' + $(if ($game) { Join-Path $game 'BepInEx' } else { 'папка игры\BepInEx' }))
 }
 
 try {
@@ -104,6 +113,8 @@ try {
             Write-Host ('Установленная сборка: '+(Get-CegaInstalledVersion $game))
             Write-Host "Последняя версия GitHub: $updateStatus"
             if ($game) { Write-Host "Игра: $game" }
+            Write-Host ''
+            Show-CegaFolders
             Write-Host ''
             Write-Host '1. Информация'
             Write-Host '2. Установить моды'
