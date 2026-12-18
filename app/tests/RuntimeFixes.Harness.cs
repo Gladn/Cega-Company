@@ -297,7 +297,35 @@ class Harness {
    "Successful fixes were not cleaned up exactly once");
   Console.WriteLine("PASS: per-fix opt-out, rollback, independent patch owners and cleanup.");
  }
+ static void CheckAutoOnlineStartup(){
+  var log = new BepInEx.Logging.ManualLogSource();
+  var harmony = new HarmonyLib.Harmony("startup-fixture");
+  AutoOnlineStartup.Install(harmony, log);
+  try {
+   var after = Method(typeof(AutoOnlineStartup), "AfterPanels");
+   var flagged = Method(typeof(AutoOnlineStartup), "AfterPanelsWithFlag");
+   var first = new PreInitSceneScript();
+   flagged.Invoke(null,new object[]{first,false});
+   Assert(first.Calls == 0,"Disabled panels must not select Online");
+   after.Invoke(null,new object[]{first});
+   flagged.Invoke(null,new object[]{first,true});
+   Assert(first.Calls == 1 && first.Online,"Overlapping callbacks must select Online once");
+   var failed = new PreInitSceneScript { Fail = true };
+   after.Invoke(null,new object[]{failed});
+   after.Invoke(null,new object[]{failed});
+   Assert(failed.Calls == 1 && log.Warnings.Exists(x=>x.Contains("fixture failure")),"Failure must preserve cause and avoid blind retry");
+   var next = new PreInitSceneScript();
+   after.Invoke(null,new object[]{next});
+   Assert(next.Calls == 1 && next.Online,"New scene must not inherit previous failure");
+   var manual = new PreInitSceneScript();
+   Method(typeof(AutoOnlineStartup), "ObserveChoice").Invoke(null,new object[]{manual});
+   after.Invoke(null,new object[]{manual});
+   Assert(manual.Calls == 0,"Manual selection must not be overridden");
+  } finally { harmony.UnpatchSelf(); AutoOnlineStartup.Shutdown(); }
+  Console.WriteLine("PASS: startup selection callback guards and failure diagnostics.");
+ }
  static void Main(){
+  CheckAutoOnlineStartup();
   CheckPatchIsolation();
   var cart = new GameObject("cart").AddComponent<ScanNodeProperties>();
   cart.headerText = "PAYLOAD CART";
@@ -375,4 +403,12 @@ class Harness {
   GameplayHarness.Run();
   CrewAppearanceHarness.Run();
  }
+}
+
+// Reflection fixture; Harmony test doubles do not execute actual patches.
+public class PreInitSceneScript {
+ public int Calls; public bool Online, Fail;
+ public void SetLaunchPanelsEnabled() {}
+ public void SetLaunchPanelsEnabled(bool enabled) {}
+ public void ChooseLaunchOption(bool online) { Calls++; Online=online; if(Fail) throw new InvalidOperationException("fixture failure"); }
 }
