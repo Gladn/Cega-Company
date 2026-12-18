@@ -225,6 +225,7 @@ CONDITIONS: A landscape of deep valleys and mountains.=УСЛОВИЯ: глуб�
 CONDITIONS: Abandoned facilities are littered across the landscape, which was once teeming with life.=УСЛОВИЯ: по когда-то живой земле разбросаны брошенные комплексы.
 CONDITIONS: Arid, sandy, with mysterious pyramids scattered across the desert landscape.=УСЛОВИЯ: сухо, песок, по пустыне разбросаны странные пирамиды.
 CONDITIONS: Arid. Low habitability, worsened by industrial artifacts.=УСЛОВИЯ: засушливо. Жить трудно, промышленные объекты только мешают.
+CONDITIONS: Arid. Thick haze, worsened by industrial artifacts.=УСЛОВИЯ: засушливо. Промышленные объекты усиливают густую дымку.
 CONDITIONS: Arid. Thick haze. High pollution from previously used train locomotion=УСЛОВИЯ: засушливо. Густая дымка. Сильное загрязнение от старых поездов.
 CONDITIONS: Believed to have splintered off from its cousin Assurance, Offense features similar jagged and dry conditions but differs in its ecosystem.=УСЛОВИЯ: считается осколком Assurance. Такие же острые сухие скалы, но другая жизнь.
 CONDITIONS: DESOLATE, MADE OF AMETHYST.=УСЛОВИЯ: ПУСТЫРЬ ИЗ АМЕТИСТА.
