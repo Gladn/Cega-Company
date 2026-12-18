@@ -40,9 +40,12 @@ namespace CEGACompany
                 scaler.referenceResolution = new Vector2(1920, 1080);
                 var background = view.Rect("Background", root.transform, Vector2.zero, Vector2.one);
                 background.gameObject.AddComponent<Image>().color = Color.black;
-                view.fallbackTitle = view.Label("CEGA", 112, new Vector2(.1f,.49f), new Vector2(.9f,.68f), new Color(.83f,.13f,.10f));
-                view.fallbackSubtitle = view.Label("COMPANY", 52, new Vector2(.1f,.39f), new Vector2(.9f,.50f), new Color(.83f,.13f,.10f));
-                view.banner = view.Rect("Original CEGA banner", root.transform, new Vector2(.15f,.34f), new Vector2(.85f,.76f)).gameObject.AddComponent<RawImage>();
+                view.fallbackTitle = view.Label("CEGA", 112, new Vector2(.16f,.84f), new Vector2(.84f,.98f), new Color(.83f,.13f,.10f));
+                view.fallbackSubtitle = view.Label("COMPANY", 52, new Vector2(.16f,.76f), new Vector2(.84f,.84f), new Color(.83f,.13f,.10f));
+                // Fit inside a bounded top header, not the full-screen canvas.
+                var header = view.Rect("Logo header", root.transform, new Vector2(.16f,.76f), new Vector2(.84f,1f));
+                header.offsetMax = new Vector2(0f,-12f);
+                view.banner = view.Rect("Original CEGA banner", header, Vector2.zero, Vector2.one).gameObject.AddComponent<RawImage>();
                 view.banner.raycastTarget = false;
                 view.banner.enabled = false;
                 view.TryBranding();
