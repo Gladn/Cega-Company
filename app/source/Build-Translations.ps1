@@ -38,6 +38,7 @@ foreach ($pair in $map.GetEnumerator()) {
     $lines.Add($key+'='+$value)
 }
 $rules=@(
+    @('(?i)^Use lever[ \t]*:[ \t]*(\[[^\]\r\n]+\])$','Использовать рычаг : $1'),
     @('(?i)^Start ship[ \t]*:[ \t]*(\[[^\]\r\n]+\])$','Взлететь : $1'),
     @('(?i)^Land ship[ \t]*:[ \t]*(\[[^\]\r\n]+\])$','Приземлиться : $1'),
     @('(?i)^Power button[ \t]*:[ \t]*(\[[^\]\r\n]+\])$','Вкл./выкл. : $1'),
