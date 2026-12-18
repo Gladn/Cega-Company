@@ -22,7 +22,7 @@ try {
     Copy-Item -LiteralPath $target -Destination ($target + '.bak')
     try { Copy-Item -LiteralPath $stage -Destination $target -Force }
     catch { Copy-Item -LiteralPath ($target + '.bak') -Destination $target -Force; throw }
-    Write-Host "TEST RuntimeFixes 1.3.12 installed: $target"
+    Write-Host "TEST RuntimeFixes 1.3.13 installed: $target"
     Write-Host "Restore with game closed: copy $target.bak over $target"
     Write-Host "Logs: $game\BepInEx\LogOutput.log"
     Write-Host 'Check [Startup] AutoSelectOnline = true in BepInEx/config/cega.company.runtimefixes.cfg'
