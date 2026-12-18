@@ -50,6 +50,8 @@ namespace CEGACompany
                 PatchTarget.Apply(harmony, typeof(AutoOnlineStartup), flagged, postfix: "AfterPanelsWithFlag");
             log.LogInfo("Startup.AutoSelectOnline: lifecycle installed; choose=" + choose +
                 ", panels=" + flagged + "/" + parameterless);
+            // Cover the intro as early as this plugin can render; keep stock initialization intact.
+            StartupSplashController.Show(log);
 
         }
 
