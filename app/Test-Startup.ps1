@@ -62,7 +62,10 @@ public static class CegaNativeRGBA {
                 g.InterpolationMode=InterpolationMode.HighQualityBicubic;
                 float scale=Math.Min(2048f/src.Width,2048f/src.Height);
                 float w=src.Width*scale,h=src.Height*scale;
-                g.DrawImage(src,(2048-w)/2,(2048-h)/2,w,h);
+                // Shift artwork within the existing square without cropping or resizing.
+                float top=(2048-h)/2;
+                float shift=Math.Min(top,2048f*0.18f);
+                g.DrawImage(src,(2048-w)/2,top-shift,w,h);
             }
             byte[] output=new byte[2048*2048*4]; int pos=0;
             for(int y=2047;y>=0;y--) for(int x=0;x<2048;x++) {
@@ -117,7 +120,7 @@ public static class CegaNativeRGBA {
     Write-Warning 'PHOTOSENSITIVITY WARNING: This game contains flashing lights that may trigger seizures.'
     $logPath = Join-Path $profile 'BepInEx/LogOutput.log'
     if (Test-Path -LiteralPath $logPath) { Remove-Item -LiteralPath $logPath -Force }
-    Write-Host "TEST RuntimeFixes 1.3.33 prepared: $profile"
+    Write-Host "TEST RuntimeFixes 1.3.34 prepared: $profile"
     Write-Host "Logs: $logPath"
     Write-Host 'Normal Steam installation untouched. Unity saves may be shared.'
     Write-Host 'Steam launch redirection and shared saves are not verified; do not enter a save during this startup test.'
