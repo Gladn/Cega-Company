@@ -13,7 +13,9 @@ try {
     $stage = Join-Path $profile 'test-build'
     New-Item -ItemType Directory -Path $stage | Out-Null
     Copy-Item (Join-Path $source 'source') $stage -Recurse
-    Copy-Item (Join-Path $source 'AutoInstall.ps1') $stage
+    foreach ($dependency in @('AutoInstall.ps1', 'Common.ps1')) {
+        Copy-Item -LiteralPath (Join-Path $source $dependency) -Destination $stage
+    }
     Copy-Item (Join-Path $profile 'BepInEx') $stage -Recurse
     & (Join-Path $stage 'source\Build-RussianFont.ps1') -GamePath $profile
     $dll = Join-Path $stage 'extras\BepInEx\plugins\CEGARussianFont\CEGARussianFont.dll'
