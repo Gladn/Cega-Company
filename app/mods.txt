@@ -109,3 +109,5 @@ SillySquad-Arachnophilia-1.8.1
 ButteryStancakes-JetpackFixes-1.6.4
 XuXiaolan-CodeRebirth-1.6.9
 AuroraBytes-Scopophobia-1.3.5
+mr_hat-DimmingFlashlights-0.1.0
+XuXiaolan-ImmersiveScrap-1.4.2

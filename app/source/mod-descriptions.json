@@ -1,5 +1,13 @@
 {
   "packages": {
+    "mr_hat-DimmingFlashlights": {
+      "name": "DimmingFlashlights",
+      "description": "Фонарики плавно тускнеют при разряде батареи. Яркость синхронизируется у игроков."
+    },
+    "XuXiaolan-ImmersiveScrap": {
+      "name": "ImmersiveScrap",
+      "description": "Добавляет атмосферный лом, инструменты и предметы с вариантами внешнего вида."
+    },
     "AuroraBytes-Scopophobia": {
       "name": "Scopophobia",
       "description": "Добавляет SCP-096 и события с картинами. Используется форк с исправлениями для v81."
