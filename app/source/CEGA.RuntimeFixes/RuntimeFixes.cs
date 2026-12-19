@@ -15,6 +15,14 @@ namespace CEGACompany
                 config.SaveOnConfigSet = false;
                 if (!config.Bind("Startup", "AutoSelectOnline", true).Value) return;
                 Logger.LogInfo("Startup.Splash: early bootstrap; frame=" + UnityEngine.Time.frameCount);
+                try
+                {
+                    Logger.LogInfo("Startup.Timing: early_native_finished=" + UnityEngine.Rendering.SplashScreen.isFinished);
+                }
+                catch (System.Exception error)
+                {
+                    Logger.LogWarning("Startup.Timing: early native probe unavailable: " + error.GetType().Name);
+                }
                 StartupSplashController.Show(Logger);
             }
             catch (System.Exception error)
@@ -24,7 +32,7 @@ namespace CEGACompany
         }
     }
 
-    [BepInPlugin(PluginId, "CEGA Runtime Fixes", "1.3.32")]
+    [BepInPlugin(PluginId, "CEGA Runtime Fixes", "1.3.33")]
     [BepInDependency("cega.company.earlystartup", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("LCBetterSaves", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("rectorado.JKConfig", BepInDependency.DependencyFlags.SoftDependency)]
