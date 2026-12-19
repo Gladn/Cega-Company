@@ -1,5 +1,21 @@
 {
   "packages": {
+    "XuXiaolan-CodeRebirth": {
+      "name": "CodeRebirth",
+      "description": "Добавляет луну, врагов, предметы, погодные эффекты и препятствия. Версия 1.6.9 использует стабильную DawnLib."
+    },
+    "XuXiaolan-ReXuvination": {
+      "name": "ReXuvination",
+      "description": "Оптимизирует обработку столкновений. Библиотека требуется CodeRebirth."
+    },
+    "SillySquad-Arachnophilia": {
+      "name": "Arachnophilia",
+      "description": "Пауки строят гнёзда и развешивают коконы. Настраивает скорость, здоровье, урон и размещение паутины."
+    },
+    "ButteryStancakes-JetpackFixes": {
+      "name": "JetpackFixes",
+      "description": "Исправляет столкновения, управление и предупреждающие звуки реактивного ранца."
+    },
     "mr_hat-BasedItemSaving": {
       "name": "BasedItemSaving",
       "description": "Восстанавливает положение и поворот предметов после загрузки, в том числе на мебели. Использует систему сохранений DawnLib."
