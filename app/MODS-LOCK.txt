@@ -11,6 +11,7 @@ AudioKnight-StarlancerMoons-4.0.1
 AudioKnight-StarlancerZero-4.0.1
 AudioKnight-Triskelion-4.0.1
 AuroraBytes-FacelessStalker_Fork-1.2.5
+AuroraBytes-Scopophobia-1.3.5
 baggers-Ship_Comms-1.1.8
 Beaniebe-Beanie_Lib-1.1.0
 Beaniebe-Beanies_Furniture-1.0.6

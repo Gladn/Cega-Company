@@ -48,3 +48,7 @@ RV-STARTUP-01 / 1.3.33: log 1.3.31 shows native_finished_observed at first Updat
 RV-STARTUP-01 / 1.3.34: игрок подтвердил улучшение 1.3.33, просит поднять начальный логотип. Native RGBA encoder shifts artwork upward by min(available top padding, 18% of texture height), preserving scale, color and sprite metadata. Duration and managed handoff unchanged. PASS: native logo higher without clipping, transition no worse, menu accessible. FAIL: clipping, wrong position, fade regression or startup error. Exact screen alignment unverified; compile/fixture/runtime pending. Collect screenshot and logs.
 
 RV-STARTUP-01 / cleanup: player requested stopping experiments and removing test files before production. Removed RUN-STARTUP-TEST.cmd and app/Test-Startup.ps1. Managed startup code retained. Native PlayerSettings and RGBA patch existed only in removed test script (recoverable at d51d2de44f921ca9290de2f082388ba7c7eb9914); standard installer does not apply it. Production native splash parity remains blocked; no release or merge performed. Final 1.3.34 runtime acceptance and fixture checks not recorded.
+
+## RV-COMPAT-SCOPHOBIA — Scopophobia
+
+Форк 1.3.5 содержит исправления для v81. Автор отмечает возможные проблемы с принудительной смертью игрока (killbind). Сетевая проверка ожидается.
