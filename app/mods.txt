@@ -105,3 +105,5 @@ mr_hat-BasedItemSaving-1.2.1
 explodingMods-LethalMoonUnlocks-2.4.8
 darmuh-LethalConstellations-0.3.3
 MikuOreo-LCStatsTracker-1.3.1
+SillySquad-Arachnophilia-1.8.1
+ButteryStancakes-JetpackFixes-1.6.4

@@ -50,3 +50,11 @@
 | `VehicleController.SetCarEffects` | ButteryFixes устраняет одновременный вызов двух шумов. LethalFixes исправляет анимацию рулевого колеса. |
 
 Отдельно выключено `OutOfBounds/spawn_in_furniture` у Matty Fixes. Эта ветка `RoundManager.SpawnScrapInLevel` ищет перегруженный метод v81 без указания параметров. Она вызывала `AmbiguousMatchException` в логах хоста и клиента. Защита от падения предметов за пределы корабля, коррекция вращения и обработка шкафа включены.
+
+## Arachnophilia, JetpackFixes и CodeRebirth
+
+Arachnophilia 1.8.1 меняет поведение пауков и добавляет коконы. Enhanced Monsters отвечает за награды, FairAI — за урон от ловушек. SmartEnemyPathfinding дополняет навигацию Masked через лифты. ButteryFixes тоже патчит SandSpiderAI, Coroner — столкновение с пауком. Arachnophilia меняет Update, столкновения и перенос тела транспайлерами. Проверить паучью навигацию и коконы в сетевой игре.
+
+JetpackFixes 1.6.4 исправляет управление, столкновения и звуки ранца. ButteryFixes и MoreShipUpgrades также патчат JetpackItem, Coroner патчит Update. Совместное выполнение патчей и полёт с улучшениями требуют проверки в игре.
+
+CodeRebirth 1.6.11 помечен устаревшим и требует DawnLibExperimental. Она содержит те же GUID плагинов, что DawnLib 0.9.26, и не содержит используемый TestAccountCore метод NamespacedKey.ForceParse(string, bool). CodeRebirth не включён до появления совместимого набора. Версия 1.6.0 рассчитана на v80.
