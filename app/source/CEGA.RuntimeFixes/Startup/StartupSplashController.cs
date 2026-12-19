@@ -160,13 +160,13 @@ namespace CEGACompany
         {
             yield return new WaitForEndOfFrame();
             TraceStartup("first_branding_end_of_frame");
-            if (!banner.enabled || banner.texture == null) return;
+            if (!banner.enabled || banner.texture == null) yield break;
             try
             {
                 if (UnityEngine.Rendering.SplashScreen.isFinished)
                 {
                     TraceStartup("native_handoff_already_finished");
-                    return;
+                    yield break;
                 }
                 UnityEngine.Rendering.SplashScreen.Stop(UnityEngine.Rendering.SplashScreen.StopBehavior.StopImmediate);
                 TraceStartup("native_handoff_stop_requested");
