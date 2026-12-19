@@ -1,5 +1,9 @@
 {
   "packages": {
+    "NiceHairs-Symbiosis": {
+      "name": "Symbiosis",
+      "description": "Жуки-лутеры используют найденные предметы, расходятся в гнезде и роняют вещи после смерти."
+    },
     "mr_hat-DimmingFlashlights": {
       "name": "DimmingFlashlights",
       "description": "Фонарики плавно тускнеют при разряде батареи. Яркость синхронизируется у игроков."

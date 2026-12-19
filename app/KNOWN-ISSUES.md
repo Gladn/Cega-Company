@@ -56,3 +56,7 @@ RV-STARTUP-01 / cleanup: player requested stopping experiments and removing test
 ## RV-COMPAT-FLASH-SCRAP — Фонарики и лом
 
 Сетевая синхронизация яркости и появление новых предметов в текущем составе CEGA ожидают игровой проверки.
+
+## RV-COMPAT-SYMBIOSIS — Symbiosis
+
+Последнее обновление Symbiosis заявляло v55, обязательная NuclearLibrary помечена устаревшей. Сетевая проверка на v81 ожидается.

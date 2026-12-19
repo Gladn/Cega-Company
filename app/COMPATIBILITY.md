@@ -66,3 +66,7 @@ CodeRebirth 1.6.9 использует стабильную DawnLib 0.9.26. Ст
 ## DimmingFlashlights и ImmersiveScrap
 
 DimmingFlashlights от mr_hat 0.1.0 предназначен для v81 и требует установки у всех игроков. LightBat также меняет поведение батарей. Проверить синхронизацию яркости при разряде и зарядке. ImmersiveScrap 1.4.2 использует общие LethalLevelLoader и InputUtils. При большом количестве лута проверить распределение и стоимость вместе с UsualScrap, TerrasScrap и CodeRebirth.
+
+## Symbiosis
+
+Symbiosis 1.0.8 использует NuclearLibrary 1.0.7, помеченную устаревшей. Статическая сверка прямых ссылок на методы и поля Assembly-CSharp с установленной v81 не выявила пропусков. NuclearLib патчит EnemyAI и GrabbableObject, поэтому проверить пересечения с модами поведения врагов и предметов в сетевой игре.
