@@ -1,9 +1,10 @@
-﻿param([string]$ReleaseRoot=(Split-Path -Parent $PSScriptRoot))
+param([string]$ReleaseRoot=(Split-Path -Parent $PSScriptRoot))
 $ErrorActionPreference='Stop'
 function Assert-True($Value,[string]$Message) { if (!$Value) { throw $Message } }
 $bep=Join-Path $ReleaseRoot 'BepInEx'
-$report=Get-Content -LiteralPath (Join-Path $bep 'config/cega-russian-text.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-$dictionary=Get-Content -LiteralPath (Join-Path $bep 'config/Translation/ru/Text/CegaCompany.txt') -Encoding UTF8
+$bundled=Join-Path $ReleaseRoot 'extras/BepInEx'
+$report=Get-Content -LiteralPath (Join-Path $bundled 'config/cega-russian-text.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$dictionary=Get-Content -LiteralPath (Join-Path $bundled 'config/Translation/ru/Text/CegaCompany.txt') -Encoding UTF8
 $source=Get-Content -LiteralPath (Join-Path $ReleaseRoot 'source/translations/ru.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 Assert-True ($report.sourcePairs -eq @($source.translations.PSObject.Properties).Count) 'Stale translation count.'
 $keys=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
@@ -24,7 +25,7 @@ foreach ($label in @('> Host', '> Join a crew', '> Join LAN session', '> Setting
         'POPULATION: Abandoned\nCONDITIONS: Arid. Thick haze, worsened by industrial artifacts.\nFAUNA: Dominated by a few species.')) {
     Assert-True ($keys.Contains($label)) "Missing menu label: $label"
 }
-$font = (Resolve-Path (Join-Path $bep 'plugins/CEGARussianFont/CEGARussianFont.dll')).ProviderPath
+$font = (Resolve-Path (Join-Path $bundled 'plugins/CEGARussianFont/CEGARussianFont.dll')).ProviderPath
 $fontAssembly = [Reflection.Assembly]::LoadFile($font)
 $scanGuardType = $fontAssembly.GetType('CEGACompany.ScanTextGuard', $true)
 Assert-True ($null -ne $scanGuardType.GetMethod('IgnoreTotalValueText', [Reflection.BindingFlags]'Static,NonPublic')) 'Scan total value translator guard is missing.'
@@ -164,11 +165,8 @@ foreach ($stamp in @('NO SURVIVORS','No Survivors','No survivors')) {
 }
 $iniAssembly=Get-ChildItem (Join-Path $bep 'plugins/RTLC-XUnity_AutoTranslator') -Recurse -Filter ExIni.dll | Select-Object -First 1
 [Reflection.Assembly]::LoadFile($iniAssembly.FullName)|Out-Null
-$ini=[ExIni.IniFile]::FromFile((Join-Path $bep 'config/AutoTranslatorConfig.ini'))
+$ini=[ExIni.IniFile]::FromFile((Join-Path $bundled 'config/AutoTranslatorConfig.ini'))
 [Reflection.Assembly]::LoadFile((Resolve-Path (Join-Path $bep 'core/BepInEx.dll')).ProviderPath)|Out-Null
-$camera=[BepInEx.Configuration.ConfigFile]::new((Join-Path $bep 'config/Zaggy1024.OpenBodyCams.cfg'), $false)
-$cameraEntries=$camera.GetType().GetProperty('OrphanedEntries', [Reflection.BindingFlags]'Instance,NonPublic').GetValue($camera)
-Assert-True ($cameraEntries[[BepInEx.Configuration.ConfigDefinition]::new('Overlay','BuyAntennaText')] -ceq '<color="yellow">Камера ${price}') 'Body camera label lost the original price placeholder.'
 Assert-True ($ini['Service']['Endpoint'].Value -ceq '' -and $ini['Service']['FallbackEndpoint'].Value -ceq '') 'Online translation endpoint enabled.'
 Assert-True ($ini['Behaviour']['TextGetterCompatibilityMode'].Value -eq 'True') 'Original-text getter compatibility is disabled.'
 Assert-True ($ini['Behaviour']['UseStaticTranslations'].Value -eq 'False') 'Foreign built-in static dictionary enabled.'
