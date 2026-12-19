@@ -1,4 +1,4 @@
-﻿param([string]$ReleaseRoot=(Split-Path -Parent $PSScriptRoot))
+param([string]$ReleaseRoot=(Split-Path -Parent $PSScriptRoot))
 $ErrorActionPreference='Stop'
 $source=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'translations/ru.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $map=[Collections.Generic.SortedDictionary[string,string]]::new([StringComparer]::Ordinal)
@@ -167,5 +167,15 @@ $folder=Join-Path $ReleaseRoot 'extras/BepInEx/config/Translation/ru/Text'
 New-Item -ItemType Directory -Path $folder -Force | Out-Null
 [IO.File]::WriteAllLines((Join-Path $folder 'CegaCompany.txt'),$lines,[Text.UTF8Encoding]::new($false))
 $report=[ordered]@{version=$source.version;sourcePairs=@($source.translations.PSObject.Properties).Count;literalEntries=$map.Count;regexRules=$rules.Count;splitterRules=1}
-[IO.File]::WriteAllText((Join-Path $ReleaseRoot 'extras/BepInEx/config/cega-russian-text.json'),($report|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
+# Keep generated metadata identical across Windows PowerShell and PowerShell 7.
+$reportLines=@(
+    '{'
+    ('  "version": '+(ConvertTo-Json -InputObject ([string]$report.version) -Compress)+',')
+    ('  "sourcePairs": '+$report.sourcePairs+',')
+    ('  "literalEntries": '+$report.literalEntries+',')
+    ('  "regexRules": '+$report.regexRules+',')
+    ('  "splitterRules": '+$report.splitterRules)
+    '}'
+)
+[IO.File]::WriteAllText((Join-Path $ReleaseRoot 'extras/BepInEx/config/cega-russian-text.json'),($reportLines -join "`r`n"),[Text.UTF8Encoding]::new($false))
 Write-Host "Russian dictionary: $($report.sourcePairs) original pairs, $($map.Count) literal entries, $($rules.Count) regex rules."

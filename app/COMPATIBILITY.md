@@ -57,4 +57,4 @@ Arachnophilia 1.8.1 меняет поведение пауков и добавл
 
 JetpackFixes 1.6.4 исправляет управление, столкновения и звуки ранца. ButteryFixes и MoreShipUpgrades также патчат JetpackItem, Coroner патчит Update. Совместное выполнение патчей и полёт с улучшениями требуют проверки в игре.
 
-CodeRebirth 1.6.11 помечен устаревшим и требует DawnLibExperimental. Она содержит те же GUID плагинов, что DawnLib 0.9.26, и не содержит используемый TestAccountCore метод NamespacedKey.ForceParse(string, bool). CodeRebirth не включён до появления совместимого набора. Версия 1.6.0 рассчитана на v80.
+CodeRebirth 1.6.9 использует стабильную DawnLib 0.9.26. Статическая проверка ссылок DLL на DawnLib прошла. Пакет CodeRebirth помечен deprecated и заявлен для v80. Версии 1.6.10–1.6.11 требуют DawnLibExperimental, которая дублирует GUID стабильной библиотеки и несовместима с частью текущих модов. Сетевую работу контента 1.6.9 нужно проверить на v81.

@@ -137,6 +137,8 @@ x753-More_Suits-1.5.4
 x753-Peepers-1.0.5
 xilophor-LethalNetworkAPI-3.3.3
 xilophor-StaticNetcodeLib-1.2.0
+XuXiaolan-CodeRebirth-1.6.9
+XuXiaolan-ReXuvination-1.1.0
 Y4NGZ313-Contracted-1.0.8
 Y4NGZ313-Y4NGZContent-1.1.1
 Y4NGZ313-Y4NGZCore-1.0.19

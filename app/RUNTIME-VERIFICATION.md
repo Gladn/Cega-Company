@@ -224,12 +224,15 @@ RV-STARTUP-01 / 1.3.34: игрок подтвердил улучшение 1.3.3
 
 RV-STARTUP-01 / cleanup: player requested stopping experiments and removing test files before production. Removed RUN-STARTUP-TEST.cmd and app/Test-Startup.ps1. Managed startup code retained. Native PlayerSettings and RGBA patch existed only in removed test script (recoverable at d51d2de44f921ca9290de2f082388ba7c7eb9914); standard installer does not apply it. Production native splash parity remains blocked; no release or merge performed. Final 1.3.34 runtime acceptance and fixture checks not recorded.
 
-## RV-COMPAT-ARACHNID-JETPACK
+## RV-COMPAT-SHOP — Ёлка и подарки
 
-1.131: статически найдены общие цели SandSpiderAI и JetpackItem у новых и существующих модов. Игровая проверка ожидается. На хосте и клиенте проверить появление паутины и коконов, столкновение с пауком, полёт, посадку и предупреждающий сигнал ранца с улучшениями LGU. PASS: поведение и состояние совпадают у игроков, управление сохраняется, нет повторных исключений Harmony. FAIL: зависание, ложная смерть, пропавшее управление или рассинхронизация. Собрать LogOutput.log обоих игроков с указанием роли.
+1.132: в журнале CEGA Christmas записываются совпадения ключевых слов и связи с глаголами, включая цену и признак unlockable. Проверка выполняется один раз после появления терминала. Число связей не подтверждает успешную покупку.
 
+Ожидается WAITING_GAMEPLAY_LOGS. На хосте и клиенте ввести chr, red, blue, yellow, tall, купить ёлку и подарок, дождаться доставки и проверить сохранение после перезапуска. PASS: нужные предметы доступны, цена 10, доставка и сохранение работают у обоих. FAIL: неверный предмет, цена, отсутствие команды или доставки. Собрать LogOutput.log обоих игроков, особенно строки Christmas shop.
 ## RV-COMPAT-CODEREBIRTH — CodeRebirth
 
-Статус BLOCKED_DEPENDENCY. CodeRebirth 1.6.11 помечен deprecated и требует DawnLibExperimental. У DawnLib и экспериментальной версии совпадают GUID плагинов. При замене стабильной библиотеки TestAccountCore 1.18.0 теряет метод NamespacedKey.ForceParse(string, bool). Версия CodeRebirth 1.6.0 рассчитана на v80. CodeRebirth в сборку не включён.
+1.6.9 использует стабильную DawnLib. Ссылки DLL на неё проверены статически. Пакет deprecated, заявлен для v80. Статус WAITING_GAMEPLAY_LOGS. На v81 проверить подключение хоста и клиента, регистрацию луны, предметов и врагов, появление погоды и повторную загрузку сохранения. PASS: контент совпадает, подключение и сохранение работают. FAIL: ошибки загрузки, сетевые исключения или расхождение контента. Собрать LogOutput.log обоих игроков. Версии 1.6.10–1.6.11 требуют конфликтующую DawnLibExperimental.
 
-Для продолжения нужен совместимый набор библиотек или проверенный адаптер. Проверить ссылки DLL и отсутствие дублирующихся GUID. Затем в отдельном лобби проверить загрузку, новые предметы, врагов и синхронизацию у хоста и клиента. PASS: оба подключаются, контент регистрируется одинаково, нет ошибок загрузки и сетевых исключений. FAIL: конфликт GUID, MissingMethodException или различия регистрации. Собрать LogOutput.log обоих игроков.
+## RV-COMPAT-ARACHNID-JETPACK
+
+Статически найдены общие цели SandSpiderAI и JetpackItem у новых и существующих модов. Игровая проверка ожидается. На хосте и клиенте проверить паутину и коконы, столкновение с пауком, полёт, посадку и сигнал ранца с улучшениями LGU. PASS: управление и состояние совпадают у игроков, нет повторных исключений Harmony. FAIL: зависание, ложная смерть или рассинхронизация. Собрать LogOutput.log обоих игроков.
