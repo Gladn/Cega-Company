@@ -6,6 +6,12 @@
 
 Настройки, совместимость и открытые проблемы — в [CONFIGURATION](CONFIGURATION.md), [COMPATIBILITY](COMPATIBILITY.md) и [KNOWN-ISSUES](KNOWN-ISSUES.md).
 
+## [1.134] — 2026-12-19
+
+### Добавлено
+
+- Scopophobia добавляет SCP-096 и события с картинами. Используется форк с исправлениями для v81.
+
 ## [1.133] — 2026-12-19
 
 ### Добавлено

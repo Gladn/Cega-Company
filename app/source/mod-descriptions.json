@@ -1,5 +1,9 @@
 {
   "packages": {
+    "AuroraBytes-Scopophobia": {
+      "name": "Scopophobia",
+      "description": "Добавляет SCP-096 и события с картинами. Используется форк с исправлениями для v81."
+    },
     "XuXiaolan-CodeRebirth": {
       "name": "CodeRebirth",
       "description": "Добавляет луну, врагов, предметы, погодные эффекты и препятствия. Версия 1.6.9 использует стабильную DawnLib."
