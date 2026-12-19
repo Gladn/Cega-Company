@@ -4,6 +4,26 @@ namespace CEGACompany
 {
     internal static class VoiceWire
     {
+        internal const int Protocol = 2;
+
+        internal static int HelloVersion(byte[] packet)
+        {
+            if (packet == null || packet.Length < 4 || packet[0] != 1 || packet[1] != 1) return 0;
+            int length = packet[2];
+            if (length <= 0 || length > 80) return 0;
+            if (packet.Length == 3 + length) return 1;
+            if (packet.Length != 4 + length) return 0;
+            return packet[3 + length];
+        }
+
+        internal static string Negotiate(int remote, int kind)
+        {
+            if (remote < 1 || remote > Protocol) return "protocol_incompatible";
+            if (kind < 1 || kind > 5) return "protocol_incompatible";
+            if (kind == 3 && remote < Protocol) return "protocol_incompatible";
+            return null;
+        }
+
         internal static byte[] KeyFor(int kind, byte[] phraseKey, int operationId)
         {
             return KeyFor(kind, phraseKey, operationId, 0);

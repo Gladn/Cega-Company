@@ -29,6 +29,7 @@ foreach ($weather in @{
     'MajoraMoon'='луна Маджоры'; 'Majora Moon'='луна Маджоры'; 'Gusty'='сильный ветер'; 'Infested'='заражение'
     'AcidRain'='кислотный дождь'; 'Acid Rain'='кислотный дождь'
 }.GetEnumerator()) { $map['WEATHER: '+$weather.Key]='ПОГОДА: '+$weather.Value }
+$map['CONDITIONS: Arid. Thick haze, worsened by industrial artifacts.']='УСЛОВИЯ: засушливо. Промышленные объекты усиливают густую дымку.'
 $map['POPULATION: Abandoned']='НАСЕЛЕНИЕ: никого'
 $lines=[Collections.Generic.List[string]]::new()
 $lines.Add('// CEGA COMPANY Russian Text '+$source.version+' — original offline translations')
@@ -38,9 +39,22 @@ foreach ($pair in $map.GetEnumerator()) {
     $lines.Add($key+'='+$value)
 }
 $rules=@(
+    @('(?i)^(\d+)[ \t]+casualt(?:y|ies)[ \t]*:[ \t]*([+-]?\d+(?:[.,]\d+)?%)$','Погибших: $1 ($2)'),
+    @('(?i)^\((\d+)[ \t]+bod(?:y|ies)[ \t]+recovered\)$','(Возвращено тел: $1)'),
+    @('(?i)^DUE:[ \t]*([^\r\n]+)$','К ОПЛАТЕ: $1'),
+    @('(?i)^Change[ \t]*:[ \t]*([^\r\n]+)$','Сменить: $1'),
+    @('(?i)^Use lever[ \t]*:[ \t]*(\[[^\]\r\n]+\])$','Использовать рычаг : $1'),
+    @('(?i)^Start ship[ \t]*:[ \t]*(\[[^\]\r\n]+\])$','Взлететь : $1'),
+    @('(?i)^Land ship[ \t]*:[ \t]*(\[[^\]\r\n]+\])$','Приземлиться : $1'),
+    @('(?i)^Power button[ \t]*:[ \t]*(\[[^\]\r\n]+\])$','Вкл./выкл. : $1'),
+    @('(?i)^Send voice[ \t]*:[ \t]*(\[[^\]\r\n]+\])$','Говорить : $1'),
+    @('(?i)^Use (?:horn|airhorn|clown horn|loud horn)[ \t]*:[ \t]*(\[[^\]\r\n]+\])$','Использовать гудок : $1'),
+    @('(?i)^Use key[ \t]*:[ \t]*\[[ \t]*([^\]\r\n]+?)[ \t]*\]$','Использовать ключ : [$1]'),
+    @('(?i)^Pet cat[ \t]*:[ \t]*(\[[^\]\r\n]+\])$','Погладить кота : $1'),
+    @('(?i)^([^\r\n]+?) was left behind\.$','$1 остался на планете.'),
     @('(?i)^Disable speaker[ \t]*:[ \t]*(\[[^\]\r\n]+\])$','Отключить динамик: $1'),
     @('(?i)^Enable speaker[ \t]*:[ \t]*(\[[^\]\r\n]+\])$','Включить динамик: $1'),
-    @('(?i)^Toggle lights?[ \t]*:[ \t]*(\[[^\]\r\n]+\])$','Переключить свет: $1'),
+    @('(?i)^(?:Toggle|Switch) lights?[ \t]*:[ \t]*(\[[^\]\r\n]+\])$','Переключить свет: $1'),
     @('(?i)^Turn on lights?[ \t]*:[ \t]*(\[[^\]\r\n]+\])$','Включить свет: $1'),
     @('(?i)^Turn off lights?[ \t]*:[ \t]*(\[[^\]\r\n]+\])$','Выключить свет: $1'),
     @('(?i)^Start game[ \t]*:[ \t]*(\[[^\]\r\n]+\])$','Начать игру : $1'),
@@ -90,6 +104,8 @@ $rules=@(
     @('(?i)^Happy\s+(.+)\.$','Сегодня: $1.'),
     @('(?i)^Type "help" for a list of commands\.$','Введите Help, чтобы увидеть команды.'),
     @('(?i)^Use\s*:\s*(\[[^\]]+\])$','Использовать : $1'),
+    @('(?i)^Open[ \t]*:[ \t]*(\[[^\]\r\n]+\])$','Открыть : $1'),
+    @('(?i)^Close[ \t]*:[ \t]*(\[[^\]\r\n]+\])$','Закрыть : $1'),
     @('(?i)^Open door\s*:\s*(\[[^\]]+\])$','Открыть дверь : $1'),
     @('(?i)^Close door\s*:\s*(\[[^\]]+\])$','Закрыть дверь : $1'),
     @('(?i)^Use door\s*:\s*(\[[^\]]+\])$','Открыть/закрыть дверь : $1'),

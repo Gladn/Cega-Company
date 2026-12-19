@@ -1,5 +1,5 @@
 ﻿param(
-    [ValidateSet('Menu','Install','InstallViaApi','Remove','Update','Check','Integrity','Diagnose','Rollback','ClearCache','SelfTest')][string]$Action='Menu',
+    [ValidateSet('Menu','Install','InstallViaApi','Remove','Update','Check','Integrity','Diagnose','Rollback','SelectVersion','ClearCache','SelfTest')][string]$Action='Menu',
     [string]$GamePath,
     [string]$AppHome,
     [switch]$SkipStartupCheck
@@ -65,6 +65,25 @@ function Show-CegaInformation {
     Write-Host ('Инструкция: '+(Join-Path $documentRoot 'README.md'))
     Write-Host ('Что нового: '+(Join-Path $root 'CHANGELOG.md'))
     Write-Host ('Релизы: https://github.com/'+$config.repository+'/releases')
+    Write-Host ''
+    Show-CegaFolders
+}
+
+function Read-CegaMenuChoice([string[]]$Lines) {
+    foreach ($line in @($Lines)) { [Console]::Out.WriteLine([string]$line) }
+    [Console]::Out.WriteLine()
+    [Console]::Out.Write('Выберите пункт: ')
+    [Console]::Out.Flush()
+    $answer = [Console]::In.ReadLine()
+    if ($null -eq $answer) { return '' }
+    return $answer.Trim()
+}
+
+function Show-CegaFolders {
+    Write-Host 'Папки. Строку можно вставить в адресную строку Проводника:'
+    Write-Host 'Записи мимиков: %LOCALAPPDATA%\CEGA Company\Voices\clips'
+    Write-Host 'Сохранения и Player.log: %USERPROFILE%\AppData\LocalLow\ZeekerssRBLX\Lethal Company'
+    Write-Host ('Моды и LogOutput.log: ' + $(if ($game) { Join-Path $game 'BepInEx' } else { 'папка игры\BepInEx' }))
 }
 
 try {
@@ -105,21 +124,25 @@ try {
             Write-Host "Последняя версия GitHub: $updateStatus"
             if ($game) { Write-Host "Игра: $game" }
             Write-Host ''
-            Write-Host '1. Информация'
-            Write-Host '2. Установить моды'
-            Write-Host '3. Обновить сборку'
-            Write-Host '4. Проверить целостность'
-            Write-Host '5. Диагностика'
-            Write-Host '6. Откатить обновление'
-            Write-Host '7. Очистить кеш'
-            Write-Host '8. Удалить моды'
-            Write-Host '9. Включить или выключить отправку логов'
-            Write-Host '0. Выход'
-            $choice=Read-Host 'Выберите пункт'
+            Show-CegaFolders
+            Write-Host ''
+            $choice=Read-CegaMenuChoice @(
+                '1. Информация',
+                '2. Установить моды',
+                '3. Обновить сборку',
+                '4. Проверить целостность',
+                '5. Диагностика',
+                '6. Откатить обновление',
+                '7. Очистить кеш',
+                '8. Удалить моды',
+                '9. Включить или выключить отправку логов',
+                '10. Выбрать версию',
+                '0. Выход'
+            )
             if ($choice -eq '0') { break }
             $operation=switch($choice) {
                 '1' {'Info'} '2' {'Install'} '3' {'Update'} '4' {'Integrity'}
-                '5' {'Diagnose'} '6' {'Rollback'} '7' {'ClearCache'} '8' {'Remove'} '9' {'DiagnosticsUpload'}
+                '5' {'Diagnose'} '6' {'Rollback'} '7' {'ClearCache'} '8' {'Remove'} '9' {'DiagnosticsUpload'} '10' {'SelectVersion'}
                 default {''}
             }
             if (!$operation) { Write-Host 'Введите номер пункта или 0.'; continue }
@@ -128,10 +151,11 @@ try {
             if ($operation -eq 'DiagnosticsUpload') {
                 Write-Host ''
                 Write-Host 'Отправка диагностических логов в CEGA API'
-                Write-Host '1. Включить логирование'
-                Write-Host '2. Выключить отправку'
-                Write-Host '3. Назад'
-                $setting = Read-Host 'Выберите пункт'
+                $setting = Read-CegaMenuChoice @(
+                    '1. Включить логирование',
+                    '2. Выключить отправку',
+                    '3. Назад'
+                )
                 if ($setting -in @('1','2')) {
                     if ($setting -eq '1') {
                         Write-Host 'В API будут отправляться ошибки, состояние катки и отчёты статистики хоста.'
@@ -145,10 +169,11 @@ try {
             if ($operation -eq 'Install' -and $Action -eq 'Menu') {
                 Write-Host ''
                 Write-Host 'Установка модов'
-                Write-Host '1. Thunderstore.io'
-                Write-Host '2. CEGA API'
-                Write-Host '3. Назад'
-                switch (Read-Host 'Выберите пункт') {
+                switch (Read-CegaMenuChoice @(
+                    '1. Thunderstore.io',
+                    '2. CEGA API',
+                    '3. Назад'
+                )) {
                     '1' { $operation='Install' }
                     '2' { $operation='InstallViaApi' }
                     default { $operation='' }
@@ -203,6 +228,58 @@ try {
                         if ($answer -ne 'да') { Write-Host 'Отменено.'; continue }
                     }
                     $next=Restore-CegaRelease $AppHome $root $game $preview
+                    if ($next -and ([IO.Path]::GetFullPath($next).TrimEnd('\') -ine [IO.Path]::GetFullPath($root).TrimEnd('\'))) {
+                        exit (Start-CegaConsole $next $AppHome $Action $game)
+                    }
+                }
+                'SelectVersion' {
+                    $published = @(Get-CegaPublishedReleases $config)
+                    if ($published.Count -lt 1) { Write-Host 'Опубликованных сборок не найдено.'; continue }
+                    $shown = @($published | Select-Object -First 30)
+                    $lines = New-Object System.Collections.Generic.List[string]
+                    $lines.Add('===== ВЕРСИИ =====')
+                    $lines.Add('Текущая: ' + $config.version)
+                    $lines.Add('Диагностика API принимает только последнюю опубликованную сборку.')
+                    for ($i = 0; $i -lt $shown.Count; $i++) {
+                        $item = $shown[$i]
+                        $mark = ''
+                        if ($item.Version -eq [string]$config.version) { $mark = 'текущая' }
+                        if (Find-CegaStoredRelease $AppHome $item.Version $config.repository) {
+                            if ($mark) { $mark += ', уже скачана' } else { $mark = 'уже скачана' }
+                        }
+                        $suffix = ''
+                        if ($mark) { $suffix = '  ' + $mark }
+                        $lines.Add(('{0}. {1}{2}' -f ($i + 1), $item.Version, $suffix))
+                    }
+                    if ($published.Count -gt $shown.Count) { $lines.Add('Показаны 30 последних опубликованных сборок.') }
+                    $lines.Add('0. Назад')
+                    $pick = Read-CegaMenuChoice $lines.ToArray()
+                    if ($pick -eq '0' -or $pick -eq '') { continue }
+                    $number = 0
+                    if (![int]::TryParse($pick, [ref]$number) -or $number -lt 1 -or $number -gt $shown.Count) {
+                        Write-Host 'Введите номер сборки или 0.'
+                        continue
+                    }
+                    $chosen = $shown[$number - 1]
+                    if ($chosen.Version -eq [string]$config.version) { Write-Host 'Эта сборка уже запущена.'; continue }
+                    if ($Action -eq 'Menu') {
+                        $answer = Read-Host ('Переключить на {0} и заново поставить моды? да/нет' -f $chosen.Version)
+                        if ($answer -ne 'да') { Write-Host 'Отменено.'; continue }
+                    }
+                    $stored = Find-CegaStoredRelease $AppHome $chosen.Version $config.repository
+                    $verified = $false
+                    if ($stored) {
+                        try { Test-CegaReleaseFiles $stored.ReleaseRoot $chosen.Version $config.repository | Out-Null; $verified = $true }
+                        catch { $verified = $false }
+                    }
+                    if ($verified) {
+                        $candidate = [pscustomobject]@{ ReleaseRoot = $stored.ReleaseRoot; VersionText = $chosen.Version; Relative = $stored.Relative }
+                    } else {
+                        Write-Host ('Скачивание и проверка ' + $chosen.Version + '...') -ForegroundColor Cyan
+                        $received = Receive-CegaRelease $AppHome $chosen $config.repository
+                        $candidate = [pscustomobject]@{ ReleaseRoot = $received.Root; VersionText = $chosen.Version; Relative = $received.Relative }
+                    }
+                    $next = Restore-CegaRelease $AppHome $root $game $candidate ('ГОТОВО: выбрана сборка ' + $chosen.Version + '. Моды поставлены заново.')
                     if ($next -and ([IO.Path]::GetFullPath($next).TrimEnd('\') -ine [IO.Path]::GetFullPath($root).TrimEnd('\'))) {
                         exit (Start-CegaConsole $next $AppHome $Action $game)
                     }

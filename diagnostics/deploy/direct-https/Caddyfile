@@ -1,0 +1,32 @@
+{
+	admin off
+	auto_https disable_redirects
+	default_bind {$CEGA_DIRECT_IP}
+	servers {
+		protocols h1 h2
+	}
+}
+
+https://{$CEGA_DIRECT_IP}:8443 {
+	tls {
+		issuer acme {
+			dir https://acme-v02.api.letsencrypt.org/directory
+			profile shortlived
+			disable_http_challenge
+			alt_tlsalpn_port 8443
+		}
+	}
+
+	@downloads {
+		method GET HEAD
+		path_regexp cache ^/api/v1/package-cache/(latest/status|[a-f0-9]{64}/(status|package-cache[.]zip([.]sha256)?))$
+	}
+	handle @downloads {
+		reverse_proxy 127.0.0.1:8787 {
+			header_up CF-Connecting-IP {http.request.remote.host}
+		}
+	}
+	handle {
+		respond 404
+	}
+}

@@ -338,8 +338,12 @@ function Assert-CegaBuild([string]$BepRoot, [string[]]$PackageIds) {
         if (!(Get-ChildItem -LiteralPath $contracts -Recurse -File -Filter $asset)) { throw "Contracted asset missing: $asset" }
     }
     $contractConfig=Get-Content -LiteralPath (Join-Path $BepRoot 'config\com.y4ngz.company.cfg') -Raw
-    foreach ($setting in @('Reward Effects By Risk = D=credits:60;C=credits:60;B=credits:80;A=credits:100;S=credits:120','Penalty Effects By Risk = none','Suppress LGU Contract Shop = true','[Quota]','Enabled = false')) {
+    foreach ($setting in @('Reward Effects By Risk = D=credits:60;C=credits:60;B=credits:80;A=credits:100;S=credits:120','Penalty Effects By Risk = none','Suppress LGU Contract Shop = true')) {
         if (!$contractConfig.Contains($setting)) { throw "Contracted preset missing: $setting" }
+    }
+    foreach ($section in @('Blackout Audit','Quota')) {
+        $disabledSetting = '(?m)^\[' + [regex]::Escape($section) + '\][ \t]*\r?\n(?:(?![ \t]*\[)[^\r\n]*\r?\n)*?^[ \t]*Enabled[ \t]*=[ \t]*false[ \t]*\r?$'
+        if ($contractConfig -notmatch $disabledSetting) { throw "Contracted preset must disable [$section]." }
     }
     foreach ($id in @('FlipMods-TooManyEmotes-2.3.17','baggers-Ship_Comms-1.1.8','coderCleric-Poltergeist-1.2.12','SCREAMFORME-Poltergeist_Possession-1.0.0')) {
         if ($PackageIds -notcontains $id) { throw "Emotes/ghost/comms package missing: $id" }
