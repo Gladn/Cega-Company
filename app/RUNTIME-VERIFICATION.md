@@ -1,4 +1,4 @@
-﻿# Реестр игровых проверок
+# Реестр игровых проверок
 
 Единственный реестр ожидающих журналов. Краткий симптом — в [KNOWN-ISSUES.md](KNOWN-ISSUES.md). Как снять архив — в [TESTING.md](TESTING.md).
 
@@ -223,3 +223,9 @@ RV-STARTUP-01 / 1.3.33: log 1.3.31 shows native_finished_observed at first Updat
 RV-STARTUP-01 / 1.3.34: игрок подтвердил улучшение 1.3.33, просит поднять начальный логотип. Native RGBA encoder shifts artwork upward by min(available top padding, 18% of texture height), preserving scale, color and sprite metadata. Duration and managed handoff unchanged. PASS: native logo higher without clipping, transition no worse, menu accessible. FAIL: clipping, wrong position, fade regression or startup error. Exact screen alignment unverified; compile/fixture/runtime pending. Collect screenshot and logs.
 
 RV-STARTUP-01 / cleanup: player requested stopping experiments and removing test files before production. Removed RUN-STARTUP-TEST.cmd and app/Test-Startup.ps1. Managed startup code retained. Native PlayerSettings and RGBA patch existed only in removed test script (recoverable at d51d2de44f921ca9290de2f082388ba7c7eb9914); standard installer does not apply it. Production native splash parity remains blocked; no release or merge performed. Final 1.3.34 runtime acceptance and fixture checks not recorded.
+
+## RV-COMPAT-SHOP — Ёлка и подарки
+
+1.132: в журнале CEGA Christmas записываются совпадения ключевых слов и связи с глаголами, включая цену и признак unlockable. Проверка выполняется один раз после появления терминала. Число связей не подтверждает успешную покупку.
+
+Ожидается WAITING_GAMEPLAY_LOGS. На хосте и клиенте ввести chr, red, blue, yellow, tall, купить ёлку и подарок, дождаться доставки и проверить сохранение после перезапуска. PASS: нужные предметы доступны, цена 10, доставка и сохранение работают у обоих. FAIL: неверный предмет, цена, отсутствие команды или доставки. Собрать LogOutput.log обоих игроков, особенно строки Christmas shop.
