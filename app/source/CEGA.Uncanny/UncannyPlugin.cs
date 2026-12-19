@@ -18,7 +18,7 @@ namespace CEGACompany
     [BepInDependency("cega.company.mimicbalance", BepInDependency.DependencyFlags.SoftDependency)]
     public sealed class UncannyPlugin : BaseUnityPlugin
     {
-        const string BaitChannel = "CEGA.Bait.v1";
+        const string BaitChannel = "CEGA.Bait.v2";
 
         ConfigEntry<bool> horrorEnabled;
         ConfigEntry<float> insanityGrowthMultiplier;
@@ -124,7 +124,13 @@ namespace CEGACompany
         Renderer[] itemMesh;
         float nextMeshLook;
         AudioClip doorClip;
+        AudioClip doorCloseClip;
         AudioClip dropClip;
+        AudioClip pickupClip;
+        float lastBaboonBait = -1000f;
+        float nextBaitAssetRefresh;
+        ConfigEntry<int> baitCategories;
+        readonly int[] baitWeights = new int[15];
         AudioClip flashClip;
         AudioClip radioClip;
         AudioClip ladderClip;
@@ -195,6 +201,13 @@ namespace CEGACompany
             maskedBait = Config.Bind("Bait", "Masked", true, "Masked may use bait sounds.");
             brackenBait = Config.Bind("Bait", "Bracken", true, "Bracken may meow.");
             otherBait = Config.Bind("Bait", "OtherEnemies", false, "Other enemies stay off until they are tested.");
+            baitCategories = Config.Bind("Bait", "CategoryMask", 32767, "Enabled bait categories as a bit mask.");
+            string[] weights = Config.Bind("Bait", "CategoryWeights", "1,1,1,1,1,1,1,1,1,1,1,1,1,1,1", "Weights in BaitCategory bit order. Values range from 0 to 100.").Value.Split(',');
+            for (int i = 0; i < baitWeights.Length; i++)
+            {
+                int weight;
+                baitWeights[i] = i < weights.Length && int.TryParse(weights[i], out weight) ? Math.Max(0, Math.Min(100, weight)) : 1;
+            }
             itemBait = Config.Bind("Bait", "ItemSounds", false, "Item and equipment bait. Off until that pass is tested.");
             memoryEnabled = Config.Bind("Memory", "Enabled", true, "Remember how the copied player moved during this session.");
             routeSteering = Config.Bind("Memory", "ApplyRoutes", false, "Steer a searching mimic toward a remembered point. Off: it would fight the existing AI.");
@@ -458,6 +471,7 @@ namespace CEGACompany
             bool ended = !landed && wasLanded;
             if (landed && !wasLanded)
             {
+                lastBaboonBait = -1000f;
                 landedAt = now;
                 for (int i = 0; i < baitSlots.Length; i++) baitSlots[i].Live = false;
                 catCount = 0;
@@ -668,17 +682,27 @@ namespace CEGACompany
             if (manager.SpawnedEnemies == null || now < nextBaitEval) return;
             if (landedAt >= 0f && now - landedAt < 30f) return;
             nextBaitEval = now + 2f;
+            EnsureBaitAssets(now);
             int count = manager.SpawnedEnemies.Count;
             int start = baitCursor;
-            if (count > 0) baitCursor = (baitCursor + 1) % count;
-            for (int n = 0; n < count; n++)
+            if (count > 0) baitCursor = (baitCursor + Math.Min(count, 8)) % count;
+            for (int n = 0; n < Math.Min(count, 8); n++)
             {
                 int i = (start + n) % count;
                 EnemyAI enemy = manager.SpawnedEnemies[i];
                 if (enemy == null) continue;
                 BaitQuery query = new BaitQuery();
                 query.Enabled = true;
-                query.Offer = BaitRules.OfferFor(KindOf(enemy), maskedBait.Value, brackenBait.Value, otherBait.Value);
+                EnemyKind kind = KindOf(enemy);
+                query.Offer = BaitRules.OfferFor(kind, maskedBait.Value, brackenBait.Value, otherBait.Value);
+                query.Allowed = BaitCatalog.Categories(kind) & (BaitCategory)baitCategories.Value;
+                query.UseCatalog = BaitCatalog.Categories(kind) != BaitCategory.None;
+                query.Weights = baitWeights;
+                query.SelectionRoll = NextRoll();
+                query.Available = AvailableBait();
+                if (!itemBait.Value) query.Available &= ~(BaitCategory.ItemInteraction | BaitCategory.ItemDrop | BaitCategory.ItemPickup);
+                if (kind == EnemyKind.BaboonHawk && otherBait.Value && now - lastBaboonBait >= 60f)
+                    query.Offer.Live = true;
                 PlayerControllerB nearest;
                 query.Distance = Nearest(enemy, out nearest);
                 query.Now = now;
@@ -714,7 +738,8 @@ namespace CEGACompany
                 query.ItemsEnabled = itemBait.Value;
                 BaitSound sound = BaitRules.Choose(query);
                 if (sound == BaitSound.None) continue;
-                if (!PlayBait(enemy, sound, now)) continue;
+                if (!PlayBait(enemy, sound, now, baitEvents + 1)) continue;
+                if (kind == EnemyKind.BaboonHawk) lastBaboonBait = now;
                 slot.Last = now;
                 slot.Used++;
                 int meows = BaitRules.MeowCount(sound);
@@ -728,14 +753,60 @@ namespace CEGACompany
             }
         }
 
-        bool PlayBait(EnemyAI enemy, BaitSound sound, float now)
+        void EnsureBaitAssets(float now)
+        {
+            if (now < nextBaitAssetRefresh) return;
+            nextBaitAssetRefresh = now + 30f;
+            RefreshAudio();
+        }
+
+        BaitCategory AvailableBait()
+        {
+            BaitCategory result = BaitCategory.None;
+            if (meowClip != null) result |= BaitCategory.CatSingle | BaitCategory.CatDouble;
+            if (alarmClip != null) result |= BaitCategory.Alarm | BaitCategory.CatDistress;
+            if (stepClip != null) result |= BaitCategory.Footsteps | BaitCategory.Running | BaitCategory.DistantFootsteps;
+            if (dropClip != null) result |= BaitCategory.ItemInteraction | BaitCategory.ItemDrop;
+            if (pickupClip != null) result |= BaitCategory.ItemPickup;
+            if (doorClip != null) result |= BaitCategory.DoorOpen;
+            if (doorCloseClip != null) result |= BaitCategory.DoorClose;
+            if (crowbarClip != null) result |= BaitCategory.MetalImpact;
+            if (flashClip != null) result |= BaitCategory.FlashlightClick;
+            if (radioClip != null) result |= BaitCategory.RadioStatic;
+            return result;
+        }
+
+        AudioClip BaitClip(BaitSound sound)
+        {
+            switch (sound)
+            {
+                case BaitSound.Footsteps:
+                case BaitSound.Running:
+                case BaitSound.DistantFootsteps: return stepClip;
+                case BaitSound.Item:
+                case BaitSound.ItemDrop: return dropClip;
+                case BaitSound.ItemPickup: return pickupClip;
+                case BaitSound.DoorOpen: return doorClip;
+                case BaitSound.DoorClose: return doorCloseClip;
+                case BaitSound.MetalImpact: return crowbarClip;
+                case BaitSound.FlashlightClick: return flashClip;
+                case BaitSound.RadioStatic: return radioClip;
+                case BaitSound.MeowAlarm:
+                case BaitSound.CatDistress: return alarmClip;
+                case BaitSound.Meow:
+                case BaitSound.MeowDouble: return meowClip;
+                default: return null;
+            }
+        }
+
+        bool PlayBait(EnemyAI enemy, BaitSound sound, float now, int eventId)
         {
             if (sound == BaitSound.Footsteps) CacheStep(StartOfRound.Instance);
-            AudioClip clip = sound == BaitSound.Footsteps ? stepClip : sound == BaitSound.Item ? dropClip : sound == BaitSound.MeowAlarm ? alarmClip : meowClip;
+            AudioClip clip = BaitClip(sound);
             if (clip == null)
             {
                 string why = sound == BaitSound.Footsteps ? stepsReason : "clip_missing";
-                Logger.LogInfo("CEGA outcome: Uncanny.BaitRejected op=bait-" + ((int)sound).ToString() + " stage=failed reason=" + why);
+                Logger.LogInfo("CEGA outcome: Uncanny.BaitRejected op=bait-" + eventId + " stage=failed reason=" + why + " sound=" + sound);
                 return false;
             }
             AudioSource source = FreeVoice();
@@ -749,15 +820,17 @@ namespace CEGACompany
             source.transform.SetParent(rig.transform, true);
             source.transform.position = enemy.transform.position;
             source.maxDistance = 22f;
-            float volume = sound == BaitSound.Footsteps || sound == BaitSound.Item ? 0.35f : catLoudness;
+            float volume = BaitRules.MeowCount(sound) > 0 || sound == BaitSound.CatDistress ? catLoudness : 0.35f;
             int baitSlot = VoiceSlot(source);
             int plannedBait = sound == BaitSound.MeowDouble ? 2 : 1;
             if (leases == null || !leases.Reserve(baitSlot, 1000 + (int)sound, audioGeneration, plannedBait, true) || !leases.NotePlay(baitSlot, audioGeneration)) return false;
             leases.Arm(baitSlot, now + 8f);
             Play(source, clip, volume, true);
+            if (sound == BaitSound.Running) source.pitch = 1.18f;
+            if (sound == BaitSound.DistantFootsteps) { source.maxDistance = 35f; source.volume *= 0.55f; }
             baitActor = enemy.GetInstanceID();
             RememberBait(baitActor, now + (sound == BaitSound.MeowDouble ? 2.5f : 1.5f));
-            Logger.LogInfo("CEGA outcome: Uncanny.BaitPlayStarted op=bait-" + ((int)sound).ToString() + " stage=started sound=" + sound.ToString());
+            Logger.LogInfo("CEGA outcome: Uncanny.BaitPlayStarted op=bait-" + eventId + " stage=started sound=" + sound + " profile=" + KindOf(enemy) + " generation=" + roundGeneration);
             if (sound == BaitSound.MeowDouble)
             {
                 pendingSource = source;
@@ -1346,13 +1419,7 @@ namespace CEGACompany
                     Array list = catalogField.GetValue(round) as Array;
                     surfaces = list == null ? -1 : list.Length;
                     int surface = 0;
-                    PlayerControllerB local = round.localPlayerController;
-                    if (surfaceField == null && local != null) surfaceField = typeof(PlayerControllerB).GetField(FootstepCatalog.IndexMember, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-                    if (surfaceField != null && local != null)
-                    {
-                        object value = surfaceField.GetValue(local);
-                        if (value is int) surface = (int)value;
-                    }
+                    // Shared bait must resolve the same surface on every peer.
                     if (list != null && list.Length > 0)
                     {
                         if (surface < 0 || surface >= list.Length) surface = 0;
@@ -1529,11 +1596,12 @@ namespace CEGACompany
 
         AudioClip Door()
         {
-            if (doorClip != null) return doorClip;
+            if (doorClip != null && doorCloseClip != null) return doorClip;
             if (Time.time < nextDoorLook) return null;
             nextDoorLook = Time.time + 5f;
             SoundManager sound = SoundManager.Instance;
             if (sound != null && sound.woodDoorOpenSFX != null && sound.woodDoorOpenSFX.Length > 0) doorClip = sound.woodDoorOpenSFX[0];
+            if (sound != null && sound.woodDoorCloseSFX != null && sound.woodDoorCloseSFX.Length > 0) doorCloseClip = sound.woodDoorCloseSFX[0];
             return doorClip;
         }
 
@@ -1546,9 +1614,10 @@ namespace CEGACompany
             for (int i = 0; i < found.Length; i++)
             {
                 GrabbableObject item = found[i] as GrabbableObject;
-                if (item == null || item.itemProperties == null || item.itemProperties.dropSFX == null) continue;
-                dropClip = item.itemProperties.dropSFX;
-                break;
+                if (item == null || item.itemProperties == null) continue;
+                if (pickupClip == null) pickupClip = item.itemProperties.grabSFX;
+                if (dropClip == null) dropClip = item.itemProperties.dropSFX;
+                if (dropClip != null && pickupClip != null) break;
             }
             return dropClip;
         }
@@ -1676,7 +1745,10 @@ namespace CEGACompany
             if (manager == null || !manager.IsServer || manager.CustomMessagingManager == null || enemy.thisNetworkObject == null) return;
             baitEvents++;
             byte gap = BaitWire.GapTenths(baitEvents);
-            BaitWire.Write(packet, round.randomMapSeed, baitEvents, enemy.thisNetworkObject.NetworkObjectId, (byte)sound, gap);
+            AudioClip selected = BaitClip(sound);
+            uint hash = selected == null ? 0u : BaitWire.HashName(selected.name);
+            BaitWire.Write(packet, round.randomMapSeed, baitEvents, enemy.thisNetworkObject.NetworkObjectId, (byte)sound, gap, manager.ServerTime.Time, hash);
+            Logger.LogInfo("CEGA outcome: Uncanny.BaitSent op=bait-" + baitEvents + " stage=sent sound=" + sound + " profile=" + KindOf(enemy));
             foreach (ulong clientId in manager.ConnectedClientsIds)
             {
                 if (clientId == manager.LocalClientId) continue;
@@ -1703,10 +1775,18 @@ namespace CEGACompany
             byte sound;
             byte gap;
             if (!BaitWire.Read(buffer, out roundId, out eventId, out objectId, out sound, out gap)) return;
+            if (!BaitWire.Fresh(BaitWire.ServerTime(buffer), NetworkManager.Singleton.ServerTime.Time)) return;
             StartOfRound round = StartOfRound.Instance;
             if (round == null || round.randomMapSeed != roundId) return;
             EnemyAI enemy = FindEnemy(objectId);
             if (enemy == null) return;
+            current.EnsureBaitAssets(Time.time);
+            AudioClip localClip = current.BaitClip((BaitSound)sound);
+            if (localClip == null || BaitWire.HashName(localClip.name) != BaitWire.ClipHash(buffer))
+            {
+                current.Logger.LogInfo("CEGA outcome: Uncanny.BaitRejected op=bait-" + eventId + " stage=failed reason=catalog_mismatch sound=" + (BaitSound)sound);
+                return;
+            }
             for (int i = 0; i < current.recentBaitCount; i++) if (current.recentBait[i] == eventId) return;
             current.lastBaitEvent = eventId;
             if (current.recentBaitCount < current.recentBait.Length) current.recentBait[current.recentBaitCount++] = eventId;
@@ -1715,8 +1795,10 @@ namespace CEGACompany
                 for (int i = 1; i < current.recentBait.Length; i++) current.recentBait[i - 1] = current.recentBait[i];
                 current.recentBait[current.recentBait.Length - 1] = eventId;
             }
-            current.PlayBait(enemy, (BaitSound)sound, Time.time);
-            if ((BaitSound)sound == BaitSound.MeowDouble) current.pendingAt = Time.time + BaitWire.GapSeconds(gap);
+            current.Logger.LogInfo("CEGA outcome: Uncanny.BaitReceived op=bait-" + eventId + " stage=received sound=" + (BaitSound)sound + " profile=" + KindOf(enemy));
+            if (!current.PlayBait(enemy, (BaitSound)sound, Time.time, eventId)) return;
+            if ((BaitSound)sound == BaitSound.MeowDouble)
+                current.pendingAt = Time.time + Math.Max(0.05f, BaitWire.GapSeconds(gap) - (float)(NetworkManager.Singleton.ServerTime.Time - BaitWire.ServerTime(buffer)));
         }
 
         static EnemyAI FindEnemy(ulong objectId)
@@ -1770,6 +1852,18 @@ namespace CEGACompany
             if (name == "JesterAI") return EnemyKind.Jester;
             if (name == "MouthDogAI") return EnemyKind.Dog;
             if (name == "ForestGiantAI") return EnemyKind.Keeper;
+            switch (name)
+            {
+                case "DressGirlAI": return EnemyKind.GhostGirl;
+                case "NutcrackerEnemyAI": return EnemyKind.Nutcracker;
+                case "CentipedeAI": return EnemyKind.SnareFlea;
+                case "SandSpiderAI": return EnemyKind.Spider;
+                case "CrawlerAI": return EnemyKind.Thumper;
+                case "BaboonBirdAI": return EnemyKind.BaboonHawk;
+                case "ButlerEnemyAI": return EnemyKind.Butler;
+                case "CaveDwellerAI": return EnemyKind.Maneater;
+                case "BushWolfEnemy": return EnemyKind.KidnapperFox;
+            }
             return EnemyKind.Other;
         }
 
