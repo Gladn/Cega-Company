@@ -33,7 +33,7 @@ try {
     $settings = Join-Path $data 'globalgamemanagers'
     $assets = Join-Path $data 'globalgamemanagers.assets'
     $originalHash = '7FD137F06F804676F067E8711D6279B22E597609ED557481EE9E4F55BD8316AC'
-    $patchedHash = '84E0CBFE4419B94D92C4457264D0ADC8E38F81FA49BE660F9D7F35A993507DF9'
+    $patchedHash = '63BE2619F33E12F436C5C4597304B67CE9A8664DC92D51E4842FAD3A33B68FB2'
     if ((Get-FileHash -LiteralPath $settings -Algorithm SHA256).Hash -ne $originalHash) { throw 'Unsupported Unity settings revision; test not launched.' }
     if ((Get-FileHash -LiteralPath $assets -Algorithm SHA256).Hash -ne 'E77889B3B804695A55DC572DB13DA2E94DB37253DF0782F87F30DD9A46358CFB') { throw 'Unsupported Unity assets revision; test not launched.' }
     $bytes = [IO.File]::ReadAllBytes($settings)
@@ -41,7 +41,7 @@ try {
     [Array]::Clear($bytes,2204,16)
     [Array]::Copy([BitConverter]::GetBytes([int]2),0,$bytes,1520,4)
     [Array]::Copy([BitConverter]::GetBytes([int]860),0,$bytes,504,4)
-    [Array]::Copy([BitConverter]::GetBytes([single]45),0,$bytes,1552,4)
+    [Array]::Copy([BitConverter]::GetBytes([single]120),0,$bytes,1552,4)
     $res = $assets + '.resS'
     $resOriginal = 'DBE1FFDF386553BA9B59C3FE27F6B19F88E6B51D57D29A7441286946DA94A31F'
     if ((Get-FileHash -LiteralPath $res -Algorithm SHA256).Hash -ne $resOriginal) { throw 'Unsupported texture stream revision.' }
@@ -113,11 +113,11 @@ public static class CegaNativeRGBA {
         if ((Get-FileHash -LiteralPath $settings -Algorithm SHA256).Hash -ne $patchedHash) { throw 'Splash activation hash mismatch.' }
     } finally { if (Test-Path -LiteralPath $candidate) { Remove-Item -LiteralPath $candidate -Force } }
     if ((Get-FileHash -LiteralPath (Join-Path $game 'Lethal Company_Data/globalgamemanagers') -Algorithm SHA256).Hash -ne $originalHash) { throw 'Original settings changed; test not launched.' }
-    Write-Host 'Native splash candidate verified: Unity + CEGA candidate; requested CEGA duration 45 seconds.'
+    Write-Host 'Native splash candidate verified: Unity + CEGA candidate; requested CEGA duration 120 seconds.'
     Write-Warning 'PHOTOSENSITIVITY WARNING: This game contains flashing lights that may trigger seizures.'
     $logPath = Join-Path $profile 'BepInEx/LogOutput.log'
     if (Test-Path -LiteralPath $logPath) { Remove-Item -LiteralPath $logPath -Force }
-    Write-Host "TEST RuntimeFixes 1.3.32 prepared: $profile"
+    Write-Host "TEST RuntimeFixes 1.3.33 prepared: $profile"
     Write-Host "Logs: $logPath"
     Write-Host 'Normal Steam installation untouched. Unity saves may be shared.'
     Write-Host 'Steam launch redirection and shared saves are not verified; do not enter a save during this startup test.'
