@@ -1,4 +1,4 @@
-param([string]$ReleaseRoot=(Split-Path -Parent $PSScriptRoot))
+﻿param([string]$ReleaseRoot=(Split-Path -Parent $PSScriptRoot))
 $ErrorActionPreference='Stop'
 $source=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'translations/ru.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $map=[Collections.Generic.SortedDictionary[string,string]]::new([StringComparer]::Ordinal)
