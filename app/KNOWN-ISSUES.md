@@ -52,3 +52,7 @@ RV-STARTUP-01 / cleanup: player requested stopping experiments and removing test
 ## RV-COMPAT-SCOPHOBIA — Scopophobia
 
 Форк 1.3.5 содержит исправления для v81. Автор отмечает возможные проблемы с принудительной смертью игрока (killbind). Сетевая проверка ожидается.
+
+## RV-COMPAT-FLASH-SCRAP — Фонарики и лом
+
+Сетевая синхронизация яркости и появление новых предметов в текущем составе CEGA ожидают игровой проверки.

@@ -62,3 +62,7 @@ CodeRebirth 1.6.9 использует стабильную DawnLib 0.9.26. Ст
 ## Scopophobia
 
 Используется AuroraBytes 1.3.5 с исправлениями v81. Оригинальный пакет jaspercreations устарел. Оба пакета одновременно устанавливать нельзя. LethalLib используется совместно с другими модами. Проверить поведение SCP-096 с модами навигации и звуков.
+
+## DimmingFlashlights и ImmersiveScrap
+
+DimmingFlashlights от mr_hat 0.1.0 предназначен для v81 и требует установки у всех игроков. LightBat также меняет поведение батарей. Проверить синхронизацию яркости при разряде и зарядке. ImmersiveScrap 1.4.2 использует общие LethalLevelLoader и InputUtils. При большом количестве лута проверить распределение и стоимость вместе с UsualScrap, TerrasScrap и CodeRebirth.

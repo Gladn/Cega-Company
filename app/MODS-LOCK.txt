@@ -89,6 +89,7 @@ MintyMods-HDLCPatch-1.4.1
 MonoDetour-MonoDetour_BepInEx_5-0.7.13
 MonoDetour-MonoDetour-0.7.13
 mr_hat-BasedItemSaving-1.2.1
+mr_hat-DimmingFlashlights-0.1.0
 mr_hat-HatLib-0.0.8
 mrgrm7-LethalCasino-1.1.3
 mrov-MrovLib-0.4.3
@@ -139,6 +140,7 @@ x753-Peepers-1.0.5
 xilophor-LethalNetworkAPI-3.3.3
 xilophor-StaticNetcodeLib-1.2.0
 XuXiaolan-CodeRebirth-1.6.9
+XuXiaolan-ImmersiveScrap-1.4.2
 XuXiaolan-ReXuvination-1.1.0
 Y4NGZ313-Contracted-1.0.8
 Y4NGZ313-Y4NGZContent-1.1.1
