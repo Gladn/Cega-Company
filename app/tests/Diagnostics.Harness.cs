@@ -15,6 +15,12 @@ static class DiagnosticsHarness
             !DiagnosticsText.Want("ErrorsOnly", 16, "CEGA outcome: Mimic.VoiceSelected op=voice-1 stage=selected")) Fail("targeted gameplay telemetry");
         string eventType;
         string detail;
+        if (!DiagnosticsText.Outcome("CEGA outcome: Bracken.Binding op=b-42-1 stage=AddBindingsClientRpc actorRef=bracken-42 playerRef=player-1 bound=true authority=client held=false", out eventType, out detail)
+            || eventType != "Bracken.Binding" || !detail.Contains("\"bound\":true") || !detail.Contains("\"held\":false")) Fail("bracken binding");
+        if (!DiagnosticsText.Outcome("CEGA outcome: Bracken.DragSample op=b-42-1 stage=position_observed playerPos=1.0:-2.0:3.0 brackenPos=2.0:-2.0:3.0 distance=1.00 dead=false", out eventType, out detail)
+            || !detail.Contains("\"distance\":1.00") || !detail.Contains("\"dead\":false") || !DiagnosticsText.Want("ErrorsOnly", 16, "CEGA outcome: Bracken.DragSample op=b-42-1 stage=position_observed")) Fail("bracken movement");
+        if (!DiagnosticsText.Outcome("CEGA outcome: Bracken.NetworkWarning op=b-42-1 stage=network_transform reasonCode=recent_unattributed stackMatch=false", out eventType, out detail)
+            || !detail.Contains("\"stackMatch\":false")) Fail("bracken warning attribution");
         if (!DiagnosticsText.Outcome("CEGA outcome: Uncanny.BaitSent op=bait-42 stage=sent sound=DoorOpen profile=Masked", out eventType, out detail)
             || eventType != "Uncanny.BaitSent" || detail.IndexOf("\"operationId\":\"bait-42\"") < 0) Fail("bait sent outcome");
         if (!DiagnosticsText.Outcome("CEGA outcome: Uncanny.BaitReceived op=bait-42 stage=received sound=DoorOpen profile=Masked", out eventType, out detail)
@@ -135,6 +141,9 @@ static class DiagnosticsHarness
         DiagnosticsOutbox produced = new DiagnosticsOutbox(root, "session-000113", "peer-00001");
         produced.ProductVersion = "1.113";
         string[] lines = {
+            "CEGA outcome: Bracken.Binding op=b-42-1 stage=AddBindingsClientRpc bound=true authority=client held=false",
+            "CEGA outcome: Bracken.DragSample op=b-42-1 stage=position_observed playerPos=1.0:-2.0:3.0 brackenPos=2.0:-2.0:3.0 distance=1.00 dead=false",
+            "CEGA outcome: Bracken.NetworkWarning op=b-42-1 stage=network_transform reasonCode=recent_unattributed stackMatch=false",
             "CEGA outcome: Mimic.MemorySelected op=memory-7 stage=selected act=crouch reason=eligible donorRef=d-2 actorRef=a-3 profileRevision=12",
             "CEGA outcome: Mimic.MemoryApplied op=memory-7 stage=applied act=crouch reason=readback donorRef=d-2 actorRef=a-3 profileRevision=12",
             "CEGA outcome: BodyCam.RecoverResult op=cam-42 stage=rendered reason=hdrp_callback trigger=death revision=7 terminal=true",
