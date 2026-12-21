@@ -110,6 +110,9 @@ jobs:
       - name: Voice transfer queue fixture
         shell: pwsh
         run: ./app/tests/VoiceTransfer.Tests.ps1
+      - name: RollingGiant disconnect fixture
+        shell: pwsh
+        run: ./app/tests/RollingGiantDisconnect.Tests.ps1
       - name: Voice codec fixture
         shell: pwsh
         run: ./app/tests/VoiceCodec.Tests.ps1

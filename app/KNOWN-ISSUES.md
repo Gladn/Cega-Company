@@ -60,3 +60,5 @@ RV-STARTUP-01 / cleanup: player requested stopping experiments and removing test
 ## RV-COMPAT-SYMBIOSIS — Symbiosis
 
 Последнее обновление Symbiosis заявляло v55, обязательная NuclearLibrary помечена устаревшей. Сетевая проверка на v81 ожидается.
+
+RV-COMPAT-PARENT: в старом журнале выход из RollingGiant дал NullReferenceException в SetCurrentAi. Добавлена защита сетевого менеджера; нужен новый журнал выхода.
