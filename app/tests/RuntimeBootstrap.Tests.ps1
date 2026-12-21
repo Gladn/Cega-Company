@@ -1,55 +1,51 @@
-param([string]$ReleaseRoot=(Split-Path -Parent $PSScriptRoot),[string]$FixtureParent=$env:TEMP)
+﻿param([string]$ReleaseRoot=(Split-Path -Parent $PSScriptRoot),[string]$FixtureParent=$env:TEMP)
 $ErrorActionPreference='Stop'
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-
-$fixture=Join-Path (Resolve-Path -LiteralPath $FixtureParent).Path ('runtime-bootstrap-'+[guid]::NewGuid().ToString('N'))
-$base=Join-Path $fixture 'app'
-$profileFixture=Join-Path $fixture 'profile'
-$archive=Join-Path $fixture 'runtime.zip'
-$payload=Join-Path $fixture 'runtime-source'
-New-Item -ItemType Directory -Path (Join-Path $base 'source'),$payload,$profileFixture | Out-Null
-Set-Content -LiteralPath (Join-Path $payload 'dotnet.exe') 'runtime fixture'
-[IO.Compression.ZipFile]::CreateFromDirectory($payload,$archive)
-$checksum=(Get-FileHash -LiteralPath $archive -Algorithm SHA512).Hash.ToLowerInvariant()
-$spec=Join-Path $base 'source/runtime.json'
-@{version='10.0.0';url='https://example.invalid/runtime.zip';sha512=$checksum} | ConvertTo-Json | Set-Content -LiteralPath $spec -Encoding UTF8
-
+$fixture=Join-Path (Resolve-Path -LiteralPath $FixtureParent).Path ('installer-fallback-'+[guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $fixture | Out-Null
 $builder=Join-Path (Resolve-Path -LiteralPath $ReleaseRoot).Path 'Build.ps1'
-$syntax=[System.Management.Automation.Language.Parser]::ParseFile($builder,[ref]$null,[ref]$null)
-$bootstrap=$syntax.Find({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Initialize-CegaRuntime'},$true)
-. ([scriptblock]::Create($bootstrap.Extent.Text))
-
-$script:downloadCount=0
-$script:downloadFails=$false
-function Invoke-WebRequest {
-    param([switch]$UseBasicParsing,[string]$Uri,[string]$OutFile,[int]$TimeoutSec)
-    $script:downloadCount++
-    if ($script:downloadFails) { throw 'Fixture network unavailable' }
-    Copy-Item -LiteralPath $archive -Destination $OutFile
-}
-function Start-Sleep { param([int]$Seconds) }
-
-$originalProfile=$env:LOCALAPPDATA
-$originalRuntime=$env:DOTNET_ROOT
-$originalUserHome=$HOME
+$appRoot=Split-Path -Parent $builder
+. (Join-Path $appRoot 'source/InstallerProcess.ps1')
+$probe=Invoke-CegaCliProcess (Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe') @('-NoProfile','-Command','Write-Output fixture') 10
+if ($probe.ExitCode -ne 0 -or $probe.Output -notmatch 'fixture') { throw 'Process runner failed.' }
+$timedOut=$false
 try {
-    $env:LOCALAPPDATA=$profileFixture
-    $runtime=Join-Path $profileFixture 'CEGA Company/Runtime/10.0.0'
-    if (!(Initialize-CegaRuntime) -or $env:DOTNET_ROOT -ne $runtime) { throw 'Fresh runtime setup failed.' }
-    if ((Get-Content -LiteralPath (Join-Path $runtime '.cega-runtime-ok') -Raw).Trim() -ne $checksum) { throw 'Runtime did not write the verified marker.' }
-    if (!(Initialize-CegaRuntime) -or $script:downloadCount -ne 1) { throw 'The verified runtime was not reused.' }
-    if ($HOME -ne $originalUserHome) { throw 'Setup changed the protected PowerShell home.' }
-
-    $script:downloadFails=$true
-    @{version='10.0.1';url='https://example.invalid/runtime.zip';sha512=$checksum} | ConvertTo-Json | Set-Content -LiteralPath $spec -Encoding UTF8
-    if ((Initialize-CegaRuntime) -or $script:downloadCount -ne 3) { throw 'An unavailable runtime did not return control to the fallback.' }
-    if ($env:DOTNET_ROOT -ne $runtime) { throw 'The failed runtime download changed the previous runtime path.' }
-    Write-Host 'PASS: fresh runtime setup, verified cache reuse and unavailable runtime fallback.'
-} finally {
-    $env:LOCALAPPDATA=$originalProfile
-    $env:DOTNET_ROOT=$originalRuntime
+    $null=Invoke-CegaCliProcess (Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe') @('-NoProfile','-Command','Start-Sleep 10') 1
+} catch {
+    if ($_.Exception.Message -notmatch 'не отвечает') { throw }
+    $timedOut=$true
 }
-
+if (!$timedOut) { throw 'Hung process was not stopped.' }
+$syntax=[System.Management.Automation.Language.Parser]::ParseFile($builder,[ref]$null,[ref]$null)
+$definition=$syntax.Find({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Invoke-CegaPackageDownload'},$true)
+. ([scriptblock]::Create($definition.Extent.Text))
+$base=Join-Path $fixture 'app'
+$cache=Join-Path $fixture 'cache'
+New-Item -ItemType Directory -Path (Join-Path $base 'installer'),$cache | Out-Null
+Set-Content -LiteralPath (Join-Path $base 'installer/CEGA.Cli.exe') 'fixture'
+$readCaches=@()
+$script:failure='doctor'
+function Invoke-CegaCliProcess {
+    param($Executable,$Arguments,$IdleSeconds)
+    if ($Arguments[0] -eq $script:failure) { throw 'Simulated failure or timeout' }
+    if ($Arguments[0] -eq 'doctor') { return @{ExitCode=0;Output='{}'} }
+    if ($Arguments[0] -eq 'download') {
+        $file=Join-Path $cache 'package.zip'
+        Set-Content $file 'fixture'
+        return @{ExitCode=0;Output=(@{engine='C#';results=@(@{id='A-B-1.0.0';path=$file;status='cached';sha256='abc'})} | ConvertTo-Json -Depth 5)}
+    }
+    $dir=Join-Path $cache 'extracted'
+    New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    return @{ExitCode=0;Output=(@{results=@(@{id='A-B-1.0.0';path=$dir;status='extracted'})} | ConvertTo-Json -Depth 5)}
+}
+foreach ($failure in @('doctor','download','extract')) {
+    $script:failure=$failure
+    Invoke-CegaPackageDownload @('A-B-1.0.0')
+    if ($script:downloadEngine -ne 'PowerShell' -or $script:validatedPackages.Count -or $script:extractedPackages.Count) { throw "Fallback failed: $failure" }
+}
+$script:failure=''
+Invoke-CegaPackageDownload @('A-B-1.0.0')
+if ($script:downloadEngine -ne 'C#' -or !$script:extractedPackages.ContainsKey('A-B-1.0.0')) { throw 'C# success path failed.' }
+Write-Host 'PASS: C# success and fallback at each stage.'
 $appRoot=Split-Path -Parent $builder
 . (Join-Path $appRoot 'Update.ps1')
 $originalInstaller=Join-Path $fixture 'original-installer'

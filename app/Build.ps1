@@ -14,6 +14,7 @@ $base = $PSScriptRoot
 . (Join-Path $base 'source/Repair-TextGetter.ps1')
 . (Join-Path $base 'source/Repair-OpenLib.ps1')
 . (Join-Path $base 'source/PackageCache.ps1')
+. (Join-Path $base 'source/InstallerProcess.ps1')
 if (Test-Path -LiteralPath (Join-Path $base 'Lethal Company.exe')) { Write-Host 'Run this builder outside the game directory.' -ForegroundColor Red; exit 1 }
 $cache = if ($DownloadCache) { [IO.Path]::GetFullPath($DownloadCache) } else { Join-Path $base 'package-cache' }
 $readCaches = @()
@@ -69,7 +70,7 @@ function Get-Package([string]$id) {
         if ($UseCegaPackageCache) { throw "В кеше API CEGA отсутствует пакет $id." }
         foreach ($readCache in $readCaches) {
             $existing = Join-Path $readCache ($id + '.zip')
-            if (Test-Path -LiteralPath $existing -PathType Leaf) { Write-Host "Using cached $id"; return $existing }
+            if (Test-Path -LiteralPath $existing -PathType Leaf) { try { Assert-CegaPackageArchive $existing $id; $script:validatedPackages[$id]=$existing; Write-Host "Using cached $id"; return $existing } catch { Write-Host "Повреждённый внешний кеш $id пропущен." -ForegroundColor Yellow } }
         }
         $p = $id.Split('-')
         $url = 'https://thunderstore.io/package/download/{0}/{1}/{2}/' -f $p[0],$p[1],$p[2]
@@ -77,9 +78,8 @@ function Get-Package([string]$id) {
         $temp = $file + '.part'
         for ($attempt = 1; $attempt -le 3; $attempt++) {
             try {
-                Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $temp -TimeoutSec 1800
-                $check = [IO.Compression.ZipFile]::OpenRead($temp)
-                try { if (!$check.GetEntry('manifest.json')) { throw "Missing manifest: $id" } } finally { $check.Dispose() }
+                Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $temp -TimeoutSec 180
+                Assert-CegaPackageArchive $temp $id
                 Move-Item -LiteralPath $temp -Destination $file -Force
                 break
             } catch {
@@ -89,7 +89,8 @@ function Get-Package([string]$id) {
             }
         }
     }
-    else { Write-Host "Using cached $id" }
+    else { try { Assert-CegaPackageArchive $file $id; Write-Host "Using cached $id" } catch { if ($UseCegaPackageCache) { throw }; Remove-Item -LiteralPath $file -Force; return Get-Package $id } }
+    $script:validatedPackages[$id]=$file
     return $file
 }
 function Read-Manifest([string]$file) {
@@ -177,71 +178,6 @@ function Test-ConfigCollision {
         $script:gameRoot = ''
     }
 }
-function Test-CegaCliHealth([string]$cli) {
-    $probe = New-Object Diagnostics.Process
-    try {
-        $probe.StartInfo.FileName = $cli
-        $probe.StartInfo.Arguments = 'doctor'
-        $probe.StartInfo.UseShellExecute = $false
-        $probe.StartInfo.CreateNoWindow = $true
-        $probe.StartInfo.RedirectStandardOutput = $true
-        $probe.StartInfo.RedirectStandardError = $true
-        $probe.StartInfo.EnvironmentVariables['DOTNET_DISABLE_GUI_ERRORS'] = '1'
-        if (!$probe.Start()) { return $false }
-        if (!$probe.WaitForExit(10000)) {
-            $probe.Kill()
-            Write-Host 'Проверка .NET не ответила за 10 секунд.'
-            return $false
-        }
-        return $probe.ExitCode -eq 0
-    } catch {
-        Write-Host ('Не удалось запустить проверку .NET: ' + $_.Exception.Message)
-        return $false
-    } finally { $probe.Dispose() }
-}
-function Initialize-CegaRuntime {
-    $specPath = Join-Path $base 'source\runtime.json'
-    if (!(Test-Path -LiteralPath $specPath -PathType Leaf)) { return $false }
-    $spec = Get-Content -LiteralPath $specPath -Raw -Encoding UTF8 | ConvertFrom-Json
-    $runtimeDirectory = Join-Path $env:LOCALAPPDATA ("CEGA Company\Runtime\" + $spec.version)
-    $marker = Join-Path $runtimeDirectory '.cega-runtime-ok'
-    $dotnet = Join-Path $runtimeDirectory 'dotnet.exe'
-    if ((Test-Path -LiteralPath $dotnet -PathType Leaf) -and (Test-Path -LiteralPath $marker -PathType Leaf) -and ((Get-Content -LiteralPath $marker -Raw).Trim() -eq $spec.sha512)) {
-        $env:DOTNET_ROOT = $runtimeDirectory
-        return $true
-    }
-    $temp = Join-Path ([IO.Path]::GetTempPath()) ("cega-runtime-" + [guid]::NewGuid().ToString('N') + '.zip')
-    $stage = Join-Path ([IO.Path]::GetTempPath()) ("cega-runtime-" + [guid]::NewGuid().ToString('N'))
-    try {
-        for ($attempt = 1; $attempt -le 2; $attempt++) {
-            try {
-                Write-Host "Скачивание .NET $($spec.version) с Microsoft. Попытка $attempt из 2."
-                Invoke-WebRequest -UseBasicParsing -Uri $spec.url -OutFile $temp -TimeoutSec 120
-                $hash = (Get-FileHash -LiteralPath $temp -Algorithm SHA512).Hash.ToLowerInvariant()
-                if ($hash -ne $spec.sha512) { throw "Runtime hash does not match the pinned value." }
-                break
-            } catch {
-                if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force }
-                if ($attempt -eq 2) { throw }
-                Start-Sleep -Seconds (2 * $attempt)
-            }
-        }
-        New-Item -ItemType Directory -Force -Path $stage | Out-Null
-        [IO.Compression.ZipFile]::ExtractToDirectory($temp, $stage)
-        if (Test-Path -LiteralPath $runtimeDirectory) { Remove-Item -LiteralPath $runtimeDirectory -Recurse -Force }
-        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $runtimeDirectory) | Out-Null
-        Move-Item -LiteralPath $stage -Destination $runtimeDirectory
-        Set-Content -LiteralPath $marker -Value $spec.sha512 -Encoding ASCII
-        $env:DOTNET_ROOT = $runtimeDirectory
-        return $true
-    } catch {
-        Write-Host ("Runtime не получен: " + $_.Exception.Message)
-        return $false
-    } finally {
-        if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force }
-        if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
-    }
-}
 function Enter-CegaInstallLock {
     New-Item -ItemType Directory -Force -Path $cache | Out-Null
     $lockPath = Join-Path $cache '.cega-install.lock'
@@ -262,72 +198,61 @@ function Enter-CegaInstallLock {
     }
 }
 function Invoke-CegaPackageDownload([string[]]$PackageIds) {
-    if ($env:CEGA_POWERSHELL_ONLY -eq '1') {
-        $script:downloadEngine = 'PowerShell'
-        Write-Host 'Download Engine : PowerShell'
-        return
-    }
+    $script:downloadEngine = 'PowerShell'
+    $script:validatedPackages = @{}
+    $script:extractedPackages = @{}
     $cli = Join-Path $base 'installer\CEGA.Cli.exe'
-    $ready = $false
-    if (Test-Path -LiteralPath $cli -PathType Leaf) {
-        Write-Host 'Проверка среды .NET для установщика…'
-        $previousRoot = $env:DOTNET_ROOT
-        if (Test-CegaCliHealth $cli) { $ready = $true }
-        else {
-            if ((Initialize-CegaRuntime) -and (Test-CegaCliHealth $cli)) { $ready = $true }
-            else { if ($null -eq $previousRoot) { Remove-Item Env:DOTNET_ROOT -ErrorAction SilentlyContinue } else { $env:DOTNET_ROOT = $previousRoot } }
-        }
-    }
-    if (!$ready) {
-        $script:downloadEngine = 'PowerShell'
-        Write-Host 'Download Engine : PowerShell'
-        if (Test-Path -LiteralPath $cli -PathType Leaf) { Write-Host 'C# CLI не запустился. Скачивание остаётся на прежнем коде. Проверка архива при ошибке C# не обходится.' }
-        else { Write-Host 'C# CLI нет в этой копии. Скачивание остаётся на прежнем коде.' }
+    if (!(Test-Path -LiteralPath $cli -PathType Leaf)) {
+        Write-Host 'Download Engine  : PowerShell'
         return
     }
     $operation = [guid]::NewGuid().ToString('N')
     $list = Join-Path $cache ("cega-download-" + $operation + '.txt')
     $extractList = $null
     try {
+        Write-Host 'Проверка установленной среды .NET (без скачивания)…'
+        $doctor = Invoke-CegaCliProcess $cli @('doctor') 10
+        if ($doctor.ExitCode -ne 0) { throw 'Среда .NET недоступна.' }
         $PackageIds | Set-Content -LiteralPath $list -Encoding UTF8
         $arguments = @('download', '--cache', $cache, '--list', $list, '--json', '--parent-lock')
         foreach ($readCache in $readCaches) { $arguments += @('--read-cache', $readCache) }
         Write-Host "Проверка кеша и скачивание пакетов Thunderstore ($($PackageIds.Count))…"
-        $output = & $cli @arguments
-        if ($LASTEXITCODE -ne 0) {
-            $reasons = @()
-            try {
-                $text = if ($output -is [array]) { $output -join "`n" } else { [string]$output }
-                $parsed = $text | ConvertFrom-Json
-                foreach ($item in @($parsed.results)) {
-                    if ($item.status -eq 'failed') { $reasons += ([string]$item.id + ': ' + [string]$item.error) }
-                }
-            } catch {}
-            if ($reasons.Count) { throw ("Не скачались пакеты:`n" + ($reasons -join "`n")) }
-            throw "C# download failed with exit $LASTEXITCODE. A second downloader will not continue."
-        }
-        $batch = $output | ConvertFrom-Json
-        if ($batch.engine -ne 'C#') { throw 'C# download returned an unexpected response.' }
+        $result = Invoke-CegaCliProcess $cli $arguments
+        if ($result.ExitCode -ne 0) { throw "C# download: код $($result.ExitCode)." }
+        $batch = $result.Output | ConvertFrom-Json
+        if ($batch.engine -ne 'C#') { throw 'Неожиданный ответ C# CLI.' }
+        $validated = @{}
         foreach ($item in @($batch.results)) {
-            if ($item.status -eq 'failed') { throw ("Package failed validation: " + $item.id + ": " + $item.error) }
-            $script:validatedPackages[[string]$item.id] = [string]$item.path
+            if ($item.status -eq 'failed') { throw ("Ошибка пакета " + $item.id) }
+            $validated[[string]$item.id] = [string]$item.path
         }
         foreach ($id in $PackageIds) {
-            if (!$script:validatedPackages.ContainsKey($id)) { throw "C# did not return a validated path for $id" }
+            if (!$validated.ContainsKey($id) -or !(Test-Path -LiteralPath $validated[$id] -PathType Leaf)) { throw "Нет проверенного пакета $id." }
         }
         $extractList = Join-Path $cache ("cega-extract-" + $operation + '.txt')
-        $lines = foreach ($item in @($batch.results)) { [string]$item.id + "`t" + [string]$item.path + "`t" + [string]$item.status + "`t" + [string]$item.sha256 }
+        $lines = foreach ($item in @($batch.results)) { [string]$item.id + [char]9 + [string]$item.path + [char]9 + [string]$item.status + [char]9 + [string]$item.sha256 }
         $lines | Set-Content -LiteralPath $extractList -Encoding UTF8
         Write-Host "Распаковка и проверка пакетов ($($PackageIds.Count))…"
-        $extracted = & $cli extract --cache $cache --list $extractList --json --parent-lock
-        if ($LASTEXITCODE -ne 0) { throw "C# extract failed with exit $LASTEXITCODE. A second extractor will not continue." }
-        $extractBatch = $extracted | ConvertFrom-Json
+        $result = Invoke-CegaCliProcess $cli @('extract', '--cache', $cache, '--list', $extractList, '--json', '--parent-lock')
+        if ($result.ExitCode -ne 0) { throw "C# extract: код $($result.ExitCode)." }
+        $extractBatch = $result.Output | ConvertFrom-Json
+        $extracted = @{}
         foreach ($item in @($extractBatch.results)) {
-            if ($item.status -eq 'failed') { throw ("Package extract failed: " + $item.id + ": " + $item.error) }
-            $script:extractedPackages[[string]$item.id] = [string]$item.path
+            if ($item.status -eq 'failed') { throw ("Ошибка распаковки " + $item.id) }
+            $extracted[[string]$item.id] = [string]$item.path
         }
+        foreach ($id in $PackageIds) {
+            if (!$extracted.ContainsKey($id) -or !(Test-Path -LiteralPath $extracted[$id] -PathType Container)) { throw "Нет распакованного пакета $id." }
+        }
+        $script:validatedPackages = $validated
+        $script:extractedPackages = $extracted
         $script:downloadEngine = 'C#'
-        Write-Host 'Download Engine : C#'
+        Write-Host 'Download Engine  : C#'
+    } catch {
+        if ($_.Exception.Message -like '*CEGA_CLI_STOP_FAILED*') { throw }
+        Write-Host ("C# недоступен: " + $_.Exception.Message) -ForegroundColor Yellow
+        Write-Host 'Переход на PowerShell. Уже скачанные пакеты остаются в кеше.'
+        Write-Host 'Download Engine  : PowerShell'
     } finally {
         foreach ($path in @($list, $extractList)) {
             if ($path -and (Test-Path -LiteralPath $path)) { Remove-Item -LiteralPath $path -Force }

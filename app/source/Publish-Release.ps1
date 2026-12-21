@@ -52,17 +52,15 @@ try {
         }
     }
     & (Join-Path $PSScriptRoot 'New-Release.ps1') -ReleaseRoot $ReleaseRoot -OutputDirectory $artifactDirectory
-    & (Join-Path $PSScriptRoot 'New-Release.ps1') -ReleaseRoot $ReleaseRoot -OutputDirectory $artifactDirectory -PowerShellOnly
     $dirty=@(& git status --porcelain)
     if ($dirty.Count) { throw 'Packaging regenerated tracked files. Review and commit them, then publish again.' }
     $tag='v'+$config.version
     $notes=Join-Path $artifactDirectory 'release-notes.md'
     [IO.File]::WriteAllText($notes,(Get-CegaReleaseNotes (Join-Path $ReleaseRoot 'CHANGELOG.md') $config.version),[Text.UTF8Encoding]::new($false))
     $zip=Join-Path $artifactDirectory $config.assetName
-    $powerShellZip=Join-Path $artifactDirectory 'CegaCompany-PowerShell.zip'
     & git push origin HEAD
     if ($LASTEXITCODE -ne 0) { throw 'Cannot publish the release commit to origin.' }
-    & gh release create $tag $zip ($zip+'.sha256') $powerShellZip ($powerShellZip+'.sha256') --repo $config.repository --target $commit --title ('Cega Company '+$config.version) --notes-file $notes --latest
+    & gh release create $tag $zip ($zip+'.sha256') --repo $config.repository --target $commit --title ('Cega Company '+$config.version) --notes-file $notes --latest
     if ($LASTEXITCODE -ne 0) { throw 'GitHub release publication failed.' }
     Show-CegaPackageCacheStatus $ReleaseRoot
     Write-Host 'ГОТОВО: релиз опубликован.' -ForegroundColor Green

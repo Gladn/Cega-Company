@@ -6,6 +6,8 @@ on:
       - app/version.json
       - installer/**
       - app/Build.ps1
+      - app/source/InstallerProcess.ps1
+      - app/tests/RuntimeBootstrap.Tests.ps1
       - app/tests/InstallLock.Tests.ps1
       - .github/workflows/installer.yml
   pull_request:
@@ -34,6 +36,9 @@ jobs:
       - name: PowerShell installer lock fixture
         shell: powershell
         run: ./app/tests/InstallLock.Tests.ps1
+      - name: Installer fallback fixture
+        shell: powershell
+        run: ./app/tests/RuntimeBootstrap.Tests.ps1
       - run: dotnet test installer/CEGA.Company.sln -c Release --nologo
       - run: dotnet publish installer/src/CEGA.Cli/CEGA.Cli.csproj -c Release -r win-x64 --self-contained false -p:UseAppHost=true -o artifacts/installer --nologo
       - run: artifacts/installer/CEGA.Cli.exe info --root . --json
