@@ -213,7 +213,8 @@ namespace CEGACompany
                 || name == "BodyCam.RecoveryExhausted" || name == "BodyCam.RecoveryCancelled" || name == "BodyCam.TargetChanged" || name == "Baboon.MovementResult" || name == "Carry.VisualReady"
                 || name == "Voice.ShelfAccepted" || name == "Voice.TransferCompleted" || name == "Voice.TransferFailed" || name == "Voice.TransferExpired" || name == "Voice.TransferCancelled"
                 || name == "Horror.Ended" || name == "Baboon.PaceResult" || name == "BodyCam.RecoveryFailed" || name == "BodyCam.RecoveryCompleted"
-                || name == "Voice.DuplicateRejected" || name == "Horror.VisibilityStatus" || name == "Horror.Ended";
+                || name == "Voice.DuplicateRejected" || name == "Horror.VisibilityStatus" || name == "Horror.Ended"
+                || name == "Bracken.Binding" || name == "Bracken.DragSample" || name == "Bracken.NetworkWarning";
         }
 
         static bool AllowedField(string key)
@@ -234,7 +235,9 @@ namespace CEGACompany
                 || key == "inputPeak" || key == "activeRms" || key == "sourceKind" || key == "readStatus" || key == "scaleVerified"
                 || key == "sampleCount" || key == "unavailableCount" || key == "belowCount" || key == "personality"
                 || key == "trigger" || key == "revision" || key == "terminal" || key == "effect"
-                || key == "previousState" || key == "currentState" || key == "policyVersion";
+                || key == "previousState" || key == "currentState" || key == "policyVersion"
+                || key == "playerRef" || key == "authority" || key == "bound" || key == "dead"
+                || key == "playerPos" || key == "brackenPos" || key == "distance" || key == "stackMatch" || key == "held";
         }
 
         static bool MoodField(string key)
@@ -291,11 +294,12 @@ namespace CEGACompany
                 || key.EndsWith("Decay", StringComparison.Ordinal) || key.EndsWith("Coverage", StringComparison.Ordinal)
                 || key.EndsWith("Raw", StringComparison.Ordinal) || key.EndsWith("Normalized", StringComparison.Ordinal)
                 || key == "samplingCoverage" || key == "sourceCoverage" || key == "totalCoverage"
-                || key == "requestedBoostDb" || key == "appliedBoostDb" || key == "inputPeak" || key == "activeRms";
+                || key == "requestedBoostDb" || key == "appliedBoostDb" || key == "inputPeak" || key == "activeRms" || key == "distance";
         }
 
         static bool IsBool(string key, string value)
         {
+            if (key == "bound" || key == "dead" || key == "stackMatch" || key == "held") return value == "true" || value == "false";
             if (key != "referenceVerified" && key != "headroomLimited" && key != "scaleVerified" && key != "terminal") return false;
             return value == "true" || value == "false";
         }

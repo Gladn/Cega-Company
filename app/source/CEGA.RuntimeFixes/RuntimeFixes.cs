@@ -32,7 +32,7 @@ namespace CEGACompany
         }
     }
 
-    [BepInPlugin(PluginId, "CEGA Runtime Fixes", "1.3.35")]
+    [BepInPlugin(PluginId, "CEGA Runtime Fixes", "1.3.36")]
     [BepInDependency("cega.company.earlystartup", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("LCBetterSaves", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("rectorado.JKConfig", BepInDependency.DependencyFlags.SoftDependency)]
@@ -43,6 +43,7 @@ namespace CEGACompany
     [BepInDependency("HQ_Team.LethalThingsReloaded.Internals", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("egeadam.MoreScreams", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("nomnomab.rollinggiant", BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency("Ovchinikov.SnatchinBracken.Main", BepInDependency.DependencyFlags.SoftDependency)]
     public sealed class RuntimeFixes : BaseUnityPlugin
     {
         internal const string PluginId = "cega.company.runtimefixes";
@@ -96,6 +97,9 @@ namespace CEGACompany
                 "Guard RollingGiant network state after disconnect.", RollingGiantDisconnectFix.Install);
             patches.Register("Diagnostics", "OwnershipWarnings",
                 "Log the caller of rejected network ownership operations.", harmony => OwnershipDiagnostics.Install(harmony), OwnershipDiagnostics.Shutdown);
+            patches.Register("Diagnostics", "BrackenBinding",
+                "Observe SnatchinBracken binding and movement without changing gameplay.",
+                harmony => BrackenDiagnostics.Install(harmony, Logger), BrackenDiagnostics.Shutdown);
         }
 
         private void OnDestroy()

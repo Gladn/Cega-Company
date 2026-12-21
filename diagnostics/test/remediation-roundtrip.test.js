@@ -84,9 +84,18 @@ test('a typed outcome survives the local API, SQLite and ZIP', async () => {
       assert.equal(detail.action, 'pause')
       assert.equal(JSON.stringify(detail).includes('76561198000000000'), false)
     } else {
+      const readDetail = (event) => typeof event.detail === 'string' ? JSON.parse(event.detail) : event.detail
+      const binding = saved.events.map(readDetail).find((detail) => detail && detail.operationId === 'b-42-1' && detail.stage === 'AddBindingsClientRpc')
+      const drag = saved.events.map(readDetail).find((detail) => detail && detail.operationId === 'b-42-1' && detail.stage === 'position_observed')
+      const warning = saved.events.map(readDetail).find((detail) => detail && detail.operationId === 'b-42-1' && detail.stage === 'network_transform')
+      assert.equal(binding.bound, true)
+      assert.equal(binding.held, false)
+      assert.equal(drag.distance, 1)
+      assert.equal(drag.playerPos, '1.0:-2.0:3.0')
+      assert.equal(warning.stackMatch, false)
+      assert.equal(warning.reasonCode, 'recent_unattributed')
       assert.equal(savedText.includes('price_mismatch'), true)
       assert.equal(savedText.includes('bait-1'), true)
-      const readDetail = (event) => typeof event.detail === 'string' ? JSON.parse(event.detail) : event.detail
       const memory = saved.events.map(readDetail).find((detail) => detail && detail.operationId === 'memory-7' && detail.reasonCode === 'readback')
       assert.equal(memory.action, 'crouch')
       assert.equal(memory.profileRevision, 12)

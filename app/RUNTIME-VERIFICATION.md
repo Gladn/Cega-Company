@@ -242,3 +242,13 @@ RV-STARTUP-01 / cleanup: player requested stopping experiments and removing test
 ## RV-COMPAT-SYMBIOSIS — Symbiosis
 
 На хосте и клиенте проверить использование вещей жуками-лутерами, освобождение гнезда и выпадение вещей после смерти. PASS: состояние совпадает у игроков, предметы доступны для подбора, нет повторных ошибок. Собрать LogOutput.log обоих игроков.
+
+## RV-COMPAT-BRACKEN — SnatchinBracken
+
+Архив 1.136 содержит 23 сессии хоста и клиентов. В нём есть клиентские предупреждения о серверном авторитете NetworkTransform. События привязки в отфильтрованную выгрузку не попали. Причинная связь с Бракеном не установлена.
+
+В SnatchinBracken 1.5.4 проверены точки PrepForBindingServerRpc, BindPlayerServerRpc, AddBindingsClientRpc, UnbindPlayerServerRpc, RemoveBindingsClientRpc и UpdatePosition. Последний напрямую меняет transform.position игрока. CEGA наблюдает вызовы и состояние словаря привязок. Игровая механика и RPC не изменены.
+
+При включённой пользователем отправке диагностики в ErrorsOnly сохраняются Bracken.Binding, Bracken.DragSample и Bracken.NetworkWarning. Снимок движения не чаще одного раза в две секунды на Бракена. Поля содержат локальные сетевые ID объектов, позиции, дистанцию, роль, состояние привязки и предмета. Эти ID не являются Steam ID. Предупреждение связывается по стеку только при наличии имени мода. При совпадении по времени оно помечено recent_unattributed.
+
+Проверка: хост и клиент записывают одну попытку захвата, движение, освобождение или смерть. Сопоставить op, stage, bound, authority и позиции. При ошибке приложить также LogOutput.log и Player.log обеих сторон. Отсутствие события или стека не доказывает причину. Runtime: WAITING_GAMEPLAY_LOGS.
