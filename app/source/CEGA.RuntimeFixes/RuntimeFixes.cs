@@ -32,7 +32,7 @@ namespace CEGACompany
         }
     }
 
-    [BepInPlugin(PluginId, "CEGA Runtime Fixes", "1.3.34")]
+    [BepInPlugin(PluginId, "CEGA Runtime Fixes", "1.3.35")]
     [BepInDependency("cega.company.earlystartup", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("LCBetterSaves", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("rectorado.JKConfig", BepInDependency.DependencyFlags.SoftDependency)]
@@ -42,6 +42,7 @@ namespace CEGACompany
     [BepInDependency("FlipMods.TooManyEmotes", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("HQ_Team.LethalThingsReloaded.Internals", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("egeadam.MoreScreams", BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency("nomnomab.rollinggiant", BepInDependency.DependencyFlags.SoftDependency)]
     public sealed class RuntimeFixes : BaseUnityPlugin
     {
         internal const string PluginId = "cega.company.runtimefixes";
@@ -91,6 +92,8 @@ namespace CEGACompany
                 "Validate player destinations in teleporter traps on the server.", harmony => PlayerTrapFix.Install(harmony, Logger));
             patches.Register("Audio", "DeathVoice",
                 "Guard MoreScreams audio transitions around death and disconnect.", DeathVoiceFix.Install);
+            patches.Register("Networking", "RollingGiantDisconnect",
+                "Guard RollingGiant network state after disconnect.", RollingGiantDisconnectFix.Install);
             patches.Register("Diagnostics", "OwnershipWarnings",
                 "Log the caller of rejected network ownership operations.", harmony => OwnershipDiagnostics.Install(harmony), OwnershipDiagnostics.Shutdown);
         }
