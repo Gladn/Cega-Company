@@ -142,6 +142,7 @@ namespace CEGACompany
                     string value = parts[i].Substring(eq + 1);
                     if (string.Equals(key, "op", StringComparison.Ordinal)) key = "operationId";
                     if (string.Equals(key, "act", StringComparison.Ordinal)) key = "action";
+                    if ((name.StartsWith("Mimic.Memory", StringComparison.Ordinal) || name == "Mimic.AILeaseResult") && key == "reason") key = "reasonCode";
                     if (seen.Contains(key)) return false;
                     seen.Add(key);
                     int dot = key.IndexOf('.');
@@ -176,6 +177,14 @@ namespace CEGACompany
             }
             json.Append('}');
             if (!wroteOp) return false;
+            if (name == "Mimic.MemorySelected" || name == "Mimic.AILeaseResult"
+                || (name == "Mimic.MemoryProfileStatus") || name == "Mimic.MemoryWindow")
+            {
+                if (!seen.Contains("stage")) return false;
+                if (name != "Mimic.MemoryWindow" && (!seen.Contains("donorRef") || !seen.Contains("profileRevision"))) return false;
+                if ((name == "Mimic.MemorySelected" || name == "Mimic.AILeaseResult")
+                    && (!seen.Contains("actorRef") || !seen.Contains("action") || !seen.Contains("reasonCode"))) return false;
+            }
             detail = json.ToString();
             return true;
         }
@@ -189,6 +198,8 @@ namespace CEGACompany
                 || name == "BodyCam.RecoverResult" || name == "BodyCam.ReceiverStatus" || name == "BodyCam.TargetResult"
                 || name == "BodyCam.BindingResult" || name == "BodyCam.TextureStatus"
                 || name == "Mimic.MemoryReleased" || name == "Mimic.MemoryApplied" || name == "Mimic.MemoryRejected"
+                || name == "Mimic.MemorySelected" || name == "Mimic.MemoryProfileStatus" || name == "Mimic.AILeaseResult"
+                || name == "Mimic.MemoryWindow"
                 || name == "Baboon.MoodChanged" || name == "Baboon.RouteResult" || name == "Baboon.VoiceWindow"
                 || name == "Uncanny.BaitPlayStarted" || name == "Uncanny.BaitRejected"
                 || name == "Uncanny.HallucinationRejected" || name == "Uncanny.HallucinationStarted"
@@ -207,6 +218,8 @@ namespace CEGACompany
         static bool AllowedField(string key)
         {
             return MoodField(key) || ClockField(key) || key == "operationId" || key == "stage" || key == "reason" || key == "peers"
+                || key == "reasonCode" || key == "donorRef" || key == "actorRef" || key == "profileRevision"
+                || key == "walkCount" || key == "runCount" || key == "crouchCount" || key == "stopCount" || key == "profileCount"
                 || key == "pack" || key == "price" || key == "profile" || key == "entity"
                 || key == "slot" || key == "texture" || key == "sound" || key == "level"
                 || key == "gate" || key == "attempts" || key == "complete" || key == "chunks"
@@ -307,7 +320,8 @@ namespace CEGACompany
             if (key != "attempts" && key != "pulses" && key != "chunks" && key != "peers" && key != "price" && key != "pack"
                 && key != "plannedPulses" && key != "actualPulses" && key != "completed" && key != "cancelled"
                 && key != "expired" && key != "poolCapacity" && key != "held" && key != "free"
-                && key != "packetEpoch" && key != "currentEpoch" && key != "revision"
+                && key != "packetEpoch" && key != "currentEpoch" && key != "revision" && key != "profileRevision"
+                && key != "walkCount" && key != "runCount" && key != "crouchCount" && key != "stopCount" && key != "profileCount"
                 && key != "previousState" && key != "currentState"
                 && key != "requestedBoostDb" && key != "appliedBoostDb"
                 && key != "sampleCount" && key != "unavailableCount" && key != "belowCount"

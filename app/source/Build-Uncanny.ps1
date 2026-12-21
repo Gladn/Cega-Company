@@ -16,5 +16,5 @@ $resources=@($audioNames | ForEach-Object {
     if (-not (Test-Path -LiteralPath $wav -PathType Leaf)) { throw "Missing horror resource: $wav" }
     '/resource:'+$wav+',CEGA.Horror.'+$_+'.wav'
 })
-& $compiler @resources /nologo /codepage:65001 /noconfig /nostdlib+ /target:library /optimize+ ('/out:'+(Join-Path $destination 'CEGAUncanny.dll')) ('/reference:'+(Join-Path $core 'BepInEx.dll')) ('/reference:'+(Join-Path $core '0Harmony.dll')) @references (Join-Path $folder 'HorrorScale.cs') (Join-Path $folder 'BaitRules.cs') (Join-Path $folder 'MimicMemory.cs') (Join-Path $folder 'UncannyStats.cs') (Join-Path $folder 'UncannyPlugin.cs') (Join-Path $folder 'PhantomVisual.cs')
+& $compiler @resources /nologo /codepage:65001 /noconfig /nostdlib+ /target:library /optimize+ ('/out:'+(Join-Path $destination 'CEGAUncanny.dll')) ('/reference:'+(Join-Path $core 'BepInEx.dll')) ('/reference:'+(Join-Path $core '0Harmony.dll')) @references (Join-Path $folder 'HorrorScale.cs') (Join-Path $folder 'BaitRules.cs') (Join-Path $folder 'MimicMemory.cs') (Join-Path $folder 'MemoryRoster.cs') (Join-Path $folder 'UncannyStats.cs') (Join-Path $folder 'UncannyPlugin.cs') (Join-Path $folder 'PhantomVisual.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Uncanny compilation failed.' }

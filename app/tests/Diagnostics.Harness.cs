@@ -20,6 +20,9 @@ static class DiagnosticsHarness
         if (DiagnosticsText.Outcome("CEGA outcome: Bad<Name op=x", out eventType, out detail)) Fail("unsafe outcome");
         if (DiagnosticsText.Outcome("CEGA outcome: Mimic.VoiceSelected op=76561198000000000 stage=selected", out eventType, out detail) && detail.IndexOf("7656") >= 0) Fail("steam id kept");
         if (!DiagnosticsText.Outcome("CEGA outcome: Mimic.MemoryApplied op=mem-1 stage=applied act=pause", out eventType, out detail) || detail.IndexOf("\"action\":\"pause\"") < 0) Fail("action alias");
+        if (DiagnosticsText.Outcome("CEGA outcome: Mimic.MemoryApplied op=mem-1 stage=applied reason=x reasonCode=y", out eventType, out detail)) Fail("memory alias conflict");
+        if (!DiagnosticsText.Outcome("CEGA outcome: Mimic.MemorySelected op=memory-7 stage=selected act=crouch reason=eligible donorRef=d-2 actorRef=a-3 profileRevision=12", out eventType, out detail)
+            || !detail.Contains("\"profileRevision\":12") || !detail.Contains("\"reasonCode\":\"eligible\"")) Fail("memory typed fields");
         if (!DiagnosticsText.Outcome("CEGA outcome: BodyCam.RecoverResult op=cam-42 stage=rendered reason=hdrp_callback trigger=death revision=7 terminal=true", out eventType, out detail) || detail.IndexOf("\"trigger\":\"death\"") < 0 || detail.IndexOf("\"revision\":7") < 0 || detail.IndexOf("\"terminal\":true") < 0) Fail("bodycam trigger dropped");
         if (!DiagnosticsText.Outcome("CEGA outcome: Baboon.VoiceWindow op=baboon-window stage=aggregate attempts=2 pack=1", out eventType, out detail) || detail.IndexOf("\"attempts\":2") < 0) Fail("numeric attempts");
         if (DiagnosticsText.Outcome("CEGA outcome: Mimic.VoiceSelected op=voice-1 op=voice-2 stage=selected", out eventType, out detail)) Fail("duplicate op");
@@ -128,6 +131,8 @@ static class DiagnosticsHarness
         DiagnosticsOutbox produced = new DiagnosticsOutbox(root, "session-000113", "peer-00001");
         produced.ProductVersion = "1.113";
         string[] lines = {
+            "CEGA outcome: Mimic.MemorySelected op=memory-7 stage=selected act=crouch reason=eligible donorRef=d-2 actorRef=a-3 profileRevision=12",
+            "CEGA outcome: Mimic.MemoryApplied op=memory-7 stage=applied act=crouch reason=readback donorRef=d-2 actorRef=a-3 profileRevision=12",
             "CEGA outcome: BodyCam.RecoverResult op=cam-42 stage=rendered reason=hdrp_callback trigger=death revision=7 terminal=true",
             "CEGA outcome: Horror.Started op=horror-r7-42 stage=started reason=audio effect=Footsteps sourceKind=footsteps plannedPulses=4 actualPulses=1",
             "CEGA outcome: Horror.Ended op=horror-r7-42 stage=ended reason=sequence_submitted effect=Footsteps sourceKind=footsteps plannedPulses=4 actualPulses=4",
