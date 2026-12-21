@@ -1,14 +1,16 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using BepInEx;
 using BepInEx.Configuration;
 using UnityEngine;
 using UnityEngine.Rendering;
 using GameNetcodeStuff;
+using HarmonyLib;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.bodycamspectator", "CEGA BodyCam", "2.0.3")]
+    [BepInPlugin("cega.company.bodycamspectator", "CEGA BodyCam", "2.0.4")]
     public sealed class SpectatorBodyCam : BaseUnityPlugin
     {
         private Camera feed;
@@ -34,6 +36,12 @@ namespace CEGACompany
         private Transform previousPose;
         private PlayerControllerB previousTarget;
         private string previousKind;
+        private EnemyAI previousEnemy;
+        private static SpectatorBodyCam active;
+        private Harmony cullingPatch;
+        private readonly List<Renderer> firstPersonObstructions = new List<Renderer>();
+        private readonly List<Renderer> hiddenForCull = new List<Renderer>();
+        private float nextObstructionScan;
         private void OnEnable() { RenderPipelineManager.endCameraRendering += OnRendered; }
         private void OnDisable() { RenderPipelineManager.endCameraRendering -= OnRendered; RestoreMonitor(); Release(); }
         private void OnRendered(ScriptableRenderContext context, Camera camera)
@@ -77,6 +85,8 @@ namespace CEGACompany
         private void ForgetRound()
         {
             previousTarget = null; previousPose = null; previousKind = null; selected = null;
+            previousEnemy = null;
+            firstPersonObstructions.Clear();
             stallRebuilds = 0; stallNoted = false;
         }
         private void Awake()
@@ -92,10 +102,100 @@ namespace CEGACompany
             originalWhenDisabled = Config.Bind("Display", "DisplayOriginalScreenWhenDisabled", true, "Restore original screen when disabled");
             brightness = Config.Bind("Display", "Brightness", 1f, "Display tint multiplier");
             mode = Config.Bind("Display", "VisualMode", "NightVision", "Natural or NightVision");
-            Logger.LogInfo("CEGA BodyCam 2.0.3: independent camera; no antenna or OpenBodyCams dependency.");
+            InstallFirstPersonCulling();
         }
+        private void InstallFirstPersonCulling()
+        {
+            Type hdrp = AccessTools.TypeByName("UnityEngine.Rendering.HighDefinition.HDRenderPipeline");
+            MethodInfo target = hdrp == null ? null : AccessTools.Method(hdrp, "TryCull");
+            ParameterInfo[] parameters = target == null ? null : target.GetParameters();
+            if (parameters == null || !target.IsStatic || parameters.Length == 0 || parameters[0].ParameterType != typeof(Camera))
+            {
+                Logger.LogWarning("CEGA BodyCam: HDRP culling hook unavailable.");
+                return;
+            }
+            cullingPatch = new Harmony("cega.company.bodycamspectator");
+            try
+            {
+                cullingPatch.Patch(target,
+                    prefix: new HarmonyMethod(typeof(SpectatorBodyCam), "BeforeFeedCull"),
+                    finalizer: new HarmonyMethod(typeof(SpectatorBodyCam), "AfterFeedCull"));
+                active = this;
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning("CEGA BodyCam: could not install HDRP culling hook. " + ex.Message);
+            }
+        }
+
+        private static void BeforeFeedCull(Camera __0, ref SpectatorBodyCam __state)
+        {
+            var camera = active;
+            if (camera == null || !camera.signal || __0 != camera.feed || camera.hiddenForCull.Count != 0) return;
+            __state = camera;
+            foreach (Renderer renderer in camera.firstPersonObstructions)
+            {
+                if (renderer == null || renderer.forceRenderingOff) continue;
+                camera.hiddenForCull.Add(renderer);
+                renderer.forceRenderingOff = true;
+            }
+        }
+
+        private static Exception AfterFeedCull(Exception __exception, SpectatorBodyCam __state)
+        {
+            if (__state != null) __state.RestoreFirstPersonRenderers();
+            return __exception;
+        }
+
+        private void RestoreFirstPersonRenderers()
+        {
+            foreach (Renderer renderer in hiddenForCull)
+                if (renderer != null) renderer.forceRenderingOff = false;
+            hiddenForCull.Clear();
+        }
+
+        private void AddObstruction(Renderer renderer)
+        {
+            if (renderer != null && !firstPersonObstructions.Contains(renderer)) firstPersonObstructions.Add(renderer);
+        }
+
+        private void AddHeadRenderers(Transform root)
+        {
+            if (root == null) return;
+            foreach (Renderer renderer in root.GetComponentsInChildren<Renderer>(true)) AddObstruction(renderer);
+        }
+
+        private void RefreshObstructions(PlayerControllerB player, EnemyAI enemy)
+        {
+            firstPersonObstructions.Clear();
+            if (!player.isPlayerDead)
+            {
+                AddObstruction(player.thisPlayerModel);
+                AddObstruction(player.thisPlayerModelLOD1);
+                AddObstruction(player.thisPlayerModelLOD2);
+                AddHeadRenderers(player.playerGlobalHead);
+                AddHeadRenderers(player.headCostumeContainer);
+                AddHeadRenderers(player.headCostumeContainerLocal);
+                AddHeadRenderers(player.localVisor);
+            }
+            else if (enemy is MaskedPlayerEnemy)
+            {
+                var mimic = (MaskedPlayerEnemy)enemy;
+                AddObstruction(mimic.rendererLOD0);
+                AddObstruction(mimic.rendererLOD1);
+                AddObstruction(mimic.rendererLOD2);
+                AddHeadRenderers(mimic.headTransform);
+                if (mimic.maskTypes != null)
+                    foreach (GameObject mask in mimic.maskTypes)
+                        if (mask != null) AddHeadRenderers(mask.transform);
+                if (mimic.maskEyesGlow != null)
+                    foreach (Renderer renderer in mimic.maskEyesGlow) AddObstruction(renderer);
+            }
+        }
+
         private void Release()
         {
+            RestoreFirstPersonRenderers();
             if (feed != null) { feed.enabled = false; Destroy(feed.gameObject); }
             if (texture != null) { texture.Release(); Destroy(texture); }
             feed = null; texture = null; template = null; signal = false; frameReady = false; nextFrame = 0;
@@ -112,7 +212,13 @@ namespace CEGACompany
             if (screenMaterial != null) Destroy(screenMaterial);
             screen = null; screenMaterial = null; originalMaterial = null; ownedSlot = -1; materialApplied = false;
         }
-        private void OnDestroy() { RestoreMonitor(); Release(); }
+        private void OnDestroy()
+        {
+            if (active == this) active = null;
+            if (cullingPatch != null) cullingPatch.UnpatchSelf();
+            RestoreMonitor();
+            Release();
+        }
         private Color DisplayTint()
         {
             float b = Mathf.Clamp(brightness.Value, 0f, 1f);
@@ -196,25 +302,33 @@ namespace CEGACompany
                 Camera source = local.gameplayCamera;
                 if (source == null) return;
                 Transform pose = null;
+                EnemyAI redirectedEnemy = null;
                 string targetKind = "missing";
                 bool corpse = false;
                 if (!selected.isPlayerDead && selected.gameplayCamera != null)
                 { pose = selected.gameplayCamera.transform; targetKind = "player"; }
                 else if (selected.isPlayerDead && selected.redirectToEnemy != null && selected.redirectToEnemy.gameObject.activeInHierarchy)
                 {
+                    redirectedEnemy = selected.redirectToEnemy;
                     pose = selected.redirectToEnemy.eye;
                     if (pose == null) pose = selected.redirectToEnemy.transform;
                     targetKind = "redirected enemy";
                 }
                 else if (selected.deadBody != null && selected.deadBody.gameObject.activeInHierarchy)
                 { pose = selected.deadBody.transform; corpse = true; targetKind = "corpse"; }
-                if (previousTarget != selected || previousKind != targetKind || previousPose != pose)
+                if (previousTarget != selected || previousKind != targetKind || previousPose != pose || previousEnemy != redirectedEnemy)
                 {
                     previousTarget = selected; previousKind = targetKind; previousPose = pose;
+                    previousEnemy = redirectedEnemy; nextObstructionScan = 0f;
                     frameReady = false; lastRendered = Time.unscaledTime;
                     Logger.LogInfo("CEGA radar target: slot " + selected.playerClientId + " (" + targetKind + ")");
                 }
                 if (pose == null) { frameReady = false; return; }
+                if (Time.unscaledTime >= nextObstructionScan)
+                {
+                    nextObstructionScan = Time.unscaledTime + 1f;
+                    RefreshObstructions(selected, redirectedEnemy);
+                }
                 if (feed != null && Time.unscaledTime - lastRendered > 3f && Time.unscaledTime >= nextRepair)
                 {
                     if (SpectatorFeedWatchdog.ShouldRebuild(stallRebuilds))

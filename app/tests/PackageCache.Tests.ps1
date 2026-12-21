@@ -42,6 +42,7 @@ New-Item -ItemType Directory -Path $release | Out-Null
 Copy-Item -LiteralPath (Join-Path $ReleaseRoot 'version.json') -Destination $release
 Set-Content -LiteralPath (Join-Path $release 'MODS-LOCK.txt') -Value @((' '+$ids[0]+' '),$ids[1],'','Y4NGZ313-Y4NGZContent-1.1.1')
 $key=Get-CegaPackageCacheKey $ids
+$bases=@(Get-CegaPackageCacheBases)
 $script:uri=$null
 $script:answer=@{state='current';lockHash=$key}
 function Invoke-RestMethod {
@@ -51,7 +52,7 @@ function Invoke-RestMethod {
     return $script:answer
 }
 $ready=Show-CegaPackageCacheStatus $release 6>&1 | Out-String
-if ($script:uri -cne "https://cega-company.glladn.xyz/api/v1/package-cache/$key/status") { throw 'Console did not use the installation package key.' }
+if ($script:uri -cne "$($bases[0])/$key/status") { throw 'Console did not use the direct endpoint and installation package key.' }
 $script:answer=@{state='missing';lockHash=$key}
 $missing=Show-CegaPackageCacheStatus $release 6>&1 | Out-String
 $script:answer=@{state='mismatch';lockHash=$key}
@@ -64,7 +65,73 @@ if ($missing -ne $mismatch -or @($ready,$missing,$unavailable | Select-Object -U
 }
 $script:answer=@{state='current';version='9.99'}
 $latest=Show-CegaPackageCacheStatus 6>&1 | Out-String
-if ($script:uri -cne 'https://cega-company.glladn.xyz/api/v1/package-cache/latest/status' -or !$latest.Contains('9.99')) {
+if ($script:uri -cne "$($bases[0])/latest/status" -or !$latest.Contains('9.99')) {
     throw 'Console status did not show the latest release independent of the local installer version.'
 }
 Write-Host 'PASS: cache status distinguishes all three results without printing package keys.'
+
+$partial = Join-Path $fixture 'retry.zip.download'
+$testPassword = 'a' * 64
+$script:attempts = 0
+$script:exitCodes = @(28, 18, 0)
+$testUrl = 'https://example.invalid/package-cache.zip'
+function Invoke-FixtureCurl {
+    $configuration = @($input)
+    if ($configuration.Count -ne 1 -or $configuration[0] -ne ('header = "Authorization: Bearer ' + $testPassword + '"')) { throw 'Authentication was not supplied through stdin.' }
+    if ($args -notcontains '--continue-at' -or $args -notcontains '-' -or $args -notcontains $partial) { throw 'Retry did not reuse the partial file.' }
+    $length = if ([IO.File]::Exists($partial)) { (Get-Item -LiteralPath $partial).Length } else { 0 }
+    if ($length -ne $script:attempts) { throw 'A timed-out download lost the bytes already saved.' }
+    $code = $script:exitCodes[$script:attempts++]
+    if ($code -ne 22) { [IO.File]::AppendAllText($partial, '.') }
+    $global:LASTEXITCODE = $code
+}
+function Start-Sleep { param([int]$Seconds) }
+Receive-CegaPackageArchive 'Invoke-FixtureCurl' $testUrl $testPassword $partial
+if ($script:attempts -ne 3 -or (Get-Item -LiteralPath $partial).Length -ne 3) { throw 'Download did not retry and resume after transient failures.' }
+
+[IO.File]::Delete($partial)
+$script:attempts = 0
+$script:exitCodes = @(28, 28, 28, 28)
+$failure = $null
+try { Receive-CegaPackageArchive 'Invoke-FixtureCurl' $testUrl $testPassword $partial } catch { $failure = $_ }
+if ($null -eq $failure -or $failure.Exception.Message -notmatch 'curl 28' -or $script:attempts -ne 4 -or (Get-Item -LiteralPath $partial).Length -ne 4) {
+    throw 'Repeated timeouts did not stop after the retry budget and preserve the partial download.'
+}
+
+[IO.File]::Delete($partial)
+$script:attempts = 0
+$script:exitCodes = @(22)
+$failure = $null
+try { Receive-CegaPackageArchive 'Invoke-FixtureCurl' $testUrl $testPassword $partial } catch { $failure = $_ }
+if ($null -eq $failure -or $failure.Exception.Message -notmatch 'curl 22' -or $script:attempts -ne 1) {
+    throw 'A non-transient HTTP failure was retried.'
+}
+Write-Host 'PASS: transient errors resume, retries are bounded, and HTTP failures stop.'
+
+$fallbackCache = Join-Path $fixture 'fallback-cache'
+New-Item -ItemType Directory -Path $fallbackCache | Out-Null
+$fallbackPartial = Join-Path $fallbackCache ("cega-$key.zip.download")
+Copy-Item -LiteralPath $good -Destination $fallbackPartial
+$script:fixtureSha = (Get-FileHash -LiteralPath $good).Hash
+$script:checksumUrls = [Collections.Generic.List[string]]::new()
+function Invoke-WebRequest {
+    param([string]$Uri)
+    $script:checksumUrls.Add($Uri)
+    if ($script:checksumUrls.Count -eq 1) { throw 'Direct endpoint unavailable.' }
+    return @{Content="$script:fixtureSha  package-cache.zip"}
+}
+$previousPassword = $env:CEGA_CACHE_DOWNLOAD_PASSWORD
+try {
+    $env:CEGA_CACHE_DOWNLOAD_PASSWORD = $testPassword
+    Import-CegaPackageCache $fallbackCache $ids
+} finally {
+    $env:CEGA_CACHE_DOWNLOAD_PASSWORD = $previousPassword
+}
+if ($script:checksumUrls.Count -ne 2 -or
+    $script:checksumUrls[0] -cne "$($bases[0])/$key/package-cache.zip.sha256" -or
+    $script:checksumUrls[1] -cne "$($bases[1])/$key/package-cache.zip.sha256" -or
+    (Test-Path -LiteralPath $fallbackPartial) -or
+    !(Test-Path -LiteralPath (Join-Path $fallbackCache ($ids[0]+'.zip')) -PathType Leaf)) {
+    throw 'The fallback endpoint did not verify and import the saved archive.'
+}
+Write-Host 'PASS: direct API is tried first and the proxy verifies a saved archive when direct HTTPS is unavailable.'

@@ -1,4 +1,4 @@
-﻿# Реестр игровых проверок
+# Реестр игровых проверок
 
 Единственный реестр ожидающих журналов. Краткий симптом — в [KNOWN-ISSUES.md](KNOWN-ISSUES.md). Как снять архив — в [TESTING.md](TESTING.md).
 
@@ -16,10 +16,11 @@ Implementation: PARTIAL. Формула Intensity 0.75/0.25 остаётся д�
 fixture: PASS для порогов, hysteresis, AdjustedGap(30, fear=1)=24 и весов (`Uncanny.Tests.ps1`); telemetry: PARTIAL, отдельные Fear.StateChanged / Horror.EffectResult в outbox не добавлялись; runtime: WAITING_GAMEPLAY_LOGS. Слышимость и видимость эффектов не подтверждены. Бюджет 0.2 мс не измерялся.
 
 ### RV-VOICE-01 — Мимик выбирает и запускает общую фразу
+В журнале 1.126 клиента были отказы передачи полки и только локальное воспроизведение у обычных мобов. Голосовые блоки примерно по 3 КБ превышали стандартный нефрагментированный лимит NGO 1296 байт. В 1.127 используется ReliableFragmentedSequenced. Общая реплика обычных мобов привязана к сетевому объекту, как и у мимиков. Проверить хоста и клиента в одном лобби, включая `Voice.ShelfAccepted`, общий `op` и слышимость записи другого игрока. Runtime: WAITING_GAMEPLAY_LOGS.
 Связанные ID: STAB-09, RT-12, GAME-11
 Приоритет: P1
 Происхождение: RUNTIME_PENDING
-Implementation: CODE_FIXED; fixture: PASS (разбор строки outcome); telemetry: PARTIAL; runtime: WAITING_GAMEPLAY_LOGS
+Implementation: CODE_FIXED (локальный образец без библиотеки не стартует; `Mimic.VoiceSent` после доставки всех фрагментов); fixture: PASS (разбор строки outcome); telemetry: PARTIAL; runtime: WAITING_GAMEPLAY_LOGS
 Симптом: выбор записи логировался текстом BepInEx и не доказывал цепочку хост → клиент → Play.
 Ожидание: playback kind=3 идёт пакетом версии 2, и каждый фрагмент несёт тот же `PlaybackOp`. Версия 1 kind=3 отклоняется. Хост пишет `Mimic.VoiceQueued` только для допущенных peer, а `Mimic.VoiceSent` — когда насос подал все фрагменты этой передачи. Клиент пишет `Mimic.VoiceReceived` и `Mimic.VoicePlayStarted` с тем же `op=voice-N`. Общей паузы между существами нет: каждое ждёт свой интервал. Если в пределах 30 м никого нет, фраза не начинается и запись библиотеки не тратится.
 Условие: живой мимик, общая фраза, отправка логов включена.
@@ -31,7 +32,7 @@ INSUFFICIENT_EVIDENCE: мимик молчал или архив без `CEGA ou
 
 ### RV-VOICE-02 — Полка голоса и обрыв клиента
 Связанные ID: GAME-11, RT-12
-Implementation: CODE_FIXED (одна очередь, CancelPeer/CancelAll, не больше 4 пакетов за проход, 256 фрагментов); fixture: PASS (`VoiceTransfer.Tests.ps1`); telemetry: PARTIAL; runtime: WAITING_GAMEPLAY_LOGS
+Implementation: CODE_FIXED (одна очередь, CancelPeer/CancelAll, не больше 4 пакетов за проход, 256 фрагментов, полка сдаётся после 4 отказов); fixture: PASS (`VoiceTransfer.Tests.ps1`); telemetry: PARTIAL; runtime: WAITING_GAMEPLAY_LOGS
 Условие: несколько игроков, затем выход одного во время передачи.
 PASS: sent завершается или обрыв не копит очередь без предела.
 FAIL: очередь растёт после отключения.
@@ -66,7 +67,7 @@ FAIL: второй spawned на тот же id.
 Ручное: подобрали ли предмет. Лог подбор не доказывает, если никто не поднимал.
 
 ### RV-VOICE-03 — Профили речи
-Implementation: CODE_FIXED для таблицы профилей и запрета Silent/неподтверждённого Stealth; fixture: PASS (`VoicePolicy.Tests.ps1`); telemetry: PARTIAL; runtime: WAITING_GAMEPLAY_LOGS
+Implementation: CODE_FIXED для таблицы профилей, запрета Silent/неподтверждённого Stealth и раздельных интервалов; fixture: PASS (`VoicePolicy.Tests.ps1`, `VoiceCodec.Tests.ps1` для версии протокола и повторного подключения); telemetry: PARTIAL; runtime: WAITING_GAMEPLAY_LOGS
 Known ставится только если обязательные поля типа прочитаны. Отсутствующее поле не превращается в false или 0. Stealth молчит, если аренда приманки неизвестна. Индивидуальный интервал берётся из профиля, общая пауза остаётся отдельной. HORROR-08 не менялся.
 
 ### RV-HORROR-01 — Галлюцинация
@@ -85,8 +86,9 @@ Implementation: PARTIAL (обычное мяуканье только из `nois
 
 ### RV-BABOON-01 — Страх от крика
 Связанные ID: GAME-09, RT-08
-Implementation: CODE_FIXED; fixture: PASS (`Baboon.Tests.ps1`); telemetry: PARTIAL (`Baboon.MoodChanged`); runtime: WAITING_GAMEPLAY_LOGS
-PASS: смена stage после крика и возврат после тишины. Рация не должна менять stage.
+Implementation: CODE_FIXED; fixture: PASS (`Baboon.Tests.ps1`); telemetry: PARTIAL (переходы есть, допуск голоса и фактический отход не подтверждаются); runtime: WAITING_GAMEPLAY_LOGS
+Повторная атака одиночного моба: INSUFFICIENT_EVIDENCE. [Матрица и требования к диагностике](specs/BABOON_VOICE_RUNTIME_VERIFICATION.md).
+PASS: коррелированный сигнал, ожидаемый переход и наблюдаемый отход при достижении порога. После тишины страх спадает, а рация не меняет stage.
 Ручное: выглядит ли отход правдоподобно. Координаты в лог не пишутся.
 
 ### RV-NAV-01 — Нечитаемая сетка
@@ -102,9 +104,15 @@ PASS: хост и клиент одного лобби сходятся по о�
 FAIL: расхождение в одном раунде. Разные этапы реестра не сравнивать.
 
 ### RV-CAM-01 — Правый монитор
+Симптом 1.123: лицо игрока или передняя часть маски закрывают обзор на мониторе. В 1.124 CEGA BodyCam скрывает внешнюю модель и детали головы цели только внутри HDRP TryCull для камеры монитора и восстанавливает свойства рендереров при выходе из метода. PASS: на мониторе виден мир глазами выбранного игрока или мимика, при переключении цели изображение обновляется, голова и экипировка обеих целей видны другим игрокам. Картинка в лобби ещё не проверена.
 Связанные ID: LOGRUN-08, RT-11
 Implementation: PARTIAL (ревизия цели меняется при смене игрока, actual target, attachment или режима, а не только instance id; выбранный радаром игрок сохраняется и после смерти; ожидание кадра отменяется как `superseded`, если ревизия сменилась; здоровье кадра и подтверждение recovery разделены; материал и текстура дают разные причины; `trigger`, `revision` и `terminal` остаются в detail). Отказ 1.114 `texture_mismatch` после смерти не стирается. fixture: PASS для ревизии, отмены, бюджета и раздельного pass (`BodyCam.Tests.ps1`); сквозной `cam-42` с trigger доходит до локального ZIP. telemetry: PARTIAL; runtime: WAITING_GAMEPLAY_LOGS
 `hdrp_callback` не доказывает ненулевые пиксели. Сборка 1.115 по-прежнему откатывает освещение по первому снимку. Соседний кадр Cull/Begin допустим, скачок больше одного кадра отвергается. `ManualCameraRenderer.LateUpdate` не патчится. BetterMonitors по-прежнему не перепривязывает монитор CEGA. Игровая картинка после смерти не принята.
+
+### RV-LIGHT-01 — Полностью чёрный комплекс
+Implementation: MITIGATED (в профиле Contracted 1.0.8 выключен Blackout Audit); runtime: WAITING_GAMEPLAY_LOGS.
+Доказательство: в журнале Experimentation, Level1Flow, Contracted отключил 59 светильников и NightVision игроков. Короткие включения совпадают с событиями `Blackout ambient surge pulsed`. Активное задание на скриншоте — «Проверка отключения».
+PASS: после установки 1.124 и создания лобби хост видит `[Blackout Audit] Enabled = false` в эффективной конфигурации, задание не выбирается, остальные контракты выполняются. Хост и клиент проверяют освещение на новой высадке. FAIL: задание снова выбирается либо комплекс остаётся чёрным без событий Blackout Audit — снять журналы обоих игроков.
 
 ### RV-API-01 — Живой архив
 Связанные ID: GAME-10, LOGRUN-07
@@ -148,7 +156,7 @@ runtime: INSUFFICIENT_EVIDENCE
 
 ### RV-COMPAT-TEXT — Русский текст
 runtime: NEEDS_MANUAL_OBSERVATION
-Динамические фразы и текстуры. NO SURVIVORS: исходный спрайт должен остаться без CegaStamp; при гибели всей команды и повторном отчёте не должно быть русской дублирующей надписи. Остальные подписи отчёта сохраняются. Требуется сборка CEGARussianFont и визуальная проверка владельцем; скриншот до исправления показывает наложение, после исправления данных нет.
+Динамические фразы и текстуры. Experimentation: проверить строку CONDITIONS при посадке с погодой Gusty и Clear; остальные описания лун проверять отдельно. Open и Close: проверить открытие и закрытие шкафа с обычной и переназначенной клавишей; английский остаток или потеря клавиши — fail. Change: проверить подсказки стойки костюмов; действие переводится, название костюма сохраняется без изменений. Use lever: проверить подсказку рычага с обычной и переназначенной клавишей; английский остаток или потеря клавиши — fail. Start ship и Land ship: проверить подсказки рычага при взлёте и посадке, включая переназначенную клавишу; английский остаток или потеря клавиши — fail. Power button и Send voice: проверить подсказки рации при включении, выключении и передаче голоса, включая переназначенные клавиши. Use horn: проверить подсказки гудков в HUD и сохранение назначенной клавиши; варианты airhorn, clown horn и loud horn дополнительно покрыты fixture. Use key: проверить подсказку на двери и в HUD с ключом, включая пробелы в скобках и сохранение назначенной клавиши. Switch lights: проверить русскую подсказку выключателя корабля до и после переключения, включая назначенную клавишу; английская подсказка или потеря клавиши — fail. Pet cat и was left behind: проверить подсказку с назначенной клавишей и системное сообщение с именем игрока; английский остаток или потеря имени/клавиши — fail. Нужен скриншот владельца после обновления словаря. NO SURVIVORS: исходный спрайт должен остаться без CegaStamp; при гибели всей команды и повторном отчёте не должно быть русской дублирующей надписи. Остальные подписи отчёта сохраняются. Требуется сборка CEGARussianFont и визуальная проверка владельцем; скриншот до исправления показывает наложение, после исправления данных нет.
 
 ### RV-COMPAT-SLENDER — Слендермен
 runtime: DISABLED_BY_DESIGN для естественного спавна; WAITING_GAMEPLAY_LOGS для листков.
@@ -166,3 +174,71 @@ runtime: INSUFFICIENT_EVIDENCE
 На текущей сборке не воспроизведено. Патч не ставился.
 
 История: карточки открыты 15.12.2026 по коду после v1.112 и по старым журналам 1.86–1.105. Игровой прогон 1.112 не выполнялся.
+
+### RV-STARTUP-01 — Автоматический выбор Online
+Implementation: PARTIAL; fixture: NOT_RUN; telemetry: local BepInEx; runtime: WAITING_GAMEPLAY_LOGS.
+Симптом: экран выбора остаётся после PR #88. Точная причина не подтверждена. Эксперимент 1.3.15: после стабильности активной кнопки вызывается ChooseLaunchOption(true) напрямую, без UnityEvent; ожидание 120 секунд, наблюдение исчезновения кнопки 20 секунд. Готовность LethalLevelLoader и фактическое главное меню не подтверждены. Компиляция и fixture не выполнены. Тестовая копия игры готовится отдельно от Steam; запуск копии и общие сохранения не проверены. При неоднозначности сохраняет ручной выбор.
+PASS: холодный запуск с AutoSelectOnline=true переходит в главное меню без ввода; Steam-лобби работает. При false ручное меню сохраняется.
+Наблюдение игрока 1.3.15: экран исчезает самостоятельно спустя несколько секунд, слышен щелчок. Режим и источник звука не подтверждены. Эксперимент 1.3.16: CanvasGroup.alpha=0 на ограниченном общем контейнере двух кнопок, восстановление при завершении/ошибке/ручном выборе. Лог фиксирует кадры применения и восстановления, но не число фактически отрисованных кадров. Игрок подтвердил для 1.3.16 отсутствие кнопок Online/LAN, но видимость заголовка «Режим запуска». 1.3.17 дополнительно подавляет отрисовку точного текста заголовка в pre-init сцене, восстанавливая исходный cull при выходе из автоматического выбора. Игрок подтвердил исправление стартового экрана в 1.3.17 и сообщил о длительной загрузке. Отдельная проверка Steam-лобби, ручного fallback и свежий журнал отсутствуют. Звук не изменён. Сборка и fixture не выполнены.
+FAIL: экран виден хотя бы один кадр, выбран LAN, повторная инициализация или ошибка. Нужен LogOutput.log с Startup.AutoSelectOnline и версия DLL. Ручное: проверить отсутствие видимого промежуточного экрана.
+
+1.3.18: экспериментальный CEGA overlay с текстовым логотипом и неопределённым индикатором, стартует из lifecycle PreInitSceneScript, закрывается при ручном выборе, ошибке, shutdown, таймауте 145 с или обнаружении интерактивной кнопки в MainMenu после выбора Online. Это эвристика, не доказательство полной готовности. Ранний Unity splash не заменён. PASS: игрок видит CEGA вместо чёрного экрана, затем доступное меню без дополнительного ожидания; FAIL: перекрытие меню, зависание, недоступный fallback. Локальный лог Startup.Splash shown/closed с причиной. Компиляция, fixture и игровая проверка не выполнены.
+
+1.3.19: игрок подтвердил работу загрузочной заставки 1.3.18, но видел Unity, Zeekerss и Warning. Overlay теперь создаётся при установке AutoSelectOnline, использует оригинальную текстуру Branding.logo при её доступности, иначе сохраняет текстовый fallback. Вступительные экраны визуально перекрываются, их таймеры и логика не изменены. Unity splash до BepInEx не изменён. PASS: оригинальный баннер виден, Zeekerss/Warning не видны, меню доступно; FAIL: лишние экраны, текстовый fallback при доступном ресурсе или зависание. Компиляция и fixture не выполнены.
+
+1.3.20: игрок подтвердил работу 1.3.19, замечание — слишком крупный логотип. Исправление: отдельный верхний контейнер шириной 68% экрана, высотой 24% и верхним отступом 12 единиц Canvas; AspectRatioFitter ограничен этим контейнером, не всем экраном. Размеры приближены к MainMenuLogoLayout, точное совпадение не подтверждено. Индикатор и выбор Online не изменены. PASS: баннер сверху, без растяжения, загрузка и переход сохранены. FAIL: полноэкранный баннер, обрезка или регрессия запуска. Компиляция и fixture не выполнены.
+
+1.3.21: игрок отклонил 1.3.20 (вступительные экраны вернулись, баннер слишком мал). Контроллер восстановлен из подтверждённого 1.3.19, заменён только AspectRatioFitter на явное верхнее позиционирование с ограничением ширины 48% и высоты 36% Canvas, сохранением пропорций и перерасчётом при изменении размеров. Точное совпадение с меню не доказано; причина возврата вступительных экранов не установлена. Компиляция и fixture не выполнены.
+
+RV-STARTUP-01, 1.3.22: скриншоты игрока показывают ширину видимого баннера 39% вместо 53,5%, высоту 33% вместо 46%. Увеличены ограничения прямоугольника до 66% ширины и 50% высоты с учётом прозрачных полей PNG; отступ 3,8%. Загрузка текстуры отложена до Update, чтобы ошибка брендинга не уничтожала overlay; максимальный sortingOrder, диагностика кадра и сцены создания. Причина появления intro не доказана. PASS: Zeekerss/Warning не видны, баннер совпадает с меню, переход без задержки; Unity splash допускается. FAIL: возврат intro, скачок размера, зависание. Цвет и точное совпадение не подтверждены. Компиляция и fixture не выполнены.
+
+RV-STARTUP-01, 1.3.23: игрок принял геометрию 1.3.22, но отметил оранжевый оттенок и оставшиеся intro. Экспериментальный tint RawImage (1, 0.08, 0.35, 1), без изменения PNG, геометрии, меню или таймеров. Причина цветового отличия не установлена. PASS: визуальное совпадение красного оттенка, без регрессии размера/загрузки; FAIL: заметное отличие или регрессия. Лог tint/colorSpace. Intro остаётся открытой задачей. Компиляция и fixture не выполнены.
+
+RV-STARTUP-01, 1.3.24: оформление 1.3.23 принято игроком. Отдельный BepInEx plugin EarlyStartup в той же DLL без зависимостей от gameplay mods читает существующий AutoSelectOnline и создаёт overlay раньше RuntimeFixes; RuntimeFixes зависит от EarlyStartup. Геометрия, цвет и индикатор не изменены. Это попытка раннего визуального перекрытия, не удаление штатных intro или их таймеров. Порядок относительно остальных plugins не гарантирован. PASS: Zeekerss/Warning не видны, меню доступно, false сохраняет ручной режим. FAIL: intro видны, overlay зависает или ручной режим перекрыт. Unity splash допускается. Нужен свежий LogOutput.log с early bootstrap, shown, closed. Компиляция и fixture не выполнены.
+
+RV-STARTUP-01, 1.3.25: игрок подтвердил сохранение intro в 1.3.24. Экспериментальное WinForms окно в PR-only launcher до запуска копии игры, передача после WaitForEndOfFrame в InitSceneLaunchOptions с готовой текстурой, закрытие при terminal log, Escape, выходе процесса или 145s. Не доказано отображение поверх exclusive fullscreen; штатные intro и таймеры не удалены. PASS: intro не видны, переход без заметного скачка, меню доступно; FAIL: окно перекрывает меню, intro видны, зависание. Компиляция, fixture и Windows runtime не выполнены. Не готово к merge.
+
+RV-STARTUP-01 / 1.3.26: player reports flashing external splash, original logos, then internal splash in 1.3.25. Remove external WinForms window and render handoff; retain Unity splash geometry and tint. Intro suppression remains unresolved pending actual startup scene/assembly evidence. Static removal check only; compile and fixture not executed. Not ready to merge.
+
+RV-STARTUP-01 / 1.3.27: PR-only launcher applies exact SHA-256 guarded native PlayerSettings splash candidate to a fresh physical game copy; three entries reduced to one, photosensitivity warning printed before launch. Candidate bytes verified offline in Python; PowerShell, compilation, repeated fixture and Unity runtime not verified. PASS: developer logo and original warning absent, CEGA appearance unchanged, menu available. FAIL: startup failure, unexpected logos, flicker or menu regression. Collect isolated LogOutput.log and Player.log on failure. No production integration or merge approval.
+
+RV-STARTUP-01 / 1.3.28: игрок подтвердил отсутствие Zeekerss и Warning в 1.3.27, но остался чёрный экран. Добавлены ограниченные Startup.Timing события first_update, first_canvas_callback, native_finished_observed, first_end_of_frame с elapsedMs и frame. Это наблюдение managed lifecycle, не доказательство видимости или ускорения. Бинарный патч, оформление и Online неизменны. PASS диагностики: события доступны в новом LogOutput.log, меню и оформление без регрессии. FAIL: ошибка запуска, возврат intro, зависание или отсутствие диагностических событий. Нужен также Player.log и измерение чёрного экрана игроком. Компиляция и fixture не выполнены; сокращение задержки не реализовано.
+
+RV-STARTUP-01 / 1.3.29: эксперимент только в изолированном профиле: проверенные SHA256 исходных Unity ресурсов, Sprite 3412 / Texture2D 48, BC1 424x424, замена 89888 байт resS по смещению 8274480; PlayerSettings сохраняет Unity и добавляет CEGA вместо Zeekerss, запрошенная длительность 45 секунд (возможен clamp Unity). Warning исключена, предупреждение в консоли сохранено. Canvas и Online неизменны. PASS: CEGA видна после Unity без чёрного промежутка или мерцания, меню доступно; FAIL: регрессия, чёрный экран, неверная текстура или ошибка. Нужны Player.log, LogOutput.log и наблюдение игрока. SHA256 кандидата PlayerSettings проверен Python; PowerShell, BC1 C# компиляция, fixture и runtime не проверены. Не является ускорением загрузки и не готово к merge.
+
+RV-STARTUP-01 / 1.3.30: игрок подтвердил нативный CEGA и короткую допустимую паузу, но отметил различие качества, цвета и положения. Изолированный эксперимент RGBA32 2048x2048, append 16 MiB, исходные stream bytes сохранены, Texture2D и Sprite metadata SHA256 проверены Python; физическая геометрия Sprite сохранена, цветовая коррекция эмпирическая. Верхнее позиционирование не реализовано; Canvas/menu/Online unchanged. PASS: native logo sharper, color closer, no startup regression; FAIL: missing logo, corruption, delay or menu regression. Compile, PowerShell fixture and runtime pending; not merge-ready.
+
+RV-STARTUP-01 / 1.3.31: игрок подтвердил улучшение качества 1.3.30, просит убрать fade/black gap. Managed banner begins centered at approximate native width 43.6% (height cap), holds 150 ms after first branding end-of-frame, eases to existing top layout over 650 ms without alpha animation. Native RGBA and PlayerSettings unchanged; native fade and black gap not fixed. PASS: no abrupt managed geometry jump, no menu regression; record remaining fade/gap separately. Collect Player.log and LogOutput.log first_branding_end_of_frame. Compilation/fixture/runtime pending.
+
+RV-STARTUP-01 / 1.3.32: игрок наблюдал центр, fade, повтор центра, загрузку в 1.3.31. Удалена промежуточная анимация; после первого branded end-of-frame, если native splash ещё активна, запрашивается StopImmediate однократно. Если уже завершена, лог native_handoff_already_finished; иначе native_handoff_stop_requested (не доказательство видимости). Native PlayerSettings, RGBA, menu, Online unchanged. PASS: no fade/black gap and no repeated logo; FAIL: gap/fade or regression. Collect Player.log and LogOutput.log. Native positioning not solved; compile and fixture not run, runtime pending.
+
+RV-STARTUP-01 / 1.3.33: log 1.3.31 shows native_finished_observed at first Update, 1.980 s before first_branding_end_of_frame. Controlled duration experiment 120 s instead of 45 s, exact candidate SHA256 reproduced from original binary in Python; early Awake native state logged, existing one-shot StopImmediate retained. Unity may clamp duration or defer managed frames; no guarantee of eliminating fade, may increase startup time. PASS: no fade/gap, no increased startup delay, menu accessible. FAIL: already_finished, increased delay, fade/gap or regression. Collect Player.log and LogOutput.log. Compile/fixture/runtime not verified. No release.
+
+RV-STARTUP-01 / 1.3.34: игрок подтвердил улучшение 1.3.33, просит поднять начальный логотип. Native RGBA encoder shifts artwork upward by min(available top padding, 18% of texture height), preserving scale, color and sprite metadata. Duration and managed handoff unchanged. PASS: native logo higher without clipping, transition no worse, menu accessible. FAIL: clipping, wrong position, fade regression or startup error. Exact screen alignment unverified; compile/fixture/runtime pending. Collect screenshot and logs.
+
+RV-STARTUP-01 / cleanup: player requested stopping experiments and removing test files before production. Removed RUN-STARTUP-TEST.cmd and app/Test-Startup.ps1. Managed startup code retained. Native PlayerSettings and RGBA patch existed only in removed test script (recoverable at d51d2de44f921ca9290de2f082388ba7c7eb9914); standard installer does not apply it. Production native splash parity remains blocked; no release or merge performed. Final 1.3.34 runtime acceptance and fixture checks not recorded.
+
+## RV-COMPAT-SHOP — Ёлка и подарки
+
+1.132: в журнале CEGA Christmas записываются совпадения ключевых слов и связи с глаголами, включая цену и признак unlockable. Проверка выполняется один раз после появления терминала. Число связей не подтверждает успешную покупку.
+
+Ожидается WAITING_GAMEPLAY_LOGS. На хосте и клиенте ввести chr, red, blue, yellow, tall, купить ёлку и подарок, дождаться доставки и проверить сохранение после перезапуска. PASS: нужные предметы доступны, цена 10, доставка и сохранение работают у обоих. FAIL: неверный предмет, цена, отсутствие команды или доставки. Собрать LogOutput.log обоих игроков, особенно строки Christmas shop.
+## RV-COMPAT-CODEREBIRTH — CodeRebirth
+
+1.6.9 использует стабильную DawnLib. Ссылки DLL на неё проверены статически. Пакет deprecated, заявлен для v80. Статус WAITING_GAMEPLAY_LOGS. На v81 проверить подключение хоста и клиента, регистрацию луны, предметов и врагов, появление погоды и повторную загрузку сохранения. PASS: контент совпадает, подключение и сохранение работают. FAIL: ошибки загрузки, сетевые исключения или расхождение контента. Собрать LogOutput.log обоих игроков. Версии 1.6.10–1.6.11 требуют конфликтующую DawnLibExperimental.
+
+## RV-COMPAT-ARACHNID-JETPACK
+
+Статически найдены общие цели SandSpiderAI и JetpackItem у новых и существующих модов. Игровая проверка ожидается. На хосте и клиенте проверить паутину и коконы, столкновение с пауком, полёт, посадку и сигнал ранца с улучшениями LGU. PASS: управление и состояние совпадают у игроков, нет повторных исключений Harmony. FAIL: зависание, ложная смерть или рассинхронизация. Собрать LogOutput.log обоих игроков.
+
+## RV-COMPAT-SCOPHOBIA — Scopophobia
+
+Проверить на хосте и клиенте появление картины, реакцию SCP-096 на взгляд, выбор цели, повторный вход и смену камеры. Проверить регистрацию причины смерти и отсутствие повторных сетевых ошибок. Отдельно проверить killbind. PASS: цель и поведение совпадают у обоих игроков. Собрать LogOutput.log обоих игроков.
+
+## RV-COMPAT-FLASH-SCRAP — Фонарики и лом
+
+На хосте и клиенте проверить разряд и заряд фонарика, яркость у другого игрока и фонари на шлеме. Проверить появление, сканирование, подбор, продажу и сохранение предметов ImmersiveScrap. PASS: яркость и стоимость совпадают, предметы сохраняются, повторных ошибок нет. Собрать LogOutput.log обоих игроков.
+
+## RV-COMPAT-SYMBIOSIS — Symbiosis
+
+На хосте и клиенте проверить использование вещей жуками-лутерами, освобождение гнезда и выпадение вещей после смерти. PASS: состояние совпадает у игроков, предметы доступны для подбора, нет повторных ошибок. Собрать LogOutput.log обоих игроков.

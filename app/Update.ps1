@@ -1,5 +1,63 @@
 ﻿. (Join-Path $PSScriptRoot 'Common.ps1')
 
+function Convert-CegaGitHubRelease($Config, $Release) {
+    if (!$Release -or $Release.draft -or $Release.prerelease) { return $null }
+    $tag = [string]$Release.tag_name
+    $version = $tag -replace '^v',''
+    if ($version -notmatch '^\d+\.\d{2,}(\.\d+)?$') { return $null }
+    $zipName = 'CegaCompany.zip'
+    $hashName = 'CegaCompany.zip.sha256'
+    if ($env:CEGA_POWERSHELL_ONLY -eq '1') {
+        $powerShellZip = @($Release.assets | Where-Object { $_.name -eq 'CegaCompany-PowerShell.zip' })
+        $powerShellHash = @($Release.assets | Where-Object { $_.name -eq 'CegaCompany-PowerShell.zip.sha256' })
+        if ($powerShellZip.Count -eq 1 -and $powerShellHash.Count -eq 1) {
+            $zipName = 'CegaCompany-PowerShell.zip'
+            $hashName = 'CegaCompany-PowerShell.zip.sha256'
+        }
+    }
+    $zip = @($Release.assets | Where-Object { $_.name -eq $zipName })
+    $hash = @($Release.assets | Where-Object { $_.name -eq $hashName })
+    if ($zip.Count -ne 1 -or $hash.Count -ne 1) { return $null }
+    $prefix = 'https://github.com/' + $Config.repository + '/releases/download/'
+    foreach ($asset in @($zip[0], $hash[0])) {
+        if (![string]$asset.browser_download_url -or !$asset.browser_download_url.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { return $null }
+    }
+    return [pscustomobject]@{ Version = $version; Tag = $tag; ZipUrl = $zip[0].browser_download_url; HashUrl = $hash[0].browser_download_url; Url = [string]$Release.html_url; Digest = $zip[0].digest }
+}
+
+function Get-CegaPublishedReleases($Config) {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $headers = @{ 'User-Agent' = 'CegaCompany/' + $Config.version; Accept = 'application/vnd.github+json' }
+    $uri = 'https://api.github.com/repos/' + $Config.repository + '/releases?per_page=100'
+    $page = @(Invoke-RestMethod -Uri $uri -Headers $headers -TimeoutSec 20 -ErrorAction Stop)
+    $found = @()
+    foreach ($release in $page) {
+        $parsed = Convert-CegaGitHubRelease $Config $release
+        if ($parsed) { $found += $parsed }
+    }
+    return @($found | Sort-Object @{ Expression = { [version]$_.Version }; Descending = $true })
+}
+
+function Find-CegaStoredRelease([string]$ApplicationHome, [string]$Version, [string]$Repository) {
+    $releaseRoot = Get-CegaChildPath $ApplicationHome '.cega/releases'
+    if (Test-Path -LiteralPath $releaseRoot -PathType Container) {
+        foreach ($dir in @(Get-ChildItem -LiteralPath $releaseRoot -Force -Directory | Sort-Object LastWriteTimeUtc -Descending)) {
+            if ($dir.Name -notmatch '^[A-Za-z0-9.-]+$' -or ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
+            try { $info = Get-CegaVersion $dir.FullName } catch { continue }
+            if ([string]$info.version -ne $Version -or [string]$info.repository -cne $Repository) { continue }
+            return [pscustomobject]@{ ReleaseRoot = $dir.FullName; Relative = ('.cega/releases/' + $dir.Name) }
+        }
+    }
+    $home = [IO.Path]::GetFullPath((Get-CegaPayloadRoot $ApplicationHome)).TrimEnd('\')
+    if (Test-Path -LiteralPath (Join-Path $home 'version.json') -PathType Leaf) {
+        try { $info = Get-CegaVersion $home } catch { $info = $null }
+        if ($info -and [string]$info.version -eq $Version -and [string]$info.repository -ceq $Repository) {
+            return [pscustomobject]@{ ReleaseRoot = (Get-CegaPublicHome $ApplicationHome); Relative = $null }
+        }
+    }
+    return $null
+}
+
 function Get-CegaLatestRelease($Config) {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     $headers = @{ 'User-Agent' = 'CegaCompany/'+$Config.version; Accept = 'application/vnd.github+json' }
@@ -355,7 +413,7 @@ function Get-CegaRollbackRelease([string]$ApplicationHome, [string]$CurrentRoot)
     return $chosen[0]
 }
 
-function Restore-CegaRelease([string]$ApplicationHome, [string]$CurrentRoot, [string]$Game, $Candidate) {
+function Restore-CegaRelease([string]$ApplicationHome, [string]$CurrentRoot, [string]$Game, $Candidate, [string]$ReadyText) {
     Assert-GameClosed $Game
     if (!$Candidate) { $Candidate = Get-CegaRollbackRelease $ApplicationHome $CurrentRoot }
     if (!$Candidate) { throw 'Предыдущей сборки рядом с установщиком нет.' }
@@ -372,7 +430,8 @@ function Restore-CegaRelease([string]$ApplicationHome, [string]$CurrentRoot, [st
     try { Sync-CegaPublicDocuments $ApplicationHome $Candidate.ReleaseRoot }
     catch { Write-Warning ('Откат выполнен, но видимые документы не обновлены: ' + $_.Exception.Message) }
     Set-CegaReleaseVisibility $ApplicationHome
-    Write-Host ('ГОТОВО: откат на Cega Company ' + $Candidate.VersionText + '.') -ForegroundColor Green
+    if ([string]::IsNullOrWhiteSpace($ReadyText)) { $ReadyText = 'ГОТОВО: откат на Cega Company ' + $Candidate.VersionText + '.' }
+    Write-Host $ReadyText -ForegroundColor Green
     return [string]$Candidate.ReleaseRoot
 }
 

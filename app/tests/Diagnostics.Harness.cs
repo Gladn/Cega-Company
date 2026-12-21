@@ -15,6 +15,10 @@ static class DiagnosticsHarness
             !DiagnosticsText.Want("ErrorsOnly", 16, "CEGA outcome: Mimic.VoiceSelected op=voice-1 stage=selected")) Fail("targeted gameplay telemetry");
         string eventType;
         string detail;
+        if (!DiagnosticsText.Outcome("CEGA outcome: Uncanny.BaitSent op=bait-42 stage=sent sound=DoorOpen profile=Masked", out eventType, out detail)
+            || eventType != "Uncanny.BaitSent" || detail.IndexOf("\"operationId\":\"bait-42\"") < 0) Fail("bait sent outcome");
+        if (!DiagnosticsText.Outcome("CEGA outcome: Uncanny.BaitReceived op=bait-42 stage=received sound=DoorOpen profile=Masked", out eventType, out detail)
+            || eventType != "Uncanny.BaitReceived") Fail("bait received outcome");
         if (!DiagnosticsText.Outcome("CEGA outcome: Mimic.VoiceSelected op=voice-1 stage=selected", out eventType, out detail) || eventType != "Mimic.VoiceSelected" || detail.IndexOf("\"operationId\":\"voice-1\"") < 0) Fail("outcome event");
         if (DiagnosticsText.Want("ErrorsOnly", 16, "CEGA outcome: Not.Allowed op=x stage=selected")) Fail("unknown outcome admitted");
         if (DiagnosticsText.Outcome("CEGA outcome: Bad<Name op=x", out eventType, out detail)) Fail("unsafe outcome");

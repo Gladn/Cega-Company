@@ -202,6 +202,7 @@ namespace CEGACompany
                 || name == "Mimic.MemoryWindow"
                 || name == "Baboon.MoodChanged" || name == "Baboon.RouteResult" || name == "Baboon.VoiceWindow"
                 || name == "Uncanny.BaitPlayStarted" || name == "Uncanny.BaitRejected"
+                || name == "Uncanny.BaitSent" || name == "Uncanny.BaitReceived"
                 || name == "Uncanny.HallucinationRejected" || name == "Uncanny.HallucinationStarted"
                 || name == "Uncanny.AdapterStatus" || name == "Voice.TransferRejected"
                 || name == "CreatureVoice.AdapterStatus" || name == "Horror.Rejected" || name == "Horror.Started"
@@ -210,7 +211,7 @@ namespace CEGACompany
                 || name == "Voice.PlayResult" || name == "BodyCam.CullingStatus" || name == "BodyCam.RenderStatus" || name == "CreatureVoice.Config"
                 || name == "AudioPool.Window" || name == "Mimic.PersonalityAssigned" || name == "Mimic.BehaviorChanged"
                 || name == "BodyCam.RecoveryExhausted" || name == "BodyCam.RecoveryCancelled" || name == "BodyCam.TargetChanged" || name == "Baboon.MovementResult" || name == "Carry.VisualReady"
-                || name == "Voice.TransferCompleted" || name == "Voice.TransferFailed" || name == "Voice.TransferExpired" || name == "Voice.TransferCancelled"
+                || name == "Voice.ShelfAccepted" || name == "Voice.TransferCompleted" || name == "Voice.TransferFailed" || name == "Voice.TransferExpired" || name == "Voice.TransferCancelled"
                 || name == "Horror.Ended" || name == "Baboon.PaceResult" || name == "BodyCam.RecoveryFailed" || name == "BodyCam.RecoveryCompleted"
                 || name == "Voice.DuplicateRejected" || name == "Horror.VisibilityStatus" || name == "Horror.Ended";
         }
@@ -222,6 +223,7 @@ namespace CEGACompany
                 || key == "walkCount" || key == "runCount" || key == "crouchCount" || key == "stopCount" || key == "profileCount"
                 || key == "pack" || key == "price" || key == "profile" || key == "entity"
                 || key == "slot" || key == "texture" || key == "sound" || key == "level"
+                || key == "generation"
                 || key == "gate" || key == "attempts" || key == "complete" || key == "chunks"
                 || key == "action" || key == "enemyType" || key == "version" || key == "pulses" || key == "sourceKind"
                 || key == "plannedPulses" || key == "actualPulses" || key == "completed" || key == "cancelled"

@@ -177,7 +177,24 @@ namespace CEGACompany
                 terminals.RemoveAt(0);
                 DroppedTerminals++;
             }
-            terminals.Add(outcome + " " + item.Op.ToString() + " " + item.Peer.ToString() + " " + item.Generation.ToString() + " " + item.Next.ToString());
+            terminals.Add(outcome + " " + item.Op.ToString() + " " + item.Peer.ToString() + " " + item.Generation.ToString() + " " + item.Next.ToString() + " " + (item.Playback ? "1" : "0"));
+        }
+
+        internal static class ShelfCursor
+        {
+            internal const int MaxTries = 4;
+
+            internal static int Advance(int cursor, int count, bool admitted, int tries)
+            {
+                if (count < 0) count = 0;
+                if (cursor < 0 || cursor >= count) return -1;
+                if (admitted || tries + 1 >= MaxTries)
+                {
+                    int next = cursor + 1;
+                    return next >= count ? -1 : next;
+                }
+                return cursor;
+            }
         }
 
         int ReservedBytes()

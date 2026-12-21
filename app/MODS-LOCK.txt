@@ -11,12 +11,14 @@ AudioKnight-StarlancerMoons-4.0.1
 AudioKnight-StarlancerZero-4.0.1
 AudioKnight-Triskelion-4.0.1
 AuroraBytes-FacelessStalker_Fork-1.2.5
+AuroraBytes-Scopophobia-1.3.5
 baggers-Ship_Comms-1.1.8
 Beaniebe-Beanie_Lib-1.1.0
 Beaniebe-Beanies_Furniture-1.0.6
 Beaniebe-Deepcore_Mines-1.0.9
 ButteryStancakes-ButteryFixes-1.17.26
 ButteryStancakes-EnemySoundFixes-1.9.23
+ButteryStancakes-JetpackFixes-1.6.4
 ButteryStancakes-MaskFixes-1.6.3
 ButteryStancakes-MeleeFixes-1.5.1
 ButteryStancakes-SnowyHolidayDropship-1.1.4
@@ -87,11 +89,14 @@ MintyMods-HDLCPatch-1.4.1
 MonoDetour-MonoDetour_BepInEx_5-0.7.13
 MonoDetour-MonoDetour-0.7.13
 mr_hat-BasedItemSaving-1.2.1
+mr_hat-DimmingFlashlights-0.1.0
 mr_hat-HatLib-0.0.8
 mrgrm7-LethalCasino-1.1.3
 mrov-MrovLib-0.4.3
 mrov-WeatherRegistry-0.8.8
 Necessitas-LightBat-1.1.0
+NiceHairs-NuclearLibrary-1.0.7
+NiceHairs-Symbiosis-1.0.8
 notnotnotswipez-MoreCompany-1.14.0
 pacoito-itolib-0.9.3
 Pooble-LCBetterSaves-1.7.3
@@ -110,6 +115,7 @@ seechela-LethalElementsForky-1.4.2
 sfDesat-Celestial_Tint-1.5.3
 ShaosilGaming-GeneralImprovements-1.5.5
 Sigurd-CSync-5.0.1
+SillySquad-Arachnophilia-1.8.1
 slayer6409-NightOfTheLivingMimic-1.2.1
 SleepyMiles-ResolutionAdjust-1.0.1
 SoftDiamond-RollingGiant-2.6.3
@@ -135,6 +141,9 @@ x753-More_Suits-1.5.4
 x753-Peepers-1.0.5
 xilophor-LethalNetworkAPI-3.3.3
 xilophor-StaticNetcodeLib-1.2.0
+XuXiaolan-CodeRebirth-1.6.9
+XuXiaolan-ImmersiveScrap-1.4.2
+XuXiaolan-ReXuvination-1.1.0
 Y4NGZ313-Contracted-1.0.8
 Y4NGZ313-Y4NGZContent-1.1.1
 Y4NGZ313-Y4NGZCore-1.0.19

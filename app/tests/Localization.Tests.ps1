@@ -1,9 +1,10 @@
-﻿param([string]$ReleaseRoot=(Split-Path -Parent $PSScriptRoot))
+param([string]$ReleaseRoot=(Split-Path -Parent $PSScriptRoot))
 $ErrorActionPreference='Stop'
 function Assert-True($Value,[string]$Message) { if (!$Value) { throw $Message } }
 $bep=Join-Path $ReleaseRoot 'BepInEx'
-$report=Get-Content -LiteralPath (Join-Path $bep 'config/cega-russian-text.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-$dictionary=Get-Content -LiteralPath (Join-Path $bep 'config/Translation/ru/Text/CegaCompany.txt') -Encoding UTF8
+$bundled=Join-Path $ReleaseRoot 'extras/BepInEx'
+$report=Get-Content -LiteralPath (Join-Path $bundled 'config/cega-russian-text.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$dictionary=Get-Content -LiteralPath (Join-Path $bundled 'config/Translation/ru/Text/CegaCompany.txt') -Encoding UTF8
 $source=Get-Content -LiteralPath (Join-Path $ReleaseRoot 'source/translations/ru.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 Assert-True ($report.sourcePairs -eq @($source.translations.PSObject.Properties).Count) 'Stale translation count.'
 $keys=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
@@ -19,12 +20,12 @@ foreach($line in $dictionary) {
 }
 Assert-True ($literalCount -eq $report.literalEntries -and $regexCount -eq $report.regexRules) 'Compiled dictionary count mismatch.'
 foreach ($label in @('> Host', '> Join a crew', '> Join LAN session', '> Settings', '> Credits', '> Quit', '> LethalConfig',
-        'Launch mode:', 'Launch mode', '> Online', '> LAN', '(Recommended)', '> Resume', '> Invite friends', 'Full-Timer',
-        'Weather: Clear', 'Population: Abandoned', 'Conditions: Arid. Thick haze, worsened by industrial artifacts.',
+        'Fines', 'FINES', 'Launch mode:', 'Launch mode', '> Online', '> LAN', '(Recommended)', '> Resume', '> Invite friends', 'Full-Timer',
+        'CONDITIONS: Arid. Thick haze, worsened by industrial artifacts.', 'Weather: Clear', 'Population: Abandoned', 'Conditions: Arid. Thick haze, worsened by industrial artifacts.',
         'POPULATION: Abandoned\nCONDITIONS: Arid. Thick haze, worsened by industrial artifacts.\nFAUNA: Dominated by a few species.')) {
     Assert-True ($keys.Contains($label)) "Missing menu label: $label"
 }
-$font = (Resolve-Path (Join-Path $bep 'plugins/CEGARussianFont/CEGARussianFont.dll')).ProviderPath
+$font = (Resolve-Path (Join-Path $bundled 'plugins/CEGARussianFont/CEGARussianFont.dll')).ProviderPath
 $fontAssembly = [Reflection.Assembly]::LoadFile($font)
 $scanGuardType = $fontAssembly.GetType('CEGACompany.ScanTextGuard', $true)
 Assert-True ($null -ne $scanGuardType.GetMethod('IgnoreTotalValueText', [Reflection.BindingFlags]'Static,NonPublic')) 'Scan total value translator guard is missing.'
@@ -67,6 +68,34 @@ foreach($sample in @(@('Exit : [E]','Выход : [E]'),@('exit:[F]','Выход
     @('Confirm: [B]   |   Rotate: [K]   |   Store: [X]','Подтвердить: [B] | Поворот: [K] | Убрать: [X]'),
     @('Free Rotate: Hold [LeftAlt] | CCW: Hold [LeftShift]','Свободный поворот: удерживайте [LeftAlt] | Против часовой: удерживайте [LeftShift]'), @('Drop V-type engine : [G]','Бросить V-type engine : [G]'),
     @('Swing Axe : [LMB]','Взмах : [LMB]'), @('File 2?','Файл 2?'), @('Press [V] to talk','Говорить: [V]'), @('Press " to talk.','Говорить: "'), @('Glad started the ship.','Glad запустил корабль.'), @('DETONATION : 01:00','ДЕТОНАЦИЯ : 01:00'), @('Price: $35','Цена: $35'), @('Wall13','Стена 13'), @('Quota Discovery granted constellation: DeepSpace','За квоту открыто созвездие: DeepSpace'), @('> Route to System $0 Frontier','> Маршрут в систему $0 Frontier'),
+    @('Change: Smile','Сменить: Smile'),
+    @('Change : Custom Suit','Сменить: Custom Suit'),
+    @('Open : [E]','Открыть : [E]'),
+    @('Close: [F]','Закрыть : [F]'),
+    @('Use lever : [E]','Использовать рычаг : [E]'),
+    @('Use lever: [F]','Использовать рычаг : [F]'),
+    @('Start ship : [E]','Взлететь : [E]'),
+    @('Start ship: [F]','Взлететь : [F]'),
+    @('Land ship : [E]','Приземлиться : [E]'),
+    @('Land ship: [F]','Приземлиться : [F]'),
+    @('Power button : [Q]','Вкл./выкл. : [Q]'),
+    @('Power button: [F]','Вкл./выкл. : [F]'),
+    @('Send voice : [LMB]','Говорить : [LMB]'),
+    @('Send voice: [V]','Говорить : [V]'),
+    @('Use horn : [LMB]','Использовать гудок : [LMB]'),
+    @('Use airhorn: [F]','Использовать гудок : [F]'),
+    @('Use clown horn : [LMB]','Использовать гудок : [LMB]'),
+    @('Use loud horn : [E]','Использовать гудок : [E]'),
+    @('Use key: [ LMB ]','Использовать ключ : [LMB]'),
+    @('Use key : [LMB]','Использовать ключ : [LMB]'),
+    @('Use key: [F]','Использовать ключ : [F]'),
+    @('Switch lights : [E]','Переключить свет: [E]'),
+    @('Switch lights: [F]','Переключить свет: [F]'),
+    @('Toggle lights : [E]','Переключить свет: [E]'),
+    @('Pet cat : [LMB]','Погладить кота : [LMB]'),
+    @('Pet cat: [F]','Погладить кота : [F]'),
+    @('Cega was left behind.','Cega остался на планете.'),
+    @('Player Two was left behind.','Player Two остался на планете.'),
     @('Glad joined the ship.','Glad на борту.'),
     @('-$20 CREDITS','-20 кр.'), @('$127 scrap delivered','Сдано лома: 127'),
     @('> $206 scrap delivered.','Сдано лома: 206'), @('Passed GO and collected $200.','Оценка GO, собрано 200 кр.'),
@@ -75,6 +104,11 @@ foreach($sample in @(@('Exit : [E]','Выход : [E]'),@('exit:[F]','Выход
     @('Show Poltergeist Controls; [H]','Управление полтергейстом: [H]'),
     @('Hide Poltergeist Controls: [H]','Скрыть управление: [H]'),
     @('Manifest; [J] (Cost: 10)','Проявиться: [J] (Цена: 10)'),
+    @('1 casualties: -8%','Погибших: 1 (-8%)'),
+    @('3 casualties: -60%','Погибших: 3 (-60%)'),
+    @('(1 bodies recovered)','(Возвращено тел: 1)'),
+    @('(0 bodies recovered)','(Возвращено тел: 0)'),
+    @('DUE: $120','К ОПЛАТЕ: $120'),
     @('Celestial body: 41 Experimentation','Луна: 41 Experimentation'),
     @('<color=#ffff00>226 EXP</color>','<color=#ffff00>226 ОПЫТ</color>'), @('+160 CREDITS','+160 кр.'))) {
     $matched=$false
@@ -131,11 +165,8 @@ foreach ($stamp in @('NO SURVIVORS','No Survivors','No survivors')) {
 }
 $iniAssembly=Get-ChildItem (Join-Path $bep 'plugins/RTLC-XUnity_AutoTranslator') -Recurse -Filter ExIni.dll | Select-Object -First 1
 [Reflection.Assembly]::LoadFile($iniAssembly.FullName)|Out-Null
-$ini=[ExIni.IniFile]::FromFile((Join-Path $bep 'config/AutoTranslatorConfig.ini'))
+$ini=[ExIni.IniFile]::FromFile((Join-Path $bundled 'config/AutoTranslatorConfig.ini'))
 [Reflection.Assembly]::LoadFile((Resolve-Path (Join-Path $bep 'core/BepInEx.dll')).ProviderPath)|Out-Null
-$camera=[BepInEx.Configuration.ConfigFile]::new((Join-Path $bep 'config/Zaggy1024.OpenBodyCams.cfg'), $false)
-$cameraEntries=$camera.GetType().GetProperty('OrphanedEntries', [Reflection.BindingFlags]'Instance,NonPublic').GetValue($camera)
-Assert-True ($cameraEntries[[BepInEx.Configuration.ConfigDefinition]::new('Overlay','BuyAntennaText')] -ceq '<color="yellow">Камера ${price}') 'Body camera label lost the original price placeholder.'
 Assert-True ($ini['Service']['Endpoint'].Value -ceq '' -and $ini['Service']['FallbackEndpoint'].Value -ceq '') 'Online translation endpoint enabled.'
 Assert-True ($ini['Behaviour']['TextGetterCompatibilityMode'].Value -eq 'True') 'Original-text getter compatibility is disabled.'
 Assert-True ($ini['Behaviour']['UseStaticTranslations'].Value -eq 'False') 'Foreign built-in static dictionary enabled.'

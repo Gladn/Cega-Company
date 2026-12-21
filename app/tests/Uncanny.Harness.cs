@@ -504,7 +504,7 @@ static class UncannyHarness
         masked.Roll = 6;
         masked.VoiceBusy = true;
         BaitSound voiced = BaitRules.Choose(masked);
-        Assert(voiced == BaitSound.Footsteps, "Masked footsteps when the meow is blocked");
+        Assert(voiced == BaitSound.None, "Voice and bait are mutually exclusive");
         Assert(voiced != BaitSound.Meow && voiced != BaitSound.MeowAlarm && voiced != BaitSound.MeowDouble, "No meow over a voice");
         BaitQuery bracken = Ready(EnemyKind.Bracken);
         bracken.Roll = 40;
@@ -536,6 +536,20 @@ static class UncannyHarness
         Assert(BaitRules.MeowCount(BaitRules.Choose(masked)) > 0, "A real cat does not remove meows");
         Assert(BaitRules.OfferFor(EnemyKind.Faceless, true, true, false).Live == false, "Other enemies stay off");
 
+        BaitQuery catalog = Ready(EnemyKind.Masked);
+        catalog.UseCatalog = true;
+        catalog.Allowed = BaitCatalog.Categories(EnemyKind.Masked);
+        catalog.Available = BaitCategory.DoorOpen;
+        Assert(BaitRules.Choose(catalog) == BaitSound.DoorOpen, "Catalog selects a resolved allowed clip");
+        catalog.Available = BaitCategory.CatSingle;
+        Assert(BaitRules.Choose(catalog) == BaitSound.None, "Unavailable categories cannot play");
+        catalog.Available = BaitCategory.DoorOpen;
+        catalog.Weights = new int[15];
+        Assert(BaitRules.Choose(catalog) == BaitSound.None, "Zero weight disables a category");
+        Assert(BaitCatalog.Categories(EnemyKind.Dog) == BaitCategory.None, "Dog stays silent");
+        Assert(!BaitRules.OfferFor(EnemyKind.GhostGirl, true, true, false).Live, "Experimental profiles default off");
+        Assert(BaitRules.OfferFor(EnemyKind.GhostGirl, true, true, true).Live, "Experimental profiles can be enabled");
+
         byte[] buffer = new byte[BaitWire.Size];
         BaitWire.Write(buffer, 42, 7, 99UL, (byte)BaitSound.MeowDouble, BaitWire.GapTenths(7));
         int round;
@@ -544,11 +558,15 @@ static class UncannyHarness
         byte sound;
         byte gap;
         Assert(BaitWire.Read(buffer, out round, out eventId, out objectId, out sound, out gap), "Bait packet");
+        Assert(BaitWire.Fresh(100d, 107d) && !BaitWire.Fresh(100d, 109d) && !BaitWire.Fresh(double.NaN, 100d), "Bait TTL");
         Assert(round == 42 && eventId == 7 && objectId == 99UL && sound == (byte)BaitSound.MeowDouble, "Bait fields");
         float seconds = BaitWire.GapSeconds(gap);
         Assert(seconds >= 0.8f && seconds <= 2f, "Double-meow gap");
         buffer[18] = 0;
         Assert(!BaitWire.Read(buffer, out round, out eventId, out objectId, out sound, out gap), "Rejected packet");
+        BaitWire.Write(buffer, 42, 7, 99UL, (byte)BaitSound.DoorClose, 10, 123.5d, BaitWire.HashName("door"));
+        Assert(BaitWire.ClipHash(buffer) == BaitWire.HashName("door") && BaitWire.HashName("door") != BaitWire.HashName("other"), "Clip identity");
+        Assert(BaitWire.ServerTime(buffer) == 123.5d && BaitWire.Read(buffer, out round, out eventId, out objectId, out sound, out gap) && sound == (byte)BaitSound.DoorClose, "Extended bait packet");
 
         MemoryBook generations = new MemoryBook();
         MemoryRoster roster = new MemoryRoster(generations);
