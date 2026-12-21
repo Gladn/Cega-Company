@@ -568,6 +568,18 @@ static class UncannyHarness
         Assert(BaitWire.ClipHash(buffer) == BaitWire.HashName("door") && BaitWire.HashName("door") != BaitWire.HashName("other"), "Clip identity");
         Assert(BaitWire.ServerTime(buffer) == 123.5d && BaitWire.Read(buffer, out round, out eventId, out objectId, out sound, out gap) && sound == (byte)BaitSound.DoorClose, "Extended bait packet");
 
+        AiLeaseBook<object> aiLeases = new AiLeaseBook<object>();
+        object actor = new object();
+        int cancelled = 0;
+        Assert(aiLeases.Acquire(actor, 1, 0, delegate { cancelled++; aiLeases.Release(actor, 1, 0); }), "Acquire host lease");
+        Assert(!aiLeases.Acquire(actor, 2, 0, delegate { }), "Busy lease rejected");
+        Assert(!aiLeases.Owns(actor, 1, 2), "Owner mismatch rejected");
+        aiLeases.Preempt(actor);
+        Assert(cancelled == 1 && !aiLeases.Owns(actor, 1, 0), "Preemption cancels once");
+        Assert(aiLeases.Acquire(actor, 2, 1, delegate { }), "New owner lease");
+        aiLeases.Release(actor, 1, 0);
+        Assert(aiLeases.Owns(actor, 2, 1), "Stale release cannot clear a new lease");
+        aiLeases.Release(actor, 2, 1);
         MemoryBook generations = new MemoryBook();
         MemoryRoster roster = new MemoryRoster(generations);
         roster.Begin();

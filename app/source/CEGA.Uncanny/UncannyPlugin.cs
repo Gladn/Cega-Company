@@ -11,7 +11,7 @@ using UnityEngine.AI;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.uncanny", "CEGA Uncanny", "1.0.6")]
+    [BepInPlugin("cega.company.uncanny", "CEGA Uncanny", "1.0.7")]
     [BepInDependency("thej01.lc.FearOverhauled", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("com.insanitymod.lethalcompany", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("Jordo.NeedyCats", BepInDependency.DependencyFlags.SoftDependency)]
@@ -184,6 +184,9 @@ namespace CEGACompany
         NavMeshPath memoryBaseline;
         readonly NavMeshPath memoryPath = new NavMeshPath();
         MethodInfo sceneRunning;
+        Func<MaskedPlayerEnemy, long, ulong, Action, bool> acquireMemory;
+        Func<MaskedPlayerEnemy, long, ulong, bool> ownsMemory;
+        Action<MaskedPlayerEnemy, long, ulong> releaseMemory;
         bool sceneLooked;
         readonly object[] sceneArgs = new object[1];
         static UncannyPlugin current;
@@ -1003,6 +1006,13 @@ namespace CEGACompany
                 MemoryEvent("AILeaseResult", operation, action, "denied", "arbiter_busy");
                 return;
             }
+            if (acquireMemory == null || ownsMemory == null || releaseMemory == null
+                || !acquireMemory(mimic, operation, mimic.OwnerClientId, PreemptMemory))
+            {
+                MemoryEvent("MemoryRejected", operation, action, "rejected", "arbiter_busy");
+                MemoryEvent("AILeaseResult", operation, action, "denied", "arbiter_busy");
+                return;
+            }
             pausedMimic = mimic;
             memoryOwner = mimic.OwnerClientId;
             activeMemory = action;
@@ -1069,6 +1079,13 @@ namespace CEGACompany
             CancelMemory();
         }
 
+        void PreemptMemory()
+        {
+            if (activeOperation != 0)
+                MemoryEvent("AILeaseResult", activeOperation, activeMemory, "cancelled", "scene_preempted");
+            CancelMemory();
+        }
+
         void ServiceMemory(float now)
         {
             if (pausedMimic == null)
@@ -1077,6 +1094,7 @@ namespace CEGACompany
                 return;
             }
             if (now >= pauseUntil || !CanOwnMemory(pausedMimic) || pausedMimic.OwnerClientId != memoryOwner
+                || ownsMemory == null || !ownsMemory(pausedMimic, activeOperation, memoryOwner)
                 || !AgentReady(pausedMimic) || PhaseOf(pausedMimic) != MemoryPhase.Search)
                 CancelMemory();
         }
@@ -1088,7 +1106,8 @@ namespace CEGACompany
             bool restored = false;
             try
             {
-                if (memoryChanged && CanOwnMemory(mimic) && mimic.OwnerClientId == memoryOwner)
+                if (memoryChanged && CanOwnMemory(mimic) && mimic.OwnerClientId == memoryOwner
+                    && ownsMemory != null && ownsMemory(mimic, activeOperation, memoryOwner))
                 {
                     if (activeMemory == MemoryAct.Pause && AgentReady(mimic) && mimic.agent.isStopped)
                     { mimic.agent.isStopped = false; restored = !mimic.agent.isStopped; }
@@ -1109,6 +1128,7 @@ namespace CEGACompany
                 }
             }
             catch (Exception) { restored = false; }
+            if (releaseMemory != null && mimic != null) releaseMemory(mimic, activeOperation, memoryOwner);
             MemoryEvent("MemoryReleased", activeOperation, activeMemory, "released",
                 !memoryChanged ? "no_change" : restored ? "restored" : "ownership_or_state_changed");
             MemoryEvent("AILeaseResult", activeOperation, activeMemory, "released",
@@ -1844,7 +1864,19 @@ namespace CEGACompany
                 for (int i = 0; i < loaded.Length && sceneRunning == null; i++)
                 {
                     Type gate = loaded[i].GetType("CEGACompany.PlayerActGate");
-                    if (gate != null) sceneRunning = gate.GetMethod("SceneRunning", BindingFlags.Public | BindingFlags.Static);
+                    if (gate != null)
+                    {
+                        sceneRunning = gate.GetMethod("SceneRunning", BindingFlags.Public | BindingFlags.Static);
+                        MethodInfo acquire = gate.GetMethod("AcquireMemory", BindingFlags.Public | BindingFlags.Static);
+                        MethodInfo owns = gate.GetMethod("OwnsMemory", BindingFlags.Public | BindingFlags.Static);
+                        MethodInfo release = gate.GetMethod("ReleaseMemory", BindingFlags.Public | BindingFlags.Static);
+                        if (acquire != null && owns != null && release != null)
+                        {
+                            acquireMemory = (Func<MaskedPlayerEnemy, long, ulong, Action, bool>)Delegate.CreateDelegate(typeof(Func<MaskedPlayerEnemy, long, ulong, Action, bool>), acquire);
+                            ownsMemory = (Func<MaskedPlayerEnemy, long, ulong, bool>)Delegate.CreateDelegate(typeof(Func<MaskedPlayerEnemy, long, ulong, bool>), owns);
+                            releaseMemory = (Action<MaskedPlayerEnemy, long, ulong>)Delegate.CreateDelegate(typeof(Action<MaskedPlayerEnemy, long, ulong>), release);
+                        }
+                    }
                 }
             }
             if (sceneRunning == null) return false;
