@@ -4,7 +4,7 @@
 
 ## Как скачать
 
-1. Откройте [последний релиз GitHub](https://github.com/Gladn/Cega-Company/releases/latest) и скачайте **CegaCompany.zip** из раздела Assets. Для установки через встроенный Windows PowerShell скачайте **CegaCompany-PowerShell.zip**. Этот вариант работает без .NET 10 и содержит ту же сборку модов.
+1. Откройте [последний релиз GitHub](https://github.com/Gladn/Cega-Company/releases/latest) и скачайте **CegaCompany.zip** из раздела Assets. Если установленный .NET 10 недоступен или C# не отвечает, установщик автоматически переключается на Windows PowerShell. .NET не скачивается.
 2. Распакуйте архив в отдельную папку. Закройте игру и запустите `START.cmd`.
 3. Выберите **2. Установить моды**. Установщик найдёт игру в библиотеках Steam или попросит указать папку с `Lethal Company.exe`.
 

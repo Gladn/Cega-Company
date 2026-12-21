@@ -7,14 +7,6 @@ function Convert-CegaGitHubRelease($Config, $Release) {
     if ($version -notmatch '^\d+\.\d{2,}(\.\d+)?$') { return $null }
     $zipName = 'CegaCompany.zip'
     $hashName = 'CegaCompany.zip.sha256'
-    if ($env:CEGA_POWERSHELL_ONLY -eq '1') {
-        $powerShellZip = @($Release.assets | Where-Object { $_.name -eq 'CegaCompany-PowerShell.zip' })
-        $powerShellHash = @($Release.assets | Where-Object { $_.name -eq 'CegaCompany-PowerShell.zip.sha256' })
-        if ($powerShellZip.Count -eq 1 -and $powerShellHash.Count -eq 1) {
-            $zipName = 'CegaCompany-PowerShell.zip'
-            $hashName = 'CegaCompany-PowerShell.zip.sha256'
-        }
-    }
     $zip = @($Release.assets | Where-Object { $_.name -eq $zipName })
     $hash = @($Release.assets | Where-Object { $_.name -eq $hashName })
     if ($zip.Count -ne 1 -or $hash.Count -ne 1) { return $null }
@@ -68,14 +60,6 @@ function Get-CegaLatestRelease($Config) {
     if ($version -notmatch '^\d+\.\d{2,}(\.\d+)?$') { throw "Unsupported release tag: $tag" }
     $zip = @($release.assets | Where-Object name -eq 'CegaCompany.zip')
     $hash = @($release.assets | Where-Object name -eq 'CegaCompany.zip.sha256')
-    if ($env:CEGA_POWERSHELL_ONLY -eq '1') {
-        $powerShellZip = @($release.assets | Where-Object name -eq 'CegaCompany-PowerShell.zip')
-        $powerShellHash = @($release.assets | Where-Object name -eq 'CegaCompany-PowerShell.zip.sha256')
-        if ($powerShellZip.Count -eq 1 -and $powerShellHash.Count -eq 1) {
-            $zip = $powerShellZip
-            $hash = $powerShellHash
-        }
-    }
     if ($zip.Count -ne 1 -or $hash.Count -ne 1) { throw 'GitHub release must contain CegaCompany.zip and its SHA256 file.' }
     $prefix = 'https://github.com/'+$Config.repository+'/releases/download/'
     foreach ($asset in @($zip[0],$hash[0])) {
