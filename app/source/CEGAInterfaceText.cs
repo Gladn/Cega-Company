@@ -59,6 +59,22 @@ namespace CEGACompany
                 }
                 string translated = InterfaceTextFormatting.TranslateBlock(value, Lookup);
                 if (!string.IsNullOrEmpty(translated) && translated != value) value = translated;
+                // Only bracketed confirmation buttons in the main menu, including late translations.
+                if (__instance is TextMeshProUGUI &&
+                    __instance.GetComponentInParent<Button>() != null &&
+                    UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == "MainMenu" &&
+                    Regex.IsMatch(value, @"^\s*\[\s*(?:Confirm|Подтвердить)\s*\]\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+                {
+                    if (!__instance.enableAutoSizing)
+                    {
+                        float originalSize = __instance.fontSize;
+                        __instance.fontSizeMax = originalSize;
+                        __instance.fontSizeMin = originalSize * 0.65f;
+                        __instance.enableAutoSizing = true;
+                    }
+                    __instance.enableWordWrapping = false;
+                    __instance.alignment = TextAlignmentOptions.Center;
+                }
             }
             catch (Exception)
             {

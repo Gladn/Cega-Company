@@ -50,3 +50,23 @@
 | `VehicleController.SetCarEffects` | ButteryFixes устраняет одновременный вызов двух шумов. LethalFixes исправляет анимацию рулевого колеса. |
 
 Отдельно выключено `OutOfBounds/spawn_in_furniture` у Matty Fixes. Эта ветка `RoundManager.SpawnScrapInLevel` ищет перегруженный метод v81 без указания параметров. Она вызывала `AmbiguousMatchException` в логах хоста и клиента. Защита от падения предметов за пределы корабля, коррекция вращения и обработка шкафа включены.
+
+## Arachnophilia, JetpackFixes и CodeRebirth
+
+Arachnophilia 1.8.1 меняет поведение пауков и добавляет коконы. Enhanced Monsters отвечает за награды, FairAI — за урон от ловушек. SmartEnemyPathfinding дополняет навигацию Masked через лифты. ButteryFixes тоже патчит SandSpiderAI, Coroner — столкновение с пауком. Arachnophilia меняет Update, столкновения и перенос тела транспайлерами. Проверить паучью навигацию и коконы в сетевой игре.
+
+JetpackFixes 1.6.4 исправляет управление, столкновения и звуки ранца. ButteryFixes и MoreShipUpgrades также патчат JetpackItem, Coroner патчит Update. Совместное выполнение патчей и полёт с улучшениями требуют проверки в игре.
+
+CodeRebirth 1.6.9 использует стабильную DawnLib 0.9.26. Статическая проверка ссылок DLL на DawnLib прошла. Пакет CodeRebirth помечен deprecated и заявлен для v80. Версии 1.6.10–1.6.11 требуют DawnLibExperimental, которая дублирует GUID стабильной библиотеки и несовместима с частью текущих модов. Сетевую работу контента 1.6.9 нужно проверить на v81.
+
+## Scopophobia
+
+Используется AuroraBytes 1.3.5 с исправлениями v81. Оригинальный пакет jaspercreations устарел. Оба пакета одновременно устанавливать нельзя. LethalLib используется совместно с другими модами. Проверить поведение SCP-096 с модами навигации и звуков.
+
+## DimmingFlashlights и ImmersiveScrap
+
+DimmingFlashlights от mr_hat 0.1.0 предназначен для v81 и требует установки у всех игроков. LightBat также меняет поведение батарей. Проверить синхронизацию яркости при разряде и зарядке. ImmersiveScrap 1.4.2 использует общие LethalLevelLoader и InputUtils. При большом количестве лута проверить распределение и стоимость вместе с UsualScrap, TerrasScrap и CodeRebirth.
+
+## Symbiosis
+
+Symbiosis 1.0.8 использует NuclearLibrary 1.0.7, помеченную устаревшей. Статическая сверка прямых ссылок на методы и поля Assembly-CSharp с установленной v81 не выявила пропусков. NuclearLib патчит EnemyAI и GrabbableObject, поэтому проверить пересечения с модами поведения врагов и предметов в сетевой игре.

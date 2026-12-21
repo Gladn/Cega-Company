@@ -1,5 +1,27 @@
 using System;
 
+// Crew selection and wire tests never create engine audio objects.
+namespace UnityEngine
+{
+    public class Object
+    {
+        public static void Destroy(Object value) { throw new NotSupportedException(); }
+    }
+    public enum AudioClipLoadType { DecompressOnLoad }
+    public enum AudioDataLoadState { Loaded }
+    public class AudioClip : Object
+    {
+        public int channels { get; private set; }
+        public int frequency { get; private set; }
+        public int samples { get; private set; }
+        public AudioClipLoadType loadType { get; private set; }
+        public AudioDataLoadState loadState { get; private set; }
+        public static AudioClip Create(string name, int length, int channels, int frequency, bool stream) { throw new NotSupportedException(); }
+        public bool GetData(float[] data, int offset) { throw new NotSupportedException(); }
+        public bool SetData(float[] data, int offset) { throw new NotSupportedException(); }
+    }
+}
+
 namespace CEGACompany
 {
     static class VoiceTransferHarness
@@ -68,8 +90,48 @@ namespace CEGACompany
             epochs.Pump(4, 0f, delegate(VoiceTransferQueue.Item item, byte[] payload) { mask |= 1 << item.Op; sentOps++; return true; });
             if (sentOps != 2 || (mask & 2) == 0 || (mask & 4) != 0 || (mask & 8) == 0) return Fail("round change ate the shelf or the current phrase");
             if (epochs.Admit(1, 9, 4, false, 0, part, 1f, out reason) && epochs.CancelGeneration(4) != 1) return Fail("a new lobby kept the old shelf");
+            if (VoiceTransferQueue.ShelfCursor.Advance(0, 3, false, 0) != 0) return Fail("shelf retried");
+            if (VoiceTransferQueue.ShelfCursor.Advance(0, 3, false, 3) != 1) return Fail("shelf gave up");
+            if (VoiceTransferQueue.ShelfCursor.Advance(2, 3, true, 0) != -1) return Fail("shelf finished");
+            if (!CrewPlayback()) return Fail("crew recordings were lost or one speaker dominated playback");
             Console.WriteLine("PASS");
             return 0;
+        }
+
+        static bool CrewPlayback()
+        {
+            const string host = "peer-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+            const string guest = "peer-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+            VoiceLibrary.Open(true, false, false, 30, null, guest);
+            try
+            {
+                long now = DateTime.UtcNow.Ticks;
+                if (VoiceLibrary.Capture(Recording(0.16), 16000, guest, now) != 1) return false;
+                byte[][] shelf = VoiceLibrary.PackPhrase(VoiceLibrary.ChooseForDonor(guest), 2, 0);
+                VoiceLibrary.WireClip upload = VoiceLibrary.Unpack(shelf);
+                if (shelf[0].Length <= 1296 || upload == null || upload.PeerId != guest) return false;
+                VoiceLibrary.Open(true, false, false, 30, null, host);
+                VoiceLibrary.BeginLobby();
+                if (!VoiceLibrary.RegisterClient(0, host) || !VoiceLibrary.RegisterClient(1, guest)) return false;
+                if (VoiceLibrary.Capture(Recording(0.08), 16000, host, now) != 1) return false;
+                if (VoiceLibrary.AcceptRemote(upload.Pcm, upload.Frequency, upload.PeerId, upload.CreatedUtc) != 1) return false;
+                VoiceLibrary.Phrase guestPhrase = VoiceLibrary.ChooseForDonor(guest);
+                var first = VoiceLibrary.ChooseForCrew();
+                var second = VoiceLibrary.ChooseForCrew();
+                if (first == null || second == null || first.PeerId == second.PeerId) return false;
+                var playback = VoiceLibrary.Unpack(VoiceLibrary.PackPhrase(guestPhrase, 3, 123, 7, 1));
+                if (playback == null || playback.PeerId != guest || playback.ObjectId != 123 || playback.PlaybackOp != 7) return false;
+                VoiceLibrary.ForgetClient(1);
+                return VoiceLibrary.ChooseForCrew().PeerId == host && VoiceLibrary.ChooseForDonor(guest).PeerId == guest;
+            }
+            finally { VoiceLibrary.Close(); }
+        }
+
+        static float[] Recording(double rate)
+        {
+            var pcm = new float[32000];
+            for (int i = 0; i < pcm.Length; i++) pcm[i] = (float)(Math.Sin(i * rate) * 0.5);
+            return pcm;
         }
 
         static int Fail(string message)

@@ -244,10 +244,21 @@ function Initialize-CegaRuntime {
 }
 function Enter-CegaInstallLock {
     New-Item -ItemType Directory -Force -Path $cache | Out-Null
-    try {
-        $script:installLock = [IO.File]::Open((Join-Path $cache '.cega-install.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
-    } catch [System.IO.IOException] {
-        throw 'Другая установка уже выполняется.'
+    $lockPath = Join-Path $cache '.cega-install.lock'
+    for ($attempt = 0; ; $attempt++) {
+        try {
+            $script:installLock = [IO.File]::Open($lockPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+            return
+        } catch {
+            $cause = $_.Exception.GetBaseException()
+            $code = $cause.HResult -band 0xffff
+            if ($cause -is [IO.IOException] -and $code -in 32, 33) {
+                if ($attempt -ge 3) { throw "Кеш установки занят другим процессом: $lockPath" }
+                Start-Sleep -Milliseconds 200
+                continue
+            }
+            throw "Не удалось открыть файл блокировки кеша '$lockPath': $($cause.Message)"
+        }
     }
 }
 function Invoke-CegaPackageDownload([string[]]$PackageIds) {

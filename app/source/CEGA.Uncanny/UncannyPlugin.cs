@@ -18,7 +18,7 @@ namespace CEGACompany
     [BepInDependency("cega.company.mimicbalance", BepInDependency.DependencyFlags.SoftDependency)]
     public sealed class UncannyPlugin : BaseUnityPlugin
     {
-        const string BaitChannel = "CEGA.Bait.v1";
+        const string BaitChannel = "CEGA.Bait.v2";
 
         ConfigEntry<bool> horrorEnabled;
         ConfigEntry<float> insanityGrowthMultiplier;
@@ -124,7 +124,13 @@ namespace CEGACompany
         Renderer[] itemMesh;
         float nextMeshLook;
         AudioClip doorClip;
+        AudioClip doorCloseClip;
         AudioClip dropClip;
+        AudioClip pickupClip;
+        float lastBaboonBait = -1000f;
+        float nextBaitAssetRefresh;
+        ConfigEntry<int> baitCategories;
+        readonly int[] baitWeights = new int[15];
         AudioClip flashClip;
         AudioClip radioClip;
         AudioClip ladderClip;
@@ -133,6 +139,14 @@ namespace CEGACompany
         int catCount;
         readonly BaitSlot[] baitSlots = new BaitSlot[32];
         readonly MemoryBook book = new MemoryBook();
+        MemoryRoster roster;
+        long memoryOperation;
+        float nextMemoryPose;
+        long memoryWindow;
+        float nextMemoryWindow;
+        ulong eventDonor;
+        long eventRevision;
+        int eventActor;
         readonly ulong[] liveDonors = new ulong[MimicMemory.MaxPlayers];
         readonly ulong[] heldDonors = new ulong[MimicMemory.MaxPlayers];
         readonly ulong[] usedDonors = new ulong[MimicMemory.MaxPlayers];
@@ -154,19 +168,21 @@ namespace CEGACompany
         EnemyAI pendingEnemy;
         AudioClip pendingClip;
         float pendingAt;
-        NavMeshAgent pausedAgent;
-        bool pauseOwned;
         MaskedPlayerEnemy pausedMimic;
         float pauseUntil;
-        static readonly FieldInfo memoryCrouch = AccessTools.Field(typeof(MaskedPlayerEnemy), "crouching");
-        static readonly FieldInfo memoryStare = AccessTools.Field(typeof(MaskedPlayerEnemy), "stopAndStareTimer");
-        MaskedPlayerEnemy poseMimic;
-        Animator poseAnimator;
-        int poseParameter;
-        float poseUntil;
-        float nextPose;
-        int poseSequence;
-        string poseOperation;
+        ulong memoryOwner;
+        MemoryAct activeMemory;
+        long activeOperation;
+        bool memoryChanged;
+        Vector3 memoryDestination;
+        static readonly FieldInfo crouchField = AccessTools.Field(typeof(MaskedPlayerEnemy), "crouching");
+        static readonly FieldInfo focusField = AccessTools.Field(typeof(MaskedPlayerEnemy), "focusOnPosition");
+        static readonly FieldInfo lookTimerField = AccessTools.Field(typeof(MaskedPlayerEnemy), "lookAtPositionTimer");
+        static bool Crouching(MaskedPlayerEnemy m) { return crouchField != null && (bool)crouchField.GetValue(m); }
+        static Vector3 Focus(MaskedPlayerEnemy m) { return focusField == null ? Vector3.zero : (Vector3)focusField.GetValue(m); }
+        static float LookTimer(MaskedPlayerEnemy m) { return lookTimerField == null ? 0f : (float)lookTimerField.GetValue(m); }
+        NavMeshPath memoryBaseline;
+        readonly NavMeshPath memoryPath = new NavMeshPath();
         MethodInfo sceneRunning;
         bool sceneLooked;
         readonly object[] sceneArgs = new object[1];
@@ -184,6 +200,8 @@ namespace CEGACompany
         void Awake()
         {
             current = this;
+            roster = new MemoryRoster(book, MemoryStatus);
+            MimicMemory.PosesReady = true;
             stressEnabled = Config.Bind("Stress", "Enabled", true, "Use residual stress for pacing; false restores legacy fear pacing.");
             stressGain = Config.Bind("Stress", "Gain", 1f, "Continuous fear gain multiplier.");
             stressShock = Config.Bind("Stress", "ShockScale", 1f, "Shock gain multiplier.");
@@ -204,9 +222,16 @@ namespace CEGACompany
             maskedBait = Config.Bind("Bait", "Masked", true, "Masked may use bait sounds.");
             brackenBait = Config.Bind("Bait", "Bracken", true, "Bracken may meow.");
             otherBait = Config.Bind("Bait", "OtherEnemies", false, "Other enemies stay off until they are tested.");
+            baitCategories = Config.Bind("Bait", "CategoryMask", 32767, "Enabled bait categories as a bit mask.");
+            string[] weights = Config.Bind("Bait", "CategoryWeights", "1,1,1,1,1,1,1,1,1,1,1,1,1,1,1", "Weights in BaitCategory bit order. Values range from 0 to 100.").Value.Split(',');
+            for (int i = 0; i < baitWeights.Length; i++)
+            {
+                int weight;
+                baitWeights[i] = i < weights.Length && int.TryParse(weights[i], out weight) ? Math.Max(0, Math.Min(100, weight)) : 1;
+            }
             itemBait = Config.Bind("Bait", "ItemSounds", false, "Item and equipment bait. Off until that pass is tested.");
             memoryEnabled = Config.Bind("Memory", "Enabled", true, "Remember how the copied player moved during this session.");
-            routeSteering = Config.Bind("Memory", "ApplyRoutes", false, "Steer a searching mimic toward a remembered point. Off: it would fight the existing AI.");
+            routeSteering = Config.Bind("Memory", "ApplyRoutes", false, "Allow steering toward stored route points. Off uses only a short observed movement direction.");
             BuildRig();
             BuildHorrorSounds();
             harmony = new Harmony("cega.company.uncanny");
@@ -255,14 +280,10 @@ namespace CEGACompany
 
         void OnDestroy()
         {
-            ReleaseMemoryPose();
             mood.SetConsent(false);
             if (current == this) current = null;
             StopLocal(true);
-            ReleaseMemoryPause();
-            pausedAgent = null;
-            pauseOwned = false;
-            pausedMimic = null;
+            CancelMemory();
             if (handled != null)
             {
                 try { handled.UnregisterNamedMessageHandler(BaitChannel); }
@@ -339,7 +360,7 @@ namespace CEGACompany
             bool horror = horrorEnabled.Value;
             bool bait = baitEnabled.Value;
             bool memory = memoryEnabled.Value;
-            ServiceMemoryPose(memory && !roundEnded);
+            if (!memory) { CancelMemory(); if (roster != null) roster.Clear(); }
             if (!horror)
             {
                 ReleasePulses();
@@ -451,6 +472,7 @@ namespace CEGACompany
             try { Tick(now, horror, bait, memory); }
             catch (Exception ex)
             {
+                CancelMemory();
                 UncannyStats.AdapterErrors++;
                 if (!loggedAdapter)
                 {
@@ -469,6 +491,7 @@ namespace CEGACompany
             bool ended = !landed && wasLanded;
             if (landed && !wasLanded)
             {
+                lastBaboonBait = -1000f;
                 landedAt = now;
                 for (int i = 0; i < baitSlots.Length; i++) baitSlots[i].Live = false;
                 catCount = 0;
@@ -478,7 +501,8 @@ namespace CEGACompany
             if (ended)
             {
                 stress.Reset();
-                book.ClearRoutes();
+                CancelMemory();
+                if (roster != null) roster.Clear();
                 audioGeneration++;
                 if (leases != null) leases.CancelStale(audioGeneration);
                 StopLocal(true);
@@ -494,15 +518,15 @@ namespace CEGACompany
             if (local == null || local.isPlayerDead || !local.isPlayerControlled)
             {
                 StopLocal(false);
-                if (local == null) book.Clear();
+                if (local == null && roster != null) roster.Clear();
             }
             EnsureHandler();
             CacheCats();
             if (horror && local != null && !local.isPlayerDead) ConsiderHorror(now, round, local);
+            if (!memory) { CancelMemory(); if (roster != null) roster.Clear(); }
             if (!bait && !memory) return;
-            if (round == null || !RoundManager.Instance || !RoundManager.Instance.IsServer) return;
+            if (round == null || !RoundManager.Instance || !RoundManager.Instance.IsServer) { CancelMemory(); return; }
             if (memory) SamplePlayers(now, round);
-            if (memory) PruneMemory(round);
             if (bait) ConsiderBait(now, round);
             if (memory) ConsiderMemory(now);
         }
@@ -679,17 +703,27 @@ namespace CEGACompany
             if (manager.SpawnedEnemies == null || now < nextBaitEval) return;
             if (landedAt >= 0f && now - landedAt < 30f) return;
             nextBaitEval = now + 2f;
+            EnsureBaitAssets(now);
             int count = manager.SpawnedEnemies.Count;
             int start = baitCursor;
-            if (count > 0) baitCursor = (baitCursor + 1) % count;
-            for (int n = 0; n < count; n++)
+            if (count > 0) baitCursor = (baitCursor + Math.Min(count, 8)) % count;
+            for (int n = 0; n < Math.Min(count, 8); n++)
             {
                 int i = (start + n) % count;
                 EnemyAI enemy = manager.SpawnedEnemies[i];
                 if (enemy == null) continue;
                 BaitQuery query = new BaitQuery();
                 query.Enabled = true;
-                query.Offer = BaitRules.OfferFor(KindOf(enemy), maskedBait.Value, brackenBait.Value, otherBait.Value);
+                EnemyKind kind = KindOf(enemy);
+                query.Offer = BaitRules.OfferFor(kind, maskedBait.Value, brackenBait.Value, otherBait.Value);
+                query.Allowed = BaitCatalog.Categories(kind) & (BaitCategory)baitCategories.Value;
+                query.UseCatalog = BaitCatalog.Categories(kind) != BaitCategory.None;
+                query.Weights = baitWeights;
+                query.SelectionRoll = NextRoll();
+                query.Available = AvailableBait();
+                if (!itemBait.Value) query.Available &= ~(BaitCategory.ItemInteraction | BaitCategory.ItemDrop | BaitCategory.ItemPickup);
+                if (kind == EnemyKind.BaboonHawk && otherBait.Value && now - lastBaboonBait >= 60f)
+                    query.Offer.Live = true;
                 PlayerControllerB nearest;
                 query.Distance = Nearest(enemy, out nearest);
                 query.Now = now;
@@ -725,7 +759,8 @@ namespace CEGACompany
                 query.ItemsEnabled = itemBait.Value;
                 BaitSound sound = BaitRules.Choose(query);
                 if (sound == BaitSound.None) continue;
-                if (!PlayBait(enemy, sound, now)) continue;
+                if (!PlayBait(enemy, sound, now, baitEvents + 1)) continue;
+                if (kind == EnemyKind.BaboonHawk) lastBaboonBait = now;
                 slot.Last = now;
                 slot.Used++;
                 int meows = BaitRules.MeowCount(sound);
@@ -739,14 +774,60 @@ namespace CEGACompany
             }
         }
 
-        bool PlayBait(EnemyAI enemy, BaitSound sound, float now)
+        void EnsureBaitAssets(float now)
+        {
+            if (now < nextBaitAssetRefresh) return;
+            nextBaitAssetRefresh = now + 30f;
+            RefreshAudio();
+        }
+
+        BaitCategory AvailableBait()
+        {
+            BaitCategory result = BaitCategory.None;
+            if (meowClip != null) result |= BaitCategory.CatSingle | BaitCategory.CatDouble;
+            if (alarmClip != null) result |= BaitCategory.Alarm | BaitCategory.CatDistress;
+            if (stepClip != null) result |= BaitCategory.Footsteps | BaitCategory.Running | BaitCategory.DistantFootsteps;
+            if (dropClip != null) result |= BaitCategory.ItemInteraction | BaitCategory.ItemDrop;
+            if (pickupClip != null) result |= BaitCategory.ItemPickup;
+            if (doorClip != null) result |= BaitCategory.DoorOpen;
+            if (doorCloseClip != null) result |= BaitCategory.DoorClose;
+            if (crowbarClip != null) result |= BaitCategory.MetalImpact;
+            if (flashClip != null) result |= BaitCategory.FlashlightClick;
+            if (radioClip != null) result |= BaitCategory.RadioStatic;
+            return result;
+        }
+
+        AudioClip BaitClip(BaitSound sound)
+        {
+            switch (sound)
+            {
+                case BaitSound.Footsteps:
+                case BaitSound.Running:
+                case BaitSound.DistantFootsteps: return stepClip;
+                case BaitSound.Item:
+                case BaitSound.ItemDrop: return dropClip;
+                case BaitSound.ItemPickup: return pickupClip;
+                case BaitSound.DoorOpen: return doorClip;
+                case BaitSound.DoorClose: return doorCloseClip;
+                case BaitSound.MetalImpact: return crowbarClip;
+                case BaitSound.FlashlightClick: return flashClip;
+                case BaitSound.RadioStatic: return radioClip;
+                case BaitSound.MeowAlarm:
+                case BaitSound.CatDistress: return alarmClip;
+                case BaitSound.Meow:
+                case BaitSound.MeowDouble: return meowClip;
+                default: return null;
+            }
+        }
+
+        bool PlayBait(EnemyAI enemy, BaitSound sound, float now, int eventId)
         {
             if (sound == BaitSound.Footsteps) CacheStep(StartOfRound.Instance);
-            AudioClip clip = sound == BaitSound.Footsteps ? stepClip : sound == BaitSound.Item ? dropClip : sound == BaitSound.MeowAlarm ? alarmClip : meowClip;
+            AudioClip clip = BaitClip(sound);
             if (clip == null)
             {
                 string why = sound == BaitSound.Footsteps ? stepsReason : "clip_missing";
-                Logger.LogInfo("CEGA outcome: Uncanny.BaitRejected op=bait-" + ((int)sound).ToString() + " stage=failed reason=" + why);
+                Logger.LogInfo("CEGA outcome: Uncanny.BaitRejected op=bait-" + eventId + " stage=failed reason=" + why + " sound=" + sound);
                 return false;
             }
             AudioSource source = FreeVoice();
@@ -760,15 +841,17 @@ namespace CEGACompany
             source.transform.SetParent(rig.transform, true);
             source.transform.position = enemy.transform.position;
             source.maxDistance = 22f;
-            float volume = sound == BaitSound.Footsteps || sound == BaitSound.Item ? 0.35f : catLoudness;
+            float volume = BaitRules.MeowCount(sound) > 0 || sound == BaitSound.CatDistress ? catLoudness : 0.35f;
             int baitSlot = VoiceSlot(source);
             int plannedBait = sound == BaitSound.MeowDouble ? 2 : 1;
             if (leases == null || !leases.Reserve(baitSlot, 1000 + (int)sound, audioGeneration, plannedBait, true) || !leases.NotePlay(baitSlot, audioGeneration)) return false;
             leases.Arm(baitSlot, now + 8f);
             Play(source, clip, volume, true);
+            if (sound == BaitSound.Running) source.pitch = 1.18f;
+            if (sound == BaitSound.DistantFootsteps) { source.maxDistance = 35f; source.volume *= 0.55f; }
             baitActor = enemy.GetInstanceID();
             RememberBait(baitActor, now + (sound == BaitSound.MeowDouble ? 2.5f : 1.5f));
-            Logger.LogInfo("CEGA outcome: Uncanny.BaitPlayStarted op=bait-" + ((int)sound).ToString() + " stage=started sound=" + sound.ToString());
+            Logger.LogInfo("CEGA outcome: Uncanny.BaitPlayStarted op=bait-" + eventId + " stage=started sound=" + sound + " profile=" + KindOf(enemy) + " generation=" + roundGeneration);
             if (sound == BaitSound.MeowDouble)
             {
                 pendingSource = source;
@@ -779,62 +862,58 @@ namespace CEGACompany
             return true;
         }
 
-        void NoteConnection(PlayerControllerB player)
-        {
-            int instance = player.GetInstanceID();
-            for (int i = 0; i < donorSession.Length; i++)
-            {
-                if (donorInstance[i] == 0 || donorSession[i] != player.actualClientId) continue;
-                if (donorInstance[i] != instance) book.Release(player.actualClientId);
-                donorInstance[i] = instance;
-                return;
-            }
-            for (int i = 0; i < donorInstance.Length; i++)
-            {
-                if (donorInstance[i] != 0) continue;
-                donorSession[i] = player.actualClientId;
-                donorInstance[i] = instance;
-                return;
-            }
-        }
 
-        void PruneMemory(StartOfRound round)
+        void SamplePlayers(float now, StartOfRound round)
         {
-            int live = 0;
-            if (round != null && round.allPlayerScripts != null)
+            roster.Begin();
+            if (round.allPlayerScripts != null)
             {
-                for (int i = 0; i < round.allPlayerScripts.Length && live < liveDonors.Length; i++)
+                for (int i = 0; i < round.allPlayerScripts.Length; i++)
                 {
                     PlayerControllerB player = round.allPlayerScripts[i];
                     if (!DonorPresent(player)) continue;
-                    liveDonors[live] = player.actualClientId;
-                    live++;
+                    bool alive = player.isPlayerControlled && !player.isPlayerDead;
+                    MemoryProfile profile = roster.Observe(player.actualClientId, player.GetInstanceID(), alive);
+                    if (!alive || profile == null || profile.Frozen) continue;
+                    int mode = player.isCrouching ? 2 : player.isSprinting ? 1 : Slow(player) ? 3 : 0;
+                    MimicMemory.NoteMotion(profile, now, mode, 0.5f);
+                    MimicMemory.NoteHeading(profile, player.transform.eulerAngles.y);
+                    Vector3 position = player.transform.position;
+                    MimicMemory.NotePoint(profile, now, position.x, position.y, position.z);
+                    if (player.performingEmote) MimicMemory.NoteEmote(profile, 0);
+                    GrabbableObject held = player.currentlyHeldObjectServer != null ? player.currentlyHeldObjectServer : player.currentlyHeldObject;
+                    if (held != null && held.itemProperties != null && held.itemProperties.itemName != null)
+                        MimicMemory.NoteItem(profile, Bucket(held.itemProperties.itemName));
+                    MimicMemory.DropOldPoints(profile, now);
                 }
             }
-            int held = 0;
             RoundManager manager = RoundManager.Instance;
             if (manager != null && manager.SpawnedEnemies != null)
             {
-                for (int i = 0; i < manager.SpawnedEnemies.Count && held < heldDonors.Length; i++)
+                for (int i = 0; i < manager.SpawnedEnemies.Count; i++)
                 {
                     MaskedPlayerEnemy mimic = manager.SpawnedEnemies[i] as MaskedPlayerEnemy;
-                    if (mimic == null || mimic.isEnemyDead || mimic.mimickingPlayer == null) continue;
-                    heldDonors[held] = mimic.mimickingPlayer.actualClientId;
-                    held++;
+                    if (mimic == null || mimic.isEnemyDead) continue;
+                    PlayerControllerB donor = mimic.mimickingPlayer;
+                    roster.BindActor(mimic.GetInstanceID(), donor == null ? 0UL : donor.actualClientId, donor == null ? 0 : donor.GetInstanceID());
                 }
             }
-            int used = book.CopyUsed(usedDonors);
-            for (int i = 0; i < used; i++)
+            roster.End();
+            if (now >= nextMemoryWindow)
             {
-                if (MimicMemory.RetainProfile(usedDonors[i], liveDonors, live, heldDonors, held)) continue;
-                book.Release(usedDonors[i]);
-                Logger.LogInfo("CEGA outcome: Mimic.MemoryReleased op=mem-" + usedDonors[i].ToString() + " stage=released");
+                nextMemoryWindow = now + 30f;
+                int count = book.CopyUsed(usedDonors);
+                long walks = 0, runs = 0, crouches = 0, stops = 0;
+                for (int i = 0; i < count; i++)
+                {
+                    MemoryProfile p = book.Find(usedDonors[i]);
+                    if (p == null) continue;
+                    walks += p.Walks; runs += p.Runs; crouches += p.Crouches; stops += p.Stops;
+                }
+                Logger.LogInfo("CEGA outcome: Mimic.MemoryWindow op=window-" + (++memoryWindow).ToString()
+                    + " stage=aggregate profileCount=" + count.ToString() + " walkCount=" + walks.ToString()
+                    + " runCount=" + runs.ToString() + " crouchCount=" + crouches.ToString() + " stopCount=" + stops.ToString());
             }
-        }
-
-        static bool ConnectedPlayer(PlayerControllerB player)
-        {
-            return DonorPresent(player) && player.isPlayerControlled && !player.isPlayerDead;
         }
 
         static bool DonorPresent(PlayerControllerB player)
@@ -844,183 +923,201 @@ namespace CEGACompany
                 && network.ConnectedClients.ContainsKey(player.actualClientId);
         }
 
-        void SamplePlayers(float now, StartOfRound round)
-        {
-            if (round.allPlayerScripts == null) return;
-            for (int i = 0; i < round.allPlayerScripts.Length; i++)
-            {
-                PlayerControllerB player = round.allPlayerScripts[i];
-                if (!ConnectedPlayer(player)) continue;
-                NoteConnection(player);
-                MemoryProfile profile = book.Open(player.actualClientId);
-                if (profile == null) continue;
-                int mode = player.isCrouching ? 2 : player.isSprinting ? 1 : Slow(player) ? 3 : 0;
-                MimicMemory.NoteMotion(profile, now, mode, 0.5f);
-                Vector3 position = player.transform.position;
-                MimicMemory.NotePoint(profile, now, position.x, position.y, position.z);
-                if (player.performingEmote) MimicMemory.NoteEmote(profile, 0);
-                GrabbableObject held = player.currentlyHeldObjectServer != null ? player.currentlyHeldObjectServer : player.currentlyHeldObject;
-                if (held != null && held.itemProperties != null && held.itemProperties.itemName != null)
-                    MimicMemory.NoteItem(profile, Bucket(held.itemProperties.itemName));
-                MimicMemory.DropOldPoints(profile, now);
-            }
-        }
-
-        void ReleaseMemoryPause()
-        {
-            if (pauseOwned && pausedMimic != null && pausedMimic.IsOwner && pausedAgent != null && pausedAgent.enabled && pausedAgent.isOnNavMesh && pausedAgent.isStopped)
-                pausedAgent.isStopped = false;
-            pausedAgent = null;
-            pausedMimic = null;
-            pauseOwned = false;
-        }
-
         void ConsiderMemory(float now)
         {
-            if (pausedAgent != null && (now >= pauseUntil || pausedMimic == null || pausedMimic.isEnemyDead || !pausedMimic.IsOwner || pausedMimic.stunNormalizedTimer > 0f || pausedMimic.stunnedIndefinitely > 0 || pausedMimic.targetPlayer != null || pausedMimic.inSpecialAnimation || SceneRunning(pausedMimic)))
-            {
-                ReleaseMemoryPause();
-                pausedAgent = null;
-                pausedMimic = null;
-                pauseOwned = false;
-            }
+            ServiceMemory(now);
+            if (pausedMimic != null) return;
             RoundManager manager = RoundManager.Instance;
             if (manager == null || manager.SpawnedEnemies == null) return;
             for (int i = 0; i < manager.SpawnedEnemies.Count; i++)
             {
                 MaskedPlayerEnemy mimic = manager.SpawnedEnemies[i] as MaskedPlayerEnemy;
-                if (mimic == null || mimic.isEnemyDead || !mimic.IsOwner || !DonorPresent(mimic.mimickingPlayer)) continue;
-                ulong donor = mimic.mimickingPlayer.actualClientId;
-                MemoryProfile profile = book.Find(donor);
+                if (mimic == null || mimic.isEnemyDead || !mimic.IsOwner) continue;
+                PlayerControllerB donor = mimic.mimickingPlayer;
+                ulong token = roster.BindActor(mimic.GetInstanceID(), donor == null ? 0UL : donor.actualClientId, donor == null ? 0 : donor.GetInstanceID());
+                MemoryProfile profile = book.Find(token);
+                if (profile == null) continue;
                 MemoryPhase phase = PhaseOf(mimic);
-                if (mimic.targetPlayer != null && phase == MemoryPhase.Imitate && now >= nextMimicNote)
-                {
-                    nextMimicNote = now + 30f;
-                    Logger.LogInfo("CEGA outcome: Mimic.PersonalityAssigned op=mimic-persona stage=assigned personality=unverified reason=adapter_missing");
-                    Logger.LogInfo("CEGA outcome: Mimic.BehaviorChanged op=mimic-phase stage=Imitate personality=unverified reason=target_without_commit");
-                }
-                MimicMemory.PosesReady = memoryCrouch != null || memoryStare != null;
-                MemoryAct act = MimicMemory.Choose(profile, donor, donor, phase, true, routeSteering.Value, now, NextRoll());
+                if (phase != MemoryPhase.Search) continue;
+                MemoryAct act = MimicMemory.Choose(profile, token, token, phase, true, routeSteering.Value, now, NextRoll());
                 if (act == MemoryAct.None) continue;
-                if (act == MemoryAct.Crouch || act == MemoryAct.Glance)
-                {
-                    TryMemoryPose(mimic, act, now);
-                    continue;
-                }
-                if (act == MemoryAct.Pause && phase == MemoryPhase.Search && poseMimic == null && pausedAgent == null && mimic.agent != null && mimic.agent.enabled && mimic.agent.isOnNavMesh && !mimic.agent.isStopped)
-                {
-                    pausedAgent = mimic.agent;
-                    pausedMimic = mimic;
-                    pauseUntil = now + 0.6f;
-                    pauseOwned = !pausedAgent.isStopped;
-                    pausedAgent.isStopped = true;
-                    Logger.LogInfo("CEGA outcome: Mimic.MemoryApplied op=mem-" + donor.ToString() + " stage=applied act=pause");
-                }
-                else if (act == MemoryAct.Toward && phase == MemoryPhase.Search && routeSteering.Value && poseMimic == null && pausedAgent == null && mimic.agent != null && mimic.agent.enabled && mimic.agent.isOnNavMesh && !mimic.agent.isStopped)
-                {
-                    float x, y, z;
-                    if (!MimicMemory.TryPoint(profile, now, NextRoll(), out x, out y, out z))
-                    {
-                        UncannyStats.NavFails++;
-                        continue;
-                    }
-                    NavMeshHit navHit;
-                    if (!NavMesh.SamplePosition(new Vector3(x, y, z), out navHit, 2f, mimic.agent.areaMask))
-                    {
-                        UncannyStats.NavFails++;
-                        continue;
-                    }
-                    if (!mimic.agent.SetDestination(navHit.position)) UncannyStats.NavFails++;
-                }
+                if ((act == MemoryAct.Crouch || act == MemoryAct.Glance) && now < nextMemoryPose) continue;
+                StartMemory(mimic, profile, act, now);
+                if (pausedMimic != null) break;
             }
         }
 
-        bool PoseSafe(MaskedPlayerEnemy mimic)
+        static bool AgentReady(MaskedPlayerEnemy mimic)
         {
-            return mimic != null && mimic.IsSpawned && mimic.IsOwner && !mimic.isEnemyDead
-                && mimic.targetPlayer == null && !mimic.inSpecialAnimation
-                && mimic.stunNormalizedTimer <= 0f && mimic.stunnedIndefinitely <= 0
-                && sceneRunning != null && !SceneRunning(mimic)
-                && mimic.agent != null && mimic.agent.enabled && mimic.agent.isOnNavMesh;
+            return mimic != null && mimic.agent != null && mimic.agent.enabled && mimic.agent.isOnNavMesh;
         }
 
-        void TryMemoryPose(MaskedPlayerEnemy mimic, MemoryAct act, float now)
+        static bool CanOwnMemory(MaskedPlayerEnemy mimic)
         {
-            if (now < nextPose || poseMimic != null || pausedAgent != null) return;
-            nextPose = now + 5f;
-            string op = "mem-pose-" + (++poseSequence).ToString();
-            string action = act == MemoryAct.Crouch ? "crouch" : "glance";
-            string reason = "arbiter";
-            if (PoseSafe(mimic))
-            {
-                reason = "pose";
-                if (act == MemoryAct.Glance && memoryStare != null && memoryStare.FieldType == typeof(float)
-                    && (float)memoryStare.GetValue(mimic) <= 0f && mimic.agent.velocity.sqrMagnitude < 0.04f)
-                {
-                    memoryStare.SetValue(mimic, 0.75f);
-                    if ((float)memoryStare.GetValue(mimic) > 0f)
-                    {
-                        Logger.LogInfo("CEGA outcome: Mimic.MemoryApplied op=" + op + " stage=applied act=" + action);
-                        return;
-                    }
-                }
-                if (act == MemoryAct.Crouch && memoryCrouch != null && memoryCrouch.FieldType == typeof(bool)
-                    && !(bool)memoryCrouch.GetValue(mimic) && mimic.creatureAnimator != null)
-                {
-                    Animator animator = mimic.creatureAnimator;
-                    foreach (AnimatorControllerParameter parameter in animator.parameters)
-                    {
-                        if (parameter.type != AnimatorControllerParameterType.Bool ||
-                            !string.Equals(parameter.name, "crouching", StringComparison.OrdinalIgnoreCase)) continue;
-                        if (animator.GetBool(parameter.nameHash)) break;
-                        poseMimic = mimic;
-                        poseAnimator = animator;
-                        poseParameter = parameter.nameHash;
-                        poseUntil = now + 0.75f;
-                        poseOperation = op;
-                        memoryCrouch.SetValue(mimic, true);
-                        animator.SetBool(poseParameter, true);
-                        if ((bool)memoryCrouch.GetValue(mimic) && animator.GetBool(poseParameter))
-                        {
-                            Logger.LogInfo("CEGA outcome: Mimic.MemoryApplied op=" + op + " stage=applied act=" + action);
-                            return;
-                        }
-                        ReleaseMemoryPose();
-                        break;
-                    }
-                }
-            }
-            UncannyStats.Unsupported++;
-            Logger.LogInfo("CEGA outcome: Mimic.MemoryRejected op=" + op + " stage=rejected act=" + action + " reason=" + reason);
+            NetworkManager net = NetworkManager.Singleton;
+            return mimic != null && net != null && net.IsServer && mimic.IsSpawned && mimic.IsOwner;
         }
 
-        void ServiceMemoryPose(bool enabled)
+        void MemoryEvent(string name, long operation, MemoryAct action, string stage, string reason)
         {
-            if (poseMimic == null)
+            Logger.LogInfo("CEGA outcome: Mimic." + name + " op=memory-" + operation.ToString()
+                + " stage=" + stage + " act=" + action.ToString().ToLowerInvariant() + " reason=" + reason
+                + " donorRef=d-" + eventDonor.ToString() + " profileRevision=" + eventRevision.ToString()
+                + " actorRef=a-" + eventActor.ToString());
+        }
+
+        void MemoryStatus(string state, ulong token, long revision)
+        {
+            Logger.LogInfo("CEGA outcome: Mimic.MemoryProfileStatus op=profile-" + token.ToString()
+                + " stage=" + state + " donorRef=d-" + token.ToString() + " profileRevision=" + revision.ToString());
+        }
+
+        void StartMemory(MaskedPlayerEnemy mimic, MemoryProfile profile, MemoryAct action, float now)
+        {
+            long operation = ++memoryOperation;
+            eventDonor = profile.SessionId;
+            eventRevision = profile.Revision;
+            eventActor = mimic.GetInstanceID();
+            MemoryEvent("MemorySelected", operation, action, "selected", "eligible");
+            if (!CanOwnMemory(mimic) || !AgentReady(mimic) || PhaseOf(mimic) != MemoryPhase.Search)
             {
-                if (poseAnimator != null) ReleaseMemoryPose();
+                MemoryEvent("MemoryRejected", operation, action, "rejected", "invalid_state");
+                MemoryEvent("AILeaseResult", operation, action, "denied", "invalid_state");
                 return;
             }
-            if (!enabled || Time.time >= poseUntil || !PoseSafe(poseMimic)
-                || poseAnimator == null || !poseAnimator.GetBool(poseParameter)
-                || !(bool)memoryCrouch.GetValue(poseMimic))
-                ReleaseMemoryPose();
+            if ((action == MemoryAct.Pause || action == MemoryAct.Toward) && mimic.agent.isStopped)
+            {
+                MemoryEvent("MemoryRejected", operation, action, "rejected", "agent_already_stopped");
+                MemoryEvent("AILeaseResult", operation, action, "denied", "agent_already_stopped");
+                return;
+            }
+            if ((action == MemoryAct.Crouch || action == MemoryAct.Glance) && now < nextMemoryPose)
+            {
+                MemoryEvent("MemoryRejected", operation, action, "rejected", "pose_cooldown");
+                MemoryEvent("AILeaseResult", operation, action, "denied", "pose_cooldown");
+                return;
+            }
+            if (pausedMimic != null)
+            {
+                MemoryEvent("MemoryRejected", operation, action, "rejected", "arbiter_busy");
+                MemoryEvent("AILeaseResult", operation, action, "denied", "arbiter_busy");
+                return;
+            }
+            pausedMimic = mimic;
+            memoryOwner = mimic.OwnerClientId;
+            activeMemory = action;
+            activeOperation = operation;
+            memoryChanged = false;
+            // Preserve the pose cooldown from the original ownership guard.
+            if (action == MemoryAct.Crouch || action == MemoryAct.Glance) nextMemoryPose = now + 5f;
+            MemoryEvent("AILeaseResult", operation, action, "acquired", "owner_verified");
+            // Preserve the existing pause duration. Other actions use the same short lease.
+            pauseUntil = now + 0.6f;
+            try
+            {
+                if (action == MemoryAct.Pause && !mimic.agent.isStopped)
+                {
+                    mimic.agent.isStopped = true;
+                    memoryChanged = mimic.agent.isStopped;
+                }
+                else if (action == MemoryAct.Crouch && crouchField != null && !Crouching(mimic))
+                {
+                    mimic.SetCrouchingServerRpc(true);
+                    memoryChanged = Crouching(mimic);
+                }
+                else if (action == MemoryAct.Glance && focusField != null && lookTimerField != null)
+                {
+                    Vector3 direction = (mimic.transform.forward + mimic.transform.right *
+                        (profile.TurnSign * 0.5f)).normalized;
+                    mimic.LookAtDirectionServerRpc(direction, 0.6f, 0f);
+                    memoryDestination = Focus(mimic);
+                    memoryChanged = LookTimer(mimic) > 0f;
+                }
+                else if (action == MemoryAct.Toward && profile.HasDirection)
+                {
+                    NavMeshHit hit;
+                    Vector3 target = mimic.agent.nextPosition + new Vector3(profile.DirectionX, 0f, profile.DirectionZ) * MimicMemory.PointDistance;
+                    float x, y, z;
+                    if (routeSteering.Value && MimicMemory.TryPoint(profile, now, NextRoll(), out x, out y, out z))
+                        target = new Vector3(x, y, z);
+                    if (mimic.agent.hasPath && NavMesh.SamplePosition(target, out hit, 2f, mimic.agent.areaMask)
+                        && NavMesh.CalculatePath(mimic.agent.nextPosition, hit.position, mimic.agent.areaMask, memoryPath)
+                        && memoryPath.status == NavMeshPathStatus.PathComplete)
+                    {
+                        memoryBaseline = mimic.agent.path;
+                        memoryDestination = hit.position;
+                        memoryChanged = mimic.agent.SetPath(memoryPath);
+                        if (memoryChanged && (mimic.agent.destination - memoryDestination).sqrMagnitude >= 1f)
+                        {
+                            MemoryEvent("MemoryRejected", operation, action, "rejected", "destination_readback");
+                            CancelMemory();
+                            return;
+                        }
+                    }
+                }
+                if (memoryChanged)
+                {
+                    MemoryEvent("MemoryApplied", operation, action, "applied", "readback");
+                    return;
+                }
+                MemoryEvent("MemoryRejected", operation, action, "rejected", "readback_failed");
+            }
+            catch (Exception)
+            {
+                MemoryEvent("MemoryRejected", operation, action, "rejected", "adapter_error");
+            }
+            CancelMemory();
         }
 
-        void ReleaseMemoryPose()
+        void ServiceMemory(float now)
         {
-            if (poseMimic != null && poseMimic.IsOwner && poseAnimator != null
-                && !poseMimic.isEnemyDead && !poseMimic.inSpecialAnimation && poseMimic.targetPlayer == null
-                && poseAnimator.GetBool(poseParameter) && (bool)memoryCrouch.GetValue(poseMimic))
+            if (pausedMimic == null)
             {
-                memoryCrouch.SetValue(poseMimic, false);
-                poseAnimator.SetBool(poseParameter, false);
+                if (activeOperation != 0) CancelMemory();
+                return;
             }
-            if (poseOperation != null)
-                Logger.LogInfo("CEGA outcome: Mimic.MemoryReleased op=" + poseOperation + " stage=released act=crouch");
-            poseMimic = null;
-            poseAnimator = null;
-            poseOperation = null;
+            if (now >= pauseUntil || !CanOwnMemory(pausedMimic) || pausedMimic.OwnerClientId != memoryOwner
+                || !AgentReady(pausedMimic) || PhaseOf(pausedMimic) != MemoryPhase.Search)
+                CancelMemory();
+        }
+
+        void CancelMemory()
+        {
+            if (activeOperation == 0) return;
+            MaskedPlayerEnemy mimic = pausedMimic;
+            bool restored = false;
+            try
+            {
+                if (memoryChanged && CanOwnMemory(mimic) && mimic.OwnerClientId == memoryOwner)
+                {
+                    if (activeMemory == MemoryAct.Pause && AgentReady(mimic) && mimic.agent.isStopped)
+                    { mimic.agent.isStopped = false; restored = !mimic.agent.isStopped; }
+                    else if (activeMemory == MemoryAct.Crouch && Crouching(mimic))
+                    { mimic.SetCrouchingServerRpc(false); restored = !Crouching(mimic); }
+                    else if (activeMemory == MemoryAct.Glance)
+                    {
+                        if (LookTimer(mimic) <= 0f) restored = true;
+                        else if ((Focus(mimic) - memoryDestination).sqrMagnitude <= 0.01f)
+                        {
+                            mimic.LookAtDirectionServerRpc((memoryDestination - mimic.transform.position).normalized, 0f, 0f);
+                            restored = LookTimer(mimic) <= 0f;
+                        }
+                    }
+                    else if (activeMemory == MemoryAct.Toward && AgentReady(mimic) && memoryBaseline != null
+                        && (mimic.agent.destination - memoryDestination).sqrMagnitude < 1f)
+                    { restored = mimic.agent.SetPath(memoryBaseline); }
+                }
+            }
+            catch (Exception) { restored = false; }
+            MemoryEvent("MemoryReleased", activeOperation, activeMemory, "released",
+                !memoryChanged ? "no_change" : restored ? "restored" : "ownership_or_state_changed");
+            MemoryEvent("AILeaseResult", activeOperation, activeMemory, "released",
+                !memoryChanged ? "no_change" : restored ? "restored" : "ownership_or_state_changed");
+            pausedMimic = null;
+            activeOperation = 0;
+            activeMemory = MemoryAct.None;
+            memoryChanged = false;
+            memoryBaseline = null;
         }
 
         MemoryPhase PhaseOf(MaskedPlayerEnemy mimic)
@@ -1029,6 +1126,8 @@ namespace CEGACompany
             if (mimic.stunNormalizedTimer > 0f || mimic.stunnedIndefinitely > 0) return MemoryPhase.Stunned;
             if (mimic.inSpecialAnimation) return MemoryPhase.Special;
             if (SceneRunning(mimic)) return MemoryPhase.PlayerAct;
+            // The player-action gate must be available before changing AI state.
+            if (sceneRunning == null) return MemoryPhase.Special;
             return MimicMemory.Decide(false, false, false, false, mimic.targetPlayer != null, mimic.movingTowardsTargetPlayer, "Unverified");
         }
 
@@ -1454,13 +1553,7 @@ namespace CEGACompany
                     Array list = catalogField.GetValue(round) as Array;
                     surfaces = list == null ? -1 : list.Length;
                     int surface = 0;
-                    PlayerControllerB local = round.localPlayerController;
-                    if (surfaceField == null && local != null) surfaceField = typeof(PlayerControllerB).GetField(FootstepCatalog.IndexMember, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-                    if (surfaceField != null && local != null)
-                    {
-                        object value = surfaceField.GetValue(local);
-                        if (value is int) surface = (int)value;
-                    }
+                    // Shared bait must resolve the same surface on every peer.
                     if (list != null && list.Length > 0)
                     {
                         if (surface < 0 || surface >= list.Length) surface = 0;
@@ -1637,11 +1730,12 @@ namespace CEGACompany
 
         AudioClip Door()
         {
-            if (doorClip != null) return doorClip;
+            if (doorClip != null && doorCloseClip != null) return doorClip;
             if (Time.time < nextDoorLook) return null;
             nextDoorLook = Time.time + 5f;
             SoundManager sound = SoundManager.Instance;
             if (sound != null && sound.woodDoorOpenSFX != null && sound.woodDoorOpenSFX.Length > 0) doorClip = sound.woodDoorOpenSFX[0];
+            if (sound != null && sound.woodDoorCloseSFX != null && sound.woodDoorCloseSFX.Length > 0) doorCloseClip = sound.woodDoorCloseSFX[0];
             return doorClip;
         }
 
@@ -1654,9 +1748,10 @@ namespace CEGACompany
             for (int i = 0; i < found.Length; i++)
             {
                 GrabbableObject item = found[i] as GrabbableObject;
-                if (item == null || item.itemProperties == null || item.itemProperties.dropSFX == null) continue;
-                dropClip = item.itemProperties.dropSFX;
-                break;
+                if (item == null || item.itemProperties == null) continue;
+                if (pickupClip == null) pickupClip = item.itemProperties.grabSFX;
+                if (dropClip == null) dropClip = item.itemProperties.dropSFX;
+                if (dropClip != null && pickupClip != null) break;
             }
             return dropClip;
         }
@@ -1784,7 +1879,10 @@ namespace CEGACompany
             if (manager == null || !manager.IsServer || manager.CustomMessagingManager == null || enemy.thisNetworkObject == null) return;
             baitEvents++;
             byte gap = BaitWire.GapTenths(baitEvents);
-            BaitWire.Write(packet, round.randomMapSeed, baitEvents, enemy.thisNetworkObject.NetworkObjectId, (byte)sound, gap);
+            AudioClip selected = BaitClip(sound);
+            uint hash = selected == null ? 0u : BaitWire.HashName(selected.name);
+            BaitWire.Write(packet, round.randomMapSeed, baitEvents, enemy.thisNetworkObject.NetworkObjectId, (byte)sound, gap, manager.ServerTime.Time, hash);
+            Logger.LogInfo("CEGA outcome: Uncanny.BaitSent op=bait-" + baitEvents + " stage=sent sound=" + sound + " profile=" + KindOf(enemy));
             foreach (ulong clientId in manager.ConnectedClientsIds)
             {
                 if (clientId == manager.LocalClientId) continue;
@@ -1811,10 +1909,18 @@ namespace CEGACompany
             byte sound;
             byte gap;
             if (!BaitWire.Read(buffer, out roundId, out eventId, out objectId, out sound, out gap)) return;
+            if (!BaitWire.Fresh(BaitWire.ServerTime(buffer), NetworkManager.Singleton.ServerTime.Time)) return;
             StartOfRound round = StartOfRound.Instance;
             if (round == null || round.randomMapSeed != roundId) return;
             EnemyAI enemy = FindEnemy(objectId);
             if (enemy == null) return;
+            current.EnsureBaitAssets(Time.time);
+            AudioClip localClip = current.BaitClip((BaitSound)sound);
+            if (localClip == null || BaitWire.HashName(localClip.name) != BaitWire.ClipHash(buffer))
+            {
+                current.Logger.LogInfo("CEGA outcome: Uncanny.BaitRejected op=bait-" + eventId + " stage=failed reason=catalog_mismatch sound=" + (BaitSound)sound);
+                return;
+            }
             for (int i = 0; i < current.recentBaitCount; i++) if (current.recentBait[i] == eventId) return;
             current.lastBaitEvent = eventId;
             if (current.recentBaitCount < current.recentBait.Length) current.recentBait[current.recentBaitCount++] = eventId;
@@ -1823,8 +1929,10 @@ namespace CEGACompany
                 for (int i = 1; i < current.recentBait.Length; i++) current.recentBait[i - 1] = current.recentBait[i];
                 current.recentBait[current.recentBait.Length - 1] = eventId;
             }
-            current.PlayBait(enemy, (BaitSound)sound, Time.time);
-            if ((BaitSound)sound == BaitSound.MeowDouble) current.pendingAt = Time.time + BaitWire.GapSeconds(gap);
+            current.Logger.LogInfo("CEGA outcome: Uncanny.BaitReceived op=bait-" + eventId + " stage=received sound=" + (BaitSound)sound + " profile=" + KindOf(enemy));
+            if (!current.PlayBait(enemy, (BaitSound)sound, Time.time, eventId)) return;
+            if ((BaitSound)sound == BaitSound.MeowDouble)
+                current.pendingAt = Time.time + Math.Max(0.05f, BaitWire.GapSeconds(gap) - (float)(NetworkManager.Singleton.ServerTime.Time - BaitWire.ServerTime(buffer)));
         }
 
         static EnemyAI FindEnemy(ulong objectId)
@@ -1878,6 +1986,18 @@ namespace CEGACompany
             if (name == "JesterAI") return EnemyKind.Jester;
             if (name == "MouthDogAI") return EnemyKind.Dog;
             if (name == "ForestGiantAI") return EnemyKind.Keeper;
+            switch (name)
+            {
+                case "DressGirlAI": return EnemyKind.GhostGirl;
+                case "NutcrackerEnemyAI": return EnemyKind.Nutcracker;
+                case "CentipedeAI": return EnemyKind.SnareFlea;
+                case "SandSpiderAI": return EnemyKind.Spider;
+                case "CrawlerAI": return EnemyKind.Thumper;
+                case "BaboonBirdAI": return EnemyKind.BaboonHawk;
+                case "ButlerEnemyAI": return EnemyKind.Butler;
+                case "CaveDwellerAI": return EnemyKind.Maneater;
+                case "BushWolfEnemy": return EnemyKind.KidnapperFox;
+            }
             return EnemyKind.Other;
         }
 

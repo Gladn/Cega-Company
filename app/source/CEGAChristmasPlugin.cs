@@ -9,7 +9,7 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.christmas", "CEGA Christmas", "1.0.1")]
+    [BepInPlugin("cega.company.christmas", "CEGA Christmas", "1.0.2")]
     [BepInDependency("daniel.lethalcompany.snowday", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("butterystancakes.lethalcompany.snowyholidaydropship", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("rkadery.ChristmasTreeDecor", BepInDependency.DependencyFlags.SoftDependency)]
@@ -32,6 +32,8 @@ namespace CEGACompany
         bool announced;
         bool reported;
         float nextApply;
+        float nextShopCheck;
+        bool shopReported;
         bool snowRemembered;
         bool blizzardRemembered;
         int snowBaseline;
@@ -73,7 +75,14 @@ namespace CEGACompany
                 if (latch.Set) latch.End();
                 reported = false;
                 nextApply = 0f;
+                nextShopCheck = 0f;
+                shopReported = false;
                 return;
+            }
+            if (!shopReported && Time.unscaledTime >= nextShopCheck)
+            {
+                nextShopCheck = Time.unscaledTime + 3f;
+                shopReported = ReportShop();
             }
             if (handled != manager.CustomMessagingManager)
             {
@@ -85,6 +94,8 @@ namespace CEGACompany
                 DateTime today = DateTime.Now;
                 latch.Begin(mode.Value, decorations.Value, decorativeSnow.Value, weatherBoost.Value, holidayDropship.Value, today.Month, today.Day);
                 nextApply = 0f;
+                nextShopCheck = 0f;
+                shopReported = false;
             }
             if (latch.Set && !latch.Applied && Time.unscaledTime >= nextApply)
             {
@@ -106,6 +117,43 @@ namespace CEGACompany
             }
             Broadcast(manager);
             announced = true;
+        }
+
+        // Inspect the initialized terminal once per lobby. Keyword presence alone
+        // does not prove that a purchase succeeds.
+        bool ReportShop()
+        {
+            Terminal terminal = UnityEngine.Object.FindObjectOfType<Terminal>();
+            if (terminal == null || terminal.terminalNodes == null ||
+                terminal.terminalNodes.allKeywords == null ||
+                terminal.terminalNodes.allKeywords.Length == 0) return false;
+
+            TerminalKeyword[] keywords = terminal.terminalNodes.allKeywords;
+            string[] words = { "chr", "red", "blue", "yellow", "tall" };
+            foreach (string word in words)
+            {
+                int matches = 0;
+                int buyLinks = 0;
+                foreach (TerminalKeyword keyword in keywords)
+                {
+                    if (keyword == null || !string.Equals(keyword.word, word, StringComparison.OrdinalIgnoreCase)) continue;
+                    matches++;
+                    foreach (TerminalKeyword verb in keywords)
+                    {
+                        if (verb == null || !verb.isVerb || verb.compatibleNouns == null) continue;
+                        foreach (CompatibleNoun link in verb.compatibleNouns)
+                            if (link != null && link.noun == keyword && link.result != null)
+                            {
+                                buyLinks++;
+                                if (buyLinks <= 4)
+                                    Logger.LogInfo("Christmas shop: keyword=" + word + " verb=" + verb.word +
+                                        " cost=" + link.result.itemCost + " unlockable=" + link.result.buyUnlockable);
+                            }
+                    }
+                }
+                Logger.LogInfo("Christmas shop: keyword=" + word + " matches=" + matches + " verbLinks=" + buyLinks);
+            }
+            return true;
         }
 
         void OnClientConnected(ulong clientId)

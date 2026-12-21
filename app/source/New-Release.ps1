@@ -1,4 +1,4 @@
-﻿param([string]$ReleaseRoot=(Split-Path -Parent $PSScriptRoot),[string]$OutputDirectory,[string]$UpdatedDate=(Get-Date -Format 'yyyy-MM-dd'),[switch]$PowerShellOnly)
+param([string]$ReleaseRoot=(Split-Path -Parent $PSScriptRoot),[string]$OutputDirectory,[string]$UpdatedDate=(Get-Date -Format 'yyyy-MM-dd'),[switch]$PowerShellOnly)
 $ErrorActionPreference='Stop'
 $ReleaseRoot=(Resolve-Path -LiteralPath $ReleaseRoot).ProviderPath
 $payload=$ReleaseRoot
@@ -10,6 +10,7 @@ if ((Split-Path -Leaf $payload) -eq 'app' -and (Test-Path -LiteralPath (Join-Pat
 if (!$OutputDirectory) { $OutputDirectory=Join-Path $documents 'dist' }
 $OutputDirectory=[IO.Path]::GetFullPath($OutputDirectory)
 New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
+& (Join-Path $payload 'source/Build-PluginIntegrity.ps1') -ReleaseRoot $payload -Verify
 & (Join-Path $payload 'source/Build-Translations.ps1') -ReleaseRoot $payload
 & (Join-Path $payload 'source/Update-ModList.ps1') -ReleaseRoot $payload -UpdatedDate $UpdatedDate
 $runtime=@('CegaCompany.ps1','version.json','Common.ps1','Update.ps1','Remove.ps1','AutoInstall.ps1','Build.ps1','Validation.ps1','Presets.ps1','Compatibility.ps1','MODS.md','CHANGELOG.md','CONFIGURATION.md','COMPATIBILITY.md','KNOWN-ISSUES.md','TESTING.md','LOCALIZATION.md','THIRD_PARTY_NOTICES.md','mods.txt','MODS-LOCK.txt','extras','source')
@@ -22,6 +23,7 @@ try {
     $target=Join-Path $stage 'app'
     New-Item -ItemType Directory -Path $target | Out-Null
     foreach ($name in $runtime) { Copy-Item -LiteralPath (Join-Path $payload $name) -Destination (Join-Path $target $name) -Recurse -Force -ErrorAction Stop }
+    & (Join-Path $target 'source/Build-PluginIntegrity.ps1') -ReleaseRoot $target -Verify
     Get-ChildItem -LiteralPath (Join-Path $target 'source\CEGA.Uncanny\Audio\Horror') -Filter *.wav -File -ErrorAction SilentlyContinue | Remove-Item -Force
     # Horror clips ship inside CEGAUncanny.dll. Loose wav files are source for that build, not release audio.
     if (!$PowerShellOnly) {
@@ -73,6 +75,7 @@ try {
         Test-CegaArchiveHash $zip ($zip+'.sha256') ''
         Expand-CegaRelease $zip $check
         Test-CegaReleaseFiles $check $config.version $config.repository | Out-Null
+        & (Join-Path $check 'app/source/Build-PluginIntegrity.ps1') -ReleaseRoot (Join-Path $check 'app') -Verify
         if ((Get-FileHash (Join-Path $stage 'Lethal_Company_Mods.md')).Hash -ne (Get-FileHash (Join-Path $check 'Lethal_Company_Mods.md')).Hash) { throw 'ZIP contains a stale mod list.' }
         $names=@((Get-ChildItem -LiteralPath $check -Force).Name | Sort-Object)
         if (($names -join '|') -ne 'app|Lethal_Company_Mods.md|README.md|START.cmd') { throw 'Clean ZIP has unexpected root entries.' }

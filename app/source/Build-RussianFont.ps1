@@ -13,3 +13,4 @@ if (!$translator) { throw 'Build the mod pack before compiling the Russian text 
 $compiler=Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe'
 & $compiler /nologo /codepage:65001 /noconfig /nostdlib+ /target:library /optimize+ ('/out:'+(Join-Path $destination 'CEGARussianFont.dll')) ('/reference:'+(Join-Path $core 'BepInEx.dll')) ('/reference:'+(Join-Path $core '0Harmony.dll')) ('/reference:'+$translator.FullName) @references (Join-Path $PSScriptRoot 'CEGARussianFont.cs') (Join-Path $PSScriptRoot 'CEGAContractText.cs') (Join-Path $PSScriptRoot 'CEGAScanTextGuard.cs') (Join-Path $PSScriptRoot 'CEGAFontAtlasDiagnostics.cs') (Join-Path $PSScriptRoot 'CEGAInterfaceText.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Russian font compilation failed.' }
+& (Join-Path $PSScriptRoot 'Build-PluginIntegrity.ps1') -ReleaseRoot $root -RecordPlugin RussianFont
