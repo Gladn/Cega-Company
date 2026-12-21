@@ -87,6 +87,11 @@ test('a typed outcome survives the local API, SQLite and ZIP', async () => {
       assert.equal(savedText.includes('price_mismatch'), true)
       assert.equal(savedText.includes('bait-1'), true)
       const readDetail = (event) => typeof event.detail === 'string' ? JSON.parse(event.detail) : event.detail
+      const memory = saved.events.map(readDetail).find((detail) => detail && detail.operationId === 'memory-7' && detail.reasonCode === 'readback')
+      assert.equal(memory.action, 'crouch')
+      assert.equal(memory.profileRevision, 12)
+      assert.equal(memory.donorRef, 'd-2')
+      assert.equal(memory.actorRef, 'a-3')
       const lease = saved.events.map(readDetail).find((detail) => detail && detail.operationId === 'horror-lease')
       const voice = saved.events.map(readDetail).find((detail) => detail && detail.operationId === 'voice-7')
       assert.equal(lease.plannedPulses, 4)

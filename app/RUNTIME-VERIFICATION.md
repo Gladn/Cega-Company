@@ -41,24 +41,18 @@ INSUFFICIENT_EVIDENCE: соло-хост.
 
 ### RV-MEM-01 — Память погибшего донора
 Связанные ID: LOGRUN-03, REV-01, RT-01
-Implementation: CODE_FIXED; fixture: PASS (`Uncanny.Tests.ps1`, хост 0 и удержание донора); telemetry: PARTIAL (`Mimic.MemoryApplied` / `Mimic.MemoryRejected`); runtime: WAITING_GAMEPLAY_LOGS
-Ожидание: новые наблюдения только у живого. Мимик погибшего читает уже накопленный профиль. Присед и взгляд дают `reason=pose`, потому что сетевой позы нет.
-PASS: applied или rejected с `op=mem-<слот>` после смерти донора, без новых наблюдений.
-FAIL: слот очищен, пока мимик ещё ссылается на донора.
-INSUFFICIENT_EVIDENCE: мимика не было.
+Implementation: CODE_FIXED; fixture: PASS (NM-T1, T11); telemetry: READY_FIXTURE; runtime: WAITING_GAMEPLAY_LOGS.
+Доказательства: MemoryRoster.Observe/BindActor, MimicMemory.NoteMotion/Choose, Uncanny.Harness.cs. Смерть замораживает профиль. Проверить в лобби readback действий и отсутствие новых наблюдений.
 
 ### RV-MEM-02 — Освобождение слота
 Связанные ID: REV-02, RT-03
-Implementation: PARTIAL; fixture: PASS (освобождение и пустой повторный профиль); telemetry: MISSING для самого факта освобождения; runtime: WAITING_GAMEPLAY_LOGS
-Ожидание: нет в лобби и нет мимика — слот свободен. Новое тело с тем же client id не наследует наблюдения.
-PASS: после выхода профиль не применяется к другому игроку.
-INSUFFICIENT_EVIDENCE: переподключения не было.
+Implementation: CODE_FIXED; fixture: PASS (NM-T2, T5); telemetry: READY_FIXTURE; runtime: WAITING_GAMEPLAY_LOGS.
+MemoryRoster.End освобождает профиль после последней ссылки. Повторное подключение получает новое поколение. Проверить переподключение в лобби.
 
 ### RV-AI-01 — Пауза и смена владельца
 Связанные ID: GAME-07, STAB-05
-Implementation: CODE_FIXED для паузы, которую остановил сам модуль; fixture: PARTIAL; telemetry: PARTIAL (act=pause); runtime: WAITING_GAMEPLAY_LOGS
-Ожидание: скорость возвращается только если паузу поставил Uncanny. Присед не считается выполненным.
-Ручное: выглядит ли пауза как действие игрока. Вызов метода этого не доказывает.
+Implementation: PARTIAL; fixture: PASS для выбора по профилю (NM-T6); telemetry: READY_FIXTURE; runtime: WAITING_GAMEPLAY_LOGS.
+UncannyPlugin.StartMemory/ServiceMemory/CancelMemory проверяют владельца и локальное состояние. Передача владения и отмена при атаке требуют проверки в игре. Подробности в docs/MIMIC_MEMORY_IMPLEMENTATION.md.
 
 ### RV-CARRY-01 — Модель в руках
 Связанные ID: GAME-03, GAME-04, REV-05

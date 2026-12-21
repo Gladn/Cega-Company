@@ -25,6 +25,8 @@ namespace CEGACompany
     {
         public ulong SessionId;
         public bool Used;
+        public bool Frozen;
+        public long Revision;
         public int Observations;
         public float First;
         public float Last;
@@ -33,6 +35,12 @@ namespace CEGACompany
         public int Runs;
         public int Crouches;
         public int Stops;
+        public int LookTurns;
+        public float LastYaw;
+        public bool HasYaw;
+        public float TurnSign;
+        public bool HasDirection;
+        public float DirectionX, DirectionZ;
         public float StopSeconds;
         public readonly int[] Emotes = new int[32];
         public readonly int[] Items = new int[16];
@@ -61,12 +69,13 @@ namespace CEGACompany
 
         public static bool NoteMotion(MemoryProfile profile, float now, int mode, float step)
         {
-            if (profile == null) return false;
+            if (profile == null || profile.Frozen) return false;
             if (profile.LastSample > 0f && now - profile.LastSample < SampleGap) return false;
             profile.LastSample = now;
             if (profile.First <= 0f) profile.First = now;
             profile.Last = now;
             profile.Observations++;
+            profile.Revision++;
             if (mode == 1) profile.Runs++;
             else if (mode == 2) profile.Crouches++;
             else if (mode == 3)
@@ -80,7 +89,7 @@ namespace CEGACompany
 
         public static bool NotePoint(MemoryProfile profile, float now, float x, float y, float z)
         {
-            if (profile == null) return false;
+            if (profile == null || profile.Frozen) return false;
             if (!profile.HasPoint)
             {
                 Push(profile, now, x, y, z);
@@ -91,19 +100,42 @@ namespace CEGACompany
             float dz = z - profile.LastZ;
             if (dx * dx + dy * dy + dz * dz < PointDistance * PointDistance) return false;
             if (now - profile.LastPoint < PointGap) return false;
+            float length = (float)System.Math.Sqrt(dx * dx + dz * dz);
+            if (length > 0.01f)
+            {
+                profile.DirectionX = dx / length;
+                profile.DirectionZ = dz / length;
+                profile.HasDirection = true;
+            }
             Push(profile, now, x, y, z);
             return true;
         }
 
         public static void NoteEmote(MemoryProfile profile, int emote)
         {
-            if (profile == null || emote < 0 || emote >= profile.Emotes.Length) return;
+            if (profile == null || profile.Frozen || emote < 0 || emote >= profile.Emotes.Length) return;
             profile.Emotes[emote]++;
+        }
+
+        public static void NoteHeading(MemoryProfile profile, float yaw)
+        {
+            if (profile == null || profile.Frozen || float.IsNaN(yaw) || float.IsInfinity(yaw)) return;
+            if (profile.HasYaw)
+            {
+                float delta = (yaw - profile.LastYaw + 540f) % 360f - 180f;
+                if (delta > 25f || delta < -25f)
+                {
+                    profile.LookTurns++;
+                    profile.TurnSign = delta > 0f ? 1f : -1f;
+                }
+            }
+            profile.LastYaw = yaw;
+            profile.HasYaw = true;
         }
 
         public static void NoteItem(MemoryProfile profile, int bucket)
         {
-            if (profile == null || bucket < 0 || bucket >= profile.Items.Length) return;
+            if (profile == null || profile.Frozen || bucket < 0 || bucket >= profile.Items.Length) return;
             profile.Items[bucket]++;
         }
 
@@ -207,12 +239,21 @@ namespace CEGACompany
             if (profile.SessionId != appearanceDonor || appearanceDonor != behaviourDonor) return MemoryAct.None;
             if (phase != MemoryPhase.Search && phase != MemoryPhase.Imitate) return MemoryAct.None;
             if (profile.First <= 0f || now - profile.First < Warmup || profile.Observations < 8) return MemoryAct.None;
-            int unit = roll % 100;
-            if (unit < 0) unit += 100;
-            if (profile.Stops > profile.Walks && unit < 35) return MemoryAct.Pause;
-            if (profile.Crouches > profile.Walks && unit < 55 && PosesReady) return MemoryAct.Crouch;
-            if (routes && profile.Points > 0 && unit < 80) return MemoryAct.Toward;
-            if (unit < 92 && PosesReady) return MemoryAct.Glance;
+            if (profile.Frozen && profile.Last - profile.First < Warmup) return MemoryAct.None;
+            // Bound weights so long sessions cannot overflow or dominate the fallback.
+            int pause = System.Math.Min(100, System.Math.Max(0, profile.Stops));
+            int crouch = PosesReady ? System.Math.Min(100, System.Math.Max(0, profile.Crouches)) : 0;
+            int glance = PosesReady ? System.Math.Min(100, System.Math.Max(0, profile.LookTurns)) : 0;
+            int toward = profile.HasDirection ? System.Math.Min(100, System.Math.Max(0, profile.Walks)) : 0;
+            int total = pause + crouch + glance + toward + 25;
+            int unit = (roll % total + total) % total;
+            if (unit < pause) return MemoryAct.Pause;
+            unit -= pause;
+            if (unit < crouch) return MemoryAct.Crouch;
+            unit -= crouch;
+            if (unit < glance) return MemoryAct.Glance;
+            unit -= glance;
+            if (unit < toward) return MemoryAct.Toward;
             return MemoryAct.None;
         }
 
@@ -257,6 +298,8 @@ namespace CEGACompany
                 if (profiles[i] == null) profiles[i] = new MemoryProfile();
                 MemoryProfile profile = profiles[i];
                 profile.Used = true;
+                profile.Frozen = false;
+                profile.Revision = 0;
                 profile.SessionId = sessionId;
                 profile.Observations = 0;
                 profile.First = 0f;
@@ -266,6 +309,11 @@ namespace CEGACompany
                 profile.Runs = 0;
                 profile.Crouches = 0;
                 profile.Stops = 0;
+                profile.LookTurns = 0;
+                profile.HasYaw = false;
+                profile.TurnSign = 0f;
+                profile.HasDirection = false;
+                profile.DirectionX = profile.DirectionZ = 0f;
                 profile.StopSeconds = 0f;
                 profile.Points = 0;
                 profile.Write = 0;
@@ -286,6 +334,7 @@ namespace CEGACompany
                 if (profile == null || !profile.Used) continue;
                 bool held = false;
                 int limit = keep == null ? 0 : count;
+                if (keep != null && limit > keep.Length) limit = keep.Length;
                 for (int k = 0; k < limit; k++) if (keep[k] == profile.SessionId) held = true;
                 if (held) continue;
                 profile.Used = false;
