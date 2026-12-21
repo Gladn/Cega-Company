@@ -6,6 +6,12 @@
 
 Настройки, совместимость и открытые проблемы — в [CONFIGURATION](CONFIGURATION.md), [COMPATIBILITY](COMPATIBILITY.md) и [KNOWN-ISSUES](KNOWN-ISSUES.md).
 
+## [1.139] — 2026-12-22
+
+### Исправлено
+
+- RollingGiant больше не обращается к удалённому сетевому менеджеру при выходе из игры.
+
 ## [1.138] — 2026-12-22
 
 ### Исправлено
