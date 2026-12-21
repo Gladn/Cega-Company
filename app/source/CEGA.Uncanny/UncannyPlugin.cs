@@ -11,7 +11,7 @@ using UnityEngine.AI;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.uncanny", "CEGA Uncanny", "1.0.6")]
+    [BepInPlugin("cega.company.uncanny", "CEGA Uncanny", "1.0.7")]
     [BepInDependency("thej01.lc.FearOverhauled", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("com.insanitymod.lethalcompany", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("Jordo.NeedyCats", BepInDependency.DependencyFlags.SoftDependency)]
@@ -141,6 +141,7 @@ namespace CEGACompany
         readonly MemoryBook book = new MemoryBook();
         MemoryRoster roster;
         long memoryOperation;
+        float nextMemoryPose;
         long memoryWindow;
         float nextMemoryWindow;
         ulong eventDonor;
@@ -183,6 +184,9 @@ namespace CEGACompany
         NavMeshPath memoryBaseline;
         readonly NavMeshPath memoryPath = new NavMeshPath();
         MethodInfo sceneRunning;
+        Func<MaskedPlayerEnemy, long, ulong, Action, bool> acquireMemory;
+        Func<MaskedPlayerEnemy, long, ulong, bool> ownsMemory;
+        Action<MaskedPlayerEnemy, long, ulong> releaseMemory;
         bool sceneLooked;
         readonly object[] sceneArgs = new object[1];
         static UncannyPlugin current;
@@ -940,6 +944,7 @@ namespace CEGACompany
                 if (phase != MemoryPhase.Search) continue;
                 MemoryAct act = MimicMemory.Choose(profile, token, token, phase, true, routeSteering.Value, now, NextRoll());
                 if (act == MemoryAct.None) continue;
+                if ((act == MemoryAct.Crouch || act == MemoryAct.Glance) && now < nextMemoryPose) continue;
                 StartMemory(mimic, profile, act, now);
                 if (pausedMimic != null) break;
             }
@@ -983,7 +988,26 @@ namespace CEGACompany
                 MemoryEvent("AILeaseResult", operation, action, "denied", "invalid_state");
                 return;
             }
+            if ((action == MemoryAct.Pause || action == MemoryAct.Toward) && mimic.agent.isStopped)
+            {
+                MemoryEvent("MemoryRejected", operation, action, "rejected", "agent_already_stopped");
+                MemoryEvent("AILeaseResult", operation, action, "denied", "agent_already_stopped");
+                return;
+            }
+            if ((action == MemoryAct.Crouch || action == MemoryAct.Glance) && now < nextMemoryPose)
+            {
+                MemoryEvent("MemoryRejected", operation, action, "rejected", "pose_cooldown");
+                MemoryEvent("AILeaseResult", operation, action, "denied", "pose_cooldown");
+                return;
+            }
             if (pausedMimic != null)
+            {
+                MemoryEvent("MemoryRejected", operation, action, "rejected", "arbiter_busy");
+                MemoryEvent("AILeaseResult", operation, action, "denied", "arbiter_busy");
+                return;
+            }
+            if (acquireMemory == null || ownsMemory == null || releaseMemory == null
+                || !acquireMemory(mimic, operation, mimic.OwnerClientId, PreemptMemory))
             {
                 MemoryEvent("MemoryRejected", operation, action, "rejected", "arbiter_busy");
                 MemoryEvent("AILeaseResult", operation, action, "denied", "arbiter_busy");
@@ -994,6 +1018,8 @@ namespace CEGACompany
             activeMemory = action;
             activeOperation = operation;
             memoryChanged = false;
+            // Preserve the pose cooldown from the original ownership guard.
+            if (action == MemoryAct.Crouch || action == MemoryAct.Glance) nextMemoryPose = now + 5f;
             MemoryEvent("AILeaseResult", operation, action, "acquired", "owner_verified");
             // Preserve the existing pause duration. Other actions use the same short lease.
             pauseUntil = now + 0.6f;
@@ -1053,6 +1079,13 @@ namespace CEGACompany
             CancelMemory();
         }
 
+        void PreemptMemory()
+        {
+            if (activeOperation != 0)
+                MemoryEvent("AILeaseResult", activeOperation, activeMemory, "cancelled", "scene_preempted");
+            CancelMemory();
+        }
+
         void ServiceMemory(float now)
         {
             if (pausedMimic == null)
@@ -1061,6 +1094,7 @@ namespace CEGACompany
                 return;
             }
             if (now >= pauseUntil || !CanOwnMemory(pausedMimic) || pausedMimic.OwnerClientId != memoryOwner
+                || ownsMemory == null || !ownsMemory(pausedMimic, activeOperation, memoryOwner)
                 || !AgentReady(pausedMimic) || PhaseOf(pausedMimic) != MemoryPhase.Search)
                 CancelMemory();
         }
@@ -1072,7 +1106,8 @@ namespace CEGACompany
             bool restored = false;
             try
             {
-                if (memoryChanged && CanOwnMemory(mimic) && mimic.OwnerClientId == memoryOwner)
+                if (memoryChanged && CanOwnMemory(mimic) && mimic.OwnerClientId == memoryOwner
+                    && ownsMemory != null && ownsMemory(mimic, activeOperation, memoryOwner))
                 {
                     if (activeMemory == MemoryAct.Pause && AgentReady(mimic) && mimic.agent.isStopped)
                     { mimic.agent.isStopped = false; restored = !mimic.agent.isStopped; }
@@ -1093,6 +1128,7 @@ namespace CEGACompany
                 }
             }
             catch (Exception) { restored = false; }
+            if (releaseMemory != null && mimic != null) releaseMemory(mimic, activeOperation, memoryOwner);
             MemoryEvent("MemoryReleased", activeOperation, activeMemory, "released",
                 !memoryChanged ? "no_change" : restored ? "restored" : "ownership_or_state_changed");
             MemoryEvent("AILeaseResult", activeOperation, activeMemory, "released",
@@ -1110,6 +1146,8 @@ namespace CEGACompany
             if (mimic.stunNormalizedTimer > 0f || mimic.stunnedIndefinitely > 0) return MemoryPhase.Stunned;
             if (mimic.inSpecialAnimation) return MemoryPhase.Special;
             if (SceneRunning(mimic)) return MemoryPhase.PlayerAct;
+            // The player-action gate must be available before changing AI state.
+            if (sceneRunning == null) return MemoryPhase.Special;
             return MimicMemory.Decide(false, false, false, false, mimic.targetPlayer != null, mimic.movingTowardsTargetPlayer, "Unverified");
         }
 
@@ -1826,7 +1864,19 @@ namespace CEGACompany
                 for (int i = 0; i < loaded.Length && sceneRunning == null; i++)
                 {
                     Type gate = loaded[i].GetType("CEGACompany.PlayerActGate");
-                    if (gate != null) sceneRunning = gate.GetMethod("SceneRunning", BindingFlags.Public | BindingFlags.Static);
+                    if (gate != null)
+                    {
+                        sceneRunning = gate.GetMethod("SceneRunning", BindingFlags.Public | BindingFlags.Static);
+                        MethodInfo acquire = gate.GetMethod("AcquireMemory", BindingFlags.Public | BindingFlags.Static);
+                        MethodInfo owns = gate.GetMethod("OwnsMemory", BindingFlags.Public | BindingFlags.Static);
+                        MethodInfo release = gate.GetMethod("ReleaseMemory", BindingFlags.Public | BindingFlags.Static);
+                        if (acquire != null && owns != null && release != null)
+                        {
+                            acquireMemory = (Func<MaskedPlayerEnemy, long, ulong, Action, bool>)Delegate.CreateDelegate(typeof(Func<MaskedPlayerEnemy, long, ulong, Action, bool>), acquire);
+                            ownsMemory = (Func<MaskedPlayerEnemy, long, ulong, bool>)Delegate.CreateDelegate(typeof(Func<MaskedPlayerEnemy, long, ulong, bool>), owns);
+                            releaseMemory = (Action<MaskedPlayerEnemy, long, ulong>)Delegate.CreateDelegate(typeof(Action<MaskedPlayerEnemy, long, ulong>), release);
+                        }
+                    }
                 }
             }
             if (sceneRunning == null) return false;

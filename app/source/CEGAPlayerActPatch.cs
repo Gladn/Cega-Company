@@ -193,6 +193,7 @@ namespace CEGACompany
 
         private static void StayNear(MaskedPlayerEnemy enemy, Act act)
         {
+            PlayerActGate.PreemptMemory(enemy);
             if (Time.time < act.NextPath) return;
             act.NextPath = Time.time + 0.25f;
             PlayerControllerB player = Nearest(enemy, PlayerAct.WatchDistance + 4f);
@@ -319,6 +320,30 @@ namespace CEGACompany
 
     public static class PlayerActGate
     {
+        private static readonly AiLeaseBook<MaskedPlayerEnemy> memory = new AiLeaseBook<MaskedPlayerEnemy>();
+
+        // Called on the Unity main thread by the two CEGA AI adapters.
+        public static bool AcquireMemory(MaskedPlayerEnemy enemy, long operation, ulong owner, Action cancel)
+        {
+            if (enemy == null || !enemy.IsServer || !enemy.IsOwner || operation == 0 || cancel == null || PlayerActPatch.InScene(enemy)) return false;
+            return memory.Acquire(enemy, operation, owner, cancel);
+        }
+
+        public static bool OwnsMemory(MaskedPlayerEnemy enemy, long operation, ulong owner)
+        {
+            return enemy != null && memory.Owns(enemy, operation, owner);
+        }
+
+        public static void ReleaseMemory(MaskedPlayerEnemy enemy, long operation, ulong owner)
+        {
+            if (enemy != null) memory.Release(enemy, operation, owner);
+        }
+
+        public static void PreemptMemory(MaskedPlayerEnemy enemy)
+        {
+            if (enemy != null) memory.Preempt(enemy);
+        }
+
         public static bool SceneRunning(MaskedPlayerEnemy enemy)
         {
             return PlayerActPatch.InScene(enemy);
