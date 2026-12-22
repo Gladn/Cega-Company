@@ -52,7 +52,7 @@ namespace HarmonyLib {
   readonly string id;
   public Harmony(string id){this.id = id;}
   public void UnpatchSelf(){Active.Remove(id);}
-  public void Patch(MethodInfo method,HarmonyMethod prefix=null,HarmonyMethod postfix=null,HarmonyMethod transpiler=null){Active.Add(id);}
+  public void Patch(MethodInfo method,HarmonyMethod prefix=null,HarmonyMethod postfix=null,HarmonyMethod transpiler=null,HarmonyMethod finalizer=null){Active.Add(id);}
  }
  public class HarmonyMethod { public HarmonyMethod(Type a,string b){} }
  public class HarmonyPriority : Attribute { public HarmonyPriority(int priority) {} }

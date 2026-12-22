@@ -15,6 +15,9 @@ static class DiagnosticsHarness
             !DiagnosticsText.Want("ErrorsOnly", 16, "CEGA outcome: Mimic.VoiceSelected op=voice-1 stage=selected")) Fail("targeted gameplay telemetry");
         string eventType;
         string detail;
+        if (!DiagnosticsText.Outcome("CEGA outcome: Enemy.SpawnRejected op=vent-9 stage=receive reason=index_out_of_range enemyIndex=9 enemyCount=3 authority=client", out eventType, out detail)
+            || eventType != "Enemy.SpawnRejected" || !detail.Contains("\"enemyIndex\":9") || !detail.Contains("\"enemyCount\":3")) Fail("enemy spawn diagnostics");
+        if (!DiagnosticsText.Want("ErrorsOnly", 16, "CEGA outcome: Enemy.SpawnRejected op=spawn-2 stage=spawn reason=exception enemyIndex=2 exceptionKind=NullReferenceException")) Fail("spawn outcome upload");
         if (!DiagnosticsText.Outcome("CEGA outcome: Bracken.Binding op=b-42-1 stage=AddBindingsClientRpc actorRef=bracken-42 playerRef=player-1 bound=true authority=client held=false", out eventType, out detail)
             || eventType != "Bracken.Binding" || !detail.Contains("\"bound\":true") || !detail.Contains("\"held\":false")) Fail("bracken binding");
         if (!DiagnosticsText.Outcome("CEGA outcome: Bracken.DragSample op=b-42-1 stage=position_observed playerPos=1.0:-2.0:3.0 brackenPos=2.0:-2.0:3.0 distance=1.00 dead=false", out eventType, out detail)

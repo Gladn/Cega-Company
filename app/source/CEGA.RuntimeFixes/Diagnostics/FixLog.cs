@@ -14,6 +14,11 @@ namespace CEGACompany
             log = logger;
         }
 
+        internal static void WarnLimited(string key, string message)
+        {
+            if (warnings.Count < 256) Warn(key, message);
+        }
+
         internal static void Warn(string key, string message)
         {
             if (warnings.Add(key)) log.LogWarning(message);

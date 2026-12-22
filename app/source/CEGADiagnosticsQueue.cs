@@ -214,7 +214,7 @@ namespace CEGACompany
                 || name == "Voice.ShelfAccepted" || name == "Voice.TransferCompleted" || name == "Voice.TransferFailed" || name == "Voice.TransferExpired" || name == "Voice.TransferCancelled"
                 || name == "Horror.Ended" || name == "Baboon.PaceResult" || name == "BodyCam.RecoveryFailed" || name == "BodyCam.RecoveryCompleted"
                 || name == "Voice.DuplicateRejected" || name == "Horror.VisibilityStatus" || name == "Horror.Ended"
-                || name == "Bracken.Binding" || name == "Bracken.DragSample" || name == "Bracken.NetworkWarning";
+                || name == "Enemy.SpawnRejected" || name == "Bracken.Binding" || name == "Bracken.DragSample" || name == "Bracken.NetworkWarning";
         }
 
         static bool AllowedField(string key)
@@ -237,7 +237,7 @@ namespace CEGACompany
                 || key == "trigger" || key == "revision" || key == "terminal" || key == "effect"
                 || key == "previousState" || key == "currentState" || key == "policyVersion"
                 || key == "playerRef" || key == "authority" || key == "bound" || key == "dead"
-                || key == "playerPos" || key == "brackenPos" || key == "distance" || key == "stackMatch" || key == "held";
+                || key == "exceptionKind" || key == "enemyIndex" || key == "enemyCount" || key == "playerPos" || key == "brackenPos" || key == "distance" || key == "stackMatch" || key == "held";
         }
 
         static bool MoodField(string key)
@@ -323,7 +323,7 @@ namespace CEGACompany
 
         static bool IsWholeNumber(string key, string value)
         {
-            if (key != "attempts" && key != "pulses" && key != "chunks" && key != "peers" && key != "price" && key != "pack"
+            if (key != "enemyIndex" && key != "enemyCount" && key != "attempts" && key != "pulses" && key != "chunks" && key != "peers" && key != "price" && key != "pack"
                 && key != "plannedPulses" && key != "actualPulses" && key != "completed" && key != "cancelled"
                 && key != "expired" && key != "poolCapacity" && key != "held" && key != "free"
                 && key != "packetEpoch" && key != "currentEpoch" && key != "revision" && key != "profileRevision"
