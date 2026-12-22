@@ -30,8 +30,8 @@ namespace CEGACompany
         private void Awake()
         {
             addNaturalMasked = Config.Bind("Spawns", "AllowMaskedOnAllHostileMoons", true, "Add a small Masked spawn weight to moons that spawn indoor enemies. Applied on every peer to keep enemy indices aligned.");
-            maskedWeight = Config.Bind("Spawns", "MinimumMaskedWeight", 12, new ConfigDescription("Minimum relative spawn weight, NOT a percentage. Other enemies keep their weights.", new AcceptableValueRange<int>(1, 100)));
-            naturalLimit = Config.Bind("Spawns", "NaturalMaskedLimit", 2, new ConfigDescription("Vanilla natural-spawn cap. Does not cap death-conversion spawns.", new AcceptableValueRange<int>(1, 6)));
+            maskedWeight = Config.Bind("Spawns", "MinimumMaskedWeight", 14, new ConfigDescription("Minimum relative spawn weight, NOT a percentage. Other enemies keep their weights.", new AcceptableValueRange<int>(1, 100)));
+            naturalLimit = Config.Bind("Spawns", "NaturalMaskedLimit", 3, new ConfigDescription("Vanilla natural-spawn cap. Does not cap death-conversion spawns.", new AcceptableValueRange<int>(1, 6)));
             ConfigEntry<int> carryChance = Config.Bind("Loot", "CarryChancePercent", 60, new ConfigDescription("Chance that a mimic appears already holding vanilla scrap. Dropped scrap is worth at most 12.", new AcceptableValueRange<int>(0, 100)));
             CarryChancePercent = carryChance.Value;
             ConfigEntry<bool> forceLoot = Config.Bind("Debug", "ForceMimicLoot", false, "Test only. Every suitable mimic carries loot. Does not bypass a missing hand or item.");

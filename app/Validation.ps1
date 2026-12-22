@@ -374,8 +374,12 @@ function Assert-CegaBuild([string]$BepRoot, [string[]]$PackageIds) {
         finally { $assembly.Dispose() }
     }
     $revival = Get-Content -LiteralPath (Join-Path $BepRoot 'config\NightOfTheLivingMimic.cfg') -Raw
-    foreach ($setting in @('Percent Chance = 33','Continuous = false','Masked Turn Back = false','Masked Respawn Once On Death = true','Chaos = false')) {
+    foreach ($setting in @('Percent Chance = 40','Continuous = false','Masked Turn Back = false','Masked Respawn Once On Death = true','Chaos = false')) {
         if (!$revival.Contains($setting)) { throw "Balanced revival setting missing: $setting" }
+    }
+    $mimicBalance = Get-Content -LiteralPath (Join-Path $BepRoot 'config\cega.company.mimicbalance.cfg') -Raw
+    foreach ($setting in @('MinimumMaskedWeight = 14','NaturalMaskedLimit = 3')) {
+        if (!$mimicBalance.Contains($setting)) { throw "Balanced natural mimic setting missing: $setting" }
     }
     $graphics = Get-Content -LiteralPath (Join-Path $BepRoot 'config\HDLCPatch.cfg') -Raw
     if ($graphics -notmatch '(?m)^DisableResolutionConfig\s*=\s*true\s*$' -or $graphics -notmatch '(?m)^EnableResolutionOverride\s*=\s*false\s*$') { throw 'Only ResolutionAdjust may control render resolution.' }
