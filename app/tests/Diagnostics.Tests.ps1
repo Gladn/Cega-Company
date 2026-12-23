@@ -1,11 +1,11 @@
-﻿param([string]$ReleaseRoot = (Split-Path -Parent $PSScriptRoot), [string]$FixtureParent = $env:TEMP)
+param([string]$ReleaseRoot = (Split-Path -Parent $PSScriptRoot), [string]$FixtureParent = $env:TEMP)
 $ErrorActionPreference = 'Stop'
 $ReleaseRoot = (Resolve-Path -LiteralPath $ReleaseRoot).ProviderPath
 $fixture = Join-Path (Resolve-Path -LiteralPath $FixtureParent).ProviderPath ('cega-diagnostics-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $fixture | Out-Null
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework/v4.0.30319/csc.exe'
 $exe = Join-Path $fixture 'Diagnostics.exe'
-& $compiler /nologo /target:exe ('/out:' + $exe) (Join-Path $ReleaseRoot 'source/CEGADiagnosticPreferences.cs') (Join-Path $ReleaseRoot 'source/CEGAFrameTime.cs') (Join-Path $ReleaseRoot 'source/CEGADiagnosticContract.cs') (Join-Path $ReleaseRoot 'source/CEGADiagnosticsQueue.cs') (Join-Path $ReleaseRoot 'source/CEGAVoicePolicy.cs') (Join-Path $ReleaseRoot 'source/CEGA.Uncanny/HorrorScale.cs') (Join-Path $PSScriptRoot 'Diagnostics.Harness.cs')
+& $compiler /nologo /target:exe ('/out:' + $exe) (Join-Path $ReleaseRoot 'source/CEGADiagnosticPreferences.cs') (Join-Path $ReleaseRoot 'source/CEGAFrameTime.cs') (Join-Path $ReleaseRoot 'source/CEGADiagnosticContract.cs') (Join-Path $ReleaseRoot 'source/CEGADiagnosticsText.cs') (Join-Path $ReleaseRoot 'source/CEGASessionFilePublisher.cs') (Join-Path $ReleaseRoot 'source/CEGADiagnosticsQueue.cs') (Join-Path $ReleaseRoot 'source/CEGAVoicePolicy.cs') (Join-Path $ReleaseRoot 'source/CEGA.Uncanny/HorrorScale.cs') (Join-Path $PSScriptRoot 'Diagnostics.Harness.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Diagnostics fixture compilation failed.' }
 & $exe $fixture
 if ($LASTEXITCODE -ne 0) { throw 'Diagnostics outbox test failed.' }

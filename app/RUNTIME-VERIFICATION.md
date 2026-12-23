@@ -52,7 +52,7 @@ MemoryRoster.End освобождает профиль после последн
 ### RV-AI-01 — Пауза и смена владельца
 Связанные ID: GAME-07, STAB-05
 Implementation: PARTIAL; fixture: PASS для выбора по профилю (NM-T6); telemetry: READY_FIXTURE; runtime: WAITING_GAMEPLAY_LOGS.
-UncannyPlugin.StartMemory/ServiceMemory/CancelMemory проверяют владельца и локальное состояние. Передача владения и отмена при атаке требуют проверки в игре. Подробности в docs/MIMIC_MEMORY_IMPLEMENTATION.md.
+UncannyPlugin.StartMemory/ServiceMemory/CancelMemory проверяют владельца и локальное состояние. Передача владения и отмена при атаке требуют проверки в игре. Подробности в docs/design/MIMIC_MEMORY_IMPLEMENTATION.md.
 
 ### RV-CARRY-01 — Модель в руках
 Связанные ID: GAME-03, GAME-04, REV-05
