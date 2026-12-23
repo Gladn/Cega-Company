@@ -11,6 +11,8 @@ namespace CEGACompany
         private static FieldInfo generatorField;
         private static FieldInfo flowField;
         private static ManualLogSource log;
+        private static FieldInfo tilesField, connectionsField;
+        private static PropertyInfo endpointA, endpointB, doorwayTile;
 
         internal static void Install(Harmony harmony, ManualLogSource logger)
         {
@@ -24,14 +26,23 @@ namespace CEGACompany
             dungeonField = PatchTarget.RequireField(typeof(RoundManager), "dungeonGenerator");
             generatorField = PatchTarget.RequireField(dungeonField.FieldType, "Generator");
             flowField = PatchTarget.RequireField(generatorField.FieldType, "DungeonFlow");
+            tilesField = PatchTarget.RequireField(proxy, "AllTiles");
+            connectionsField = PatchTarget.RequireField(proxy, "Connections");
+            Type connection = PatchTarget.RequireType("DunGen.ProxyDoorwayConnection");
+            Type doorway = PatchTarget.RequireType("DunGen.DoorwayProxy");
+            endpointA = AccessTools.Property(connection, "A");
+            endpointB = AccessTools.Property(connection, "B");
+            doorwayTile = AccessTools.Property(doorway, "TileProxy");
+            if (endpointA == null || endpointB == null || doorwayTile == null) throw new MissingMemberException("DunGen doorway properties");
             log = logger;
-            PatchTarget.Apply(harmony, typeof(FacilityConnections), target, "AdjustChance");
+            PatchTarget.Apply(harmony, typeof(FacilityConnections), target, "AdjustChance", "ReportConnections");
         }
 
         // All players with CEGA run the same policy with DunGen's existing random stream.
         // Only the active facility flow is affected; unrelated dungeons are left alone.
-        private static void AdjustChance(ref float __0, object __1)
+        private static void AdjustChance(object __instance, ref float __0, object __1, out GraphSnapshot __state)
         {
+            __state = null;
             RoundManager round = RoundManager.Instance;
             if (round == null || __1 == null) return;
             object dungeon = dungeonField.GetValue(round);
@@ -39,11 +50,61 @@ namespace CEGACompany
             object generator = generatorField.GetValue(dungeon);
             if (generator == null || !ReferenceEquals(flowField.GetValue(generator), __1)) return;
 
-            float original = __0;
-            __0 = DoorwayChancePolicy.IncreaseConnections(original);
-            if (__0 != original && log != null)
-                log.LogInfo("Facility connections: global doorway chance " + original + " -> " + __0 +
-                    "; tile overrides and geometry preserved.");
+            // Let DunGen connect compatible overlapping doorways, respecting tile overrides.
+            __0 = DoorwayChancePolicy.IncreaseConnections(__0);
+            __state = ReadGraph(__instance);
+        }
+
+        private static GraphSnapshot ReadGraph(object proxy)
+        {
+            var graph = new GraphSnapshot();
+            var tiles = tilesField.GetValue(proxy) as System.Collections.IEnumerable;
+            var connections = connectionsField.GetValue(proxy) as System.Collections.IEnumerable;
+            if (tiles == null || connections == null) return null;
+            foreach (object tile in tiles)
+                if (tile != null && !graph.Degrees.ContainsKey(tile)) graph.Degrees.Add(tile, 0);
+            foreach (object connection in connections)
+            {
+                if (connection == null) continue;
+                object a = endpointA.GetValue(connection);
+                object b = endpointB.GetValue(connection);
+                if (a == null || b == null) continue;
+                object left = doorwayTile.GetValue(a);
+                object right = doorwayTile.GetValue(b);
+                if (left == null || right == null || ReferenceEquals(left, right) ||
+                    !graph.Degrees.ContainsKey(left) || !graph.Degrees.ContainsKey(right)) continue;
+                graph.Degrees[left]++;
+                graph.Degrees[right]++;
+                graph.Edges++;
+            }
+            return graph;
+        }
+
+        private static void ReportConnections(object __instance, GraphSnapshot __state)
+        {
+            if (__state == null || log == null) return;
+            GraphSnapshot after = ReadGraph(__instance);
+            if (after == null) return;
+            log.LogInfo("Facility graph: tiles=" + after.Degrees.Count +
+                " connections=" + __state.Edges + "->" + after.Edges +
+                " deadEndTiles=" + __state.DeadEnds + "->" + after.DeadEnds +
+                "; geometric tile count, including intentional endpoints.");
+        }
+
+        private sealed class GraphSnapshot
+        {
+            internal readonly System.Collections.Generic.Dictionary<object, int> Degrees =
+                new System.Collections.Generic.Dictionary<object, int>();
+            internal int Edges;
+            internal int DeadEnds
+            {
+                get
+                {
+                    int count = 0;
+                    foreach (int degree in Degrees.Values) if (degree == 1) count++;
+                    return count;
+                }
+            }
         }
     }
 }
