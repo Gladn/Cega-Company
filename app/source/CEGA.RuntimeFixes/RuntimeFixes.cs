@@ -32,7 +32,7 @@ namespace CEGACompany
         }
     }
 
-    [BepInPlugin(PluginId, "CEGA Runtime Fixes", "1.3.36")]
+    [BepInPlugin(PluginId, "CEGA Runtime Fixes", "1.3.37")]
     [BepInDependency("cega.company.earlystartup", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("LCBetterSaves", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("rectorado.JKConfig", BepInDependency.DependencyFlags.SoftDependency)]
@@ -66,6 +66,8 @@ namespace CEGACompany
                 "Keep UsualScrap fuel cylinder timer writes on the server.", FuelCylinderFix.Install);
             patches.Register("Enemies", "VentSpawnIndex",
                 "Validate received enemy spawn indices.", EnemyVentFix.Install);
+            patches.Register("Interiors", "FacilityConnections",
+                "Increase eligible facility doorway connections on all players.", harmony => FacilityConnections.Install(harmony, Logger), configurable: false);
             patches.Register("Weather", "MeteorLifecycle",
                 "Retire meteors whose scene objects were destroyed.", MeteorFix.Install);
             patches.Register("Ship", "ScannerReadiness",

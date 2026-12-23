@@ -18,10 +18,10 @@ namespace CEGACompany
             this.log = log;
         }
 
-        internal void Register(string section, string key, string description, Action<Harmony> install, Action shutdown = null)
+        internal void Register(string section, string key, string description, Action<Harmony> install, Action shutdown = null, bool configurable = true)
         {
             string name = section + "." + key;
-            if (!config.Bind(section, key, true, description + " Restart the game after changing this setting.").Value)
+            if (configurable && !config.Bind(section, key, true, description + " Restart the game after changing this setting.").Value)
             {
                 log.LogInfo(name + " disabled by configuration.");
                 return;
