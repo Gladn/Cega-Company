@@ -77,10 +77,10 @@ static class DownloadCommand
 
     static void WriteProgress(DownloadProgress progress)
     {
-        var label = progress.Phase == "downloaded" ? "скачан"
-            : progress.Phase == "cached" ? "уже в кеше"
-            : progress.Phase == "reused" ? "из старого кеша"
-            : progress.Phase == "failed" ? "ошибка"
+        var label = progress.Phase == "downloaded" ? "downloaded"
+            : progress.Phase == "cached" ? "cached"
+            : progress.Phase == "reused" ? "reused"
+            : progress.Phase == "failed" ? "failed"
             : progress.Phase;
         var line = progress.Finished + "/" + progress.Total + "  " + label + "  " + progress.CurrentId;
         if (!string.IsNullOrEmpty(progress.Error)) line += ": " + progress.Error;

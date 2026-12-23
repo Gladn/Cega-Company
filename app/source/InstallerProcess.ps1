@@ -61,7 +61,11 @@ function Invoke-CegaCliProcess([string]$Executable, [string[]]$Arguments, [int]$
                 $line = $errorLine.GetAwaiter().GetResult()
                 if ($null -eq $line) { $errorLine = $null }
                 else {
-                    if ($line) { Write-Host $line }
+                    if ($line) {
+                        # CLI progress uses ASCII labels across Windows console code pages.
+                        $line = $line -replace '  downloaded  ', '  downloaded  ' -replace '  cached  ', '  using cache  ' -replace '  reused  ', '  using previous cache  ' -replace '  failed  ', '  failed  '
+                        Write-Host $line
+                    }
                     $idle.Restart()
                     $errorLine = $process.StandardError.ReadLineAsync()
                 }
