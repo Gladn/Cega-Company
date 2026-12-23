@@ -6,6 +6,12 @@
 
 Настройки, совместимость и открытые проблемы — в [CONFIGURATION](CONFIGURATION.md), [COMPATIBILITY](COMPATIBILITY.md) и [KNOWN-ISSUES](KNOWN-ISSUES.md).
 
+## [1.145] — 2026-12-22
+
+### Добавлено
+
+- ShipLoot показывает общую стоимость лута при сканировании на корабле.
+
 ## [1.144] — 2026-12-22
 
 ### Изменено

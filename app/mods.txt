@@ -1,7 +1,8 @@
-﻿notnotnotswipez-MoreCompany-1.14.0
+notnotnotswipez-MoreCompany-1.14.0
 ShaosilGaming-GeneralImprovements-1.5.5
 mattymatty-LobbyControl-2.6.0
 TestAccount666-GoodItemScan-2.2.0
+Dysora-ShipLoot-1.2.2
 EliteMasterEric-Coroner-2.4.2
 AinaVT-LethalConfig-1.4.6
 FlipMods-BetterStamina-1.5.7

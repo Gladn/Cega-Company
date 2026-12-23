@@ -139,6 +139,10 @@ Implementation: NOT_APPLICABLE для патча без нового лога; f
 Implementation: CODE_FIXED (ветка Matty отключена); runtime: WAITING_GAMEPLAY_LOGS
 Нужен журнал появления лута, не повторный патч.
 
+### RV-COMPAT-SHIPLOOT — Стоимость лута на корабле
+runtime: WAITING_GAMEPLAY_LOGS
+Разложить лут на обоих этажах, сравнить сумму при сканировании у хоста и клиента. Проверить предмет за пределами корабля и выгруженный из виртуального склада.
+
 ### RV-COMPAT-SCAN — Метки сканера
 runtime: WAITING_GAMEPLAY_LOGS
 Пиво, лопата, тележка, мусоросжигатель у хоста и клиента.

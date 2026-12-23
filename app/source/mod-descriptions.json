@@ -60,6 +60,10 @@
       "name": "LobbyControl",
       "description": "Дополнительные возможности хоста, включая подключение после начала игры."
     },
+    "Dysora-ShipLoot": {
+      "name": "ShipLoot",
+      "description": "При сканировании на корабле показывает общую стоимость лута на борту независимо от направления взгляда."
+    },
     "TestAccount666-GoodItemScan": {
       "name": "GoodItemScan",
       "description": "Быстрый скан лута. Пресет: Scan Node Delay = 0, Hold To Scan = true, Use Cache = true, Scan Nodes Hard Limit = 60, Update Scan Node Text = false, Scan Node Update Timer = 0.6, SCRAP Appear Animation Speed = 1.0, SCRAP Disappear Animation Speed = 1.0, Total Add Wait Multiplier = 20. Счётчик общей суммы исключён из автоперевода."

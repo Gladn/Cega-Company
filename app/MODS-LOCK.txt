@@ -125,6 +125,7 @@ Swaggies-BetterPaycheck-0.9.2
 TeamXiaolan-DawnLib-0.9.26
 Terraformer9x-TerrasScrap-81.4.2
 TestAccount666-GoodItemScan-2.2.0
+Dysora-ShipLoot-1.2.2
 TestAccount666-ShipWindows-2.11.1
 TestAccount666-TestAccountCore-1.18.0
 TheBukaroTeam-NewRestartMod-1.0.2
