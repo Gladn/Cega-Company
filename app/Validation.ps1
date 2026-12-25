@@ -58,6 +58,7 @@ function Assert-CegaBuild([string]$BepRoot, [string[]]$PackageIds) {
         'plugins\CEGAMimicBalance\CEGAMimicBalance.dll',
         'plugins\CEGAUncanny\CEGAUncanny.dll',
         'plugins\CEGAShlyopok\CEGAShlyopok.dll',
+        'plugins\CEGASoloAdmin\CEGASoloAdmin.dll',
         'plugins\CEGABaboonVoice\CEGABaboonVoice.dll',
         'plugins\MintyMods-HDLCPatch\HDLethalCompanyPatch.dll',
         'plugins\SleepyMiles-ResolutionAdjust\ResolutionAdjust.dll',

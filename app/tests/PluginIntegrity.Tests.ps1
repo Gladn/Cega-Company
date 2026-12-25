@@ -6,10 +6,11 @@ try {
     New-Item -ItemType Directory -Path (Join-Path $fixture 'source') -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $source 'source/CEGA.RuntimeFixes') -Destination (Join-Path $fixture 'source') -Recurse
     Copy-Item -LiteralPath (Join-Path $source 'source/CEGA.Shlyopok') -Destination (Join-Path $fixture 'source') -Recurse
-    foreach($name in @('Build-PluginIntegrity.ps1','Build-RuntimeFixes.ps1','Build-RussianFont.ps1','Build-Shlyopok.ps1','plugin-builds.json','CEGARussianFont.cs','CEGAContractText.cs','CEGAScanTextGuard.cs','CEGAFontAtlasDiagnostics.cs','CEGAInterfaceText.cs')) {
+    Copy-Item -LiteralPath (Join-Path $source 'source/CEGA.SoloAdmin') -Destination (Join-Path $fixture 'source') -Recurse
+    foreach($name in @('Build-PluginIntegrity.ps1','Build-RuntimeFixes.ps1','Build-RussianFont.ps1','Build-Shlyopok.ps1','Build-SoloAdmin.ps1','plugin-builds.json','CEGARussianFont.cs','CEGAContractText.cs','CEGAScanTextGuard.cs','CEGAFontAtlasDiagnostics.cs','CEGAInterfaceText.cs')) {
         Copy-Item -LiteralPath (Join-Path $source ('source/'+$name)) -Destination (Join-Path $fixture 'source')
     }
-    foreach($name in @('CEGARuntimeFixes','CEGARussianFont','CEGAShlyopok')) {
+    foreach($name in @('CEGARuntimeFixes','CEGARussianFont','CEGAShlyopok','CEGASoloAdmin')) {
         $relative="extras/BepInEx/plugins/$name"
         New-Item -ItemType Directory -Path (Join-Path $fixture $relative) -Force | Out-Null
         Copy-Item -LiteralPath (Join-Path $source "$relative/$name.dll") -Destination (Join-Path $fixture $relative)
@@ -19,7 +20,8 @@ try {
     foreach($relative in @('source/CEGAInterfaceText.cs','source/CEGA.RuntimeFixes/Startup/AutoOnlineStartup.cs',
         'source/CEGA.Shlyopok/ShlyopokVisual.cs','source/CEGA.Shlyopok/mesh.bin','source/CEGA.Shlyopok/coat-atlas.png',
         'extras/BepInEx/plugins/CEGARuntimeFixes/CEGARuntimeFixes.dll','extras/BepInEx/plugins/CEGARussianFont/CEGARussianFont.dll',
-        'extras/BepInEx/plugins/CEGAShlyopok/CEGAShlyopok.dll')) {
+        'extras/BepInEx/plugins/CEGAShlyopok/CEGAShlyopok.dll','source/CEGA.SoloAdmin/SoloAuthority.cs',
+        'extras/BepInEx/plugins/CEGASoloAdmin/CEGASoloAdmin.dll')) {
         $file=Join-Path $fixture $relative
         $original=[IO.File]::ReadAllBytes($file)
         try {
