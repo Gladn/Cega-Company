@@ -8,6 +8,8 @@ on:
       - app/extras/BepInEx/plugins/CEGARuntimeFixes/**
       - app/extras/BepInEx/plugins/CEGARussianFont/**
       - app/tests/PluginIntegrity.Tests.ps1
+      - app/tests/Shlyopok.Tests.ps1
+      - app/extras/BepInEx/plugins/CEGAShlyopok/**
       - app/tests/Diagnostics.Harness.cs
       - app/tests/SessionStats.Tests.ps1
       - app/tests/SessionStats.Harness.cs
@@ -36,6 +38,8 @@ on:
       - app/extras/BepInEx/plugins/CEGARuntimeFixes/**
       - app/extras/BepInEx/plugins/CEGARussianFont/**
       - app/tests/PluginIntegrity.Tests.ps1
+      - app/tests/Shlyopok.Tests.ps1
+      - app/extras/BepInEx/plugins/CEGAShlyopok/**
       - app/tests/Diagnostics.Harness.cs
       - app/tests/SessionStats.Tests.ps1
       - app/tests/SessionStats.Harness.cs
@@ -79,6 +83,9 @@ jobs:
       - name: Plugin source and binary integrity
         shell: pwsh
         run: ./app/tests/PluginIntegrity.Tests.ps1
+      - name: Shlyopok mesh and embedded resources
+        shell: pwsh
+        run: ./app/tests/Shlyopok.Tests.ps1
       - name: Frame, session-id and outbox fixture
         shell: pwsh
         run: ./app/tests/Diagnostics.Tests.ps1

@@ -5,6 +5,7 @@ $manifest=Join-Path $ReleaseRoot 'source/plugin-builds.json'
 $specs=@{
     RuntimeFixes=@{ Binary='extras/BepInEx/plugins/CEGARuntimeFixes/CEGARuntimeFixes.dll'; Builder='source/Build-RuntimeFixes.ps1'; Markers=@('EarlyStartup','AutoOnlineStartup','StartupSplashController') }
     RussianFont=@{ Binary='extras/BepInEx/plugins/CEGARussianFont/CEGARussianFont.dll'; Builder='source/Build-RussianFont.ps1'; Markers=@('TranslateInterfaceText','set_enableWordWrapping','set_enableAutoSizing') }
+    Shlyopok=@{ Binary='extras/BepInEx/plugins/CEGAShlyopok/CEGAShlyopok.dll'; Builder='source/Build-Shlyopok.ps1'; Markers=@('ShlyopokPlugin','ShlyopokVisual','ShlyopokAssets') }
 }
 function Get-PluginInputs([string]$Name) {
     $paths=@('source/Build-PluginIntegrity.ps1',$specs[$Name].Builder)
@@ -13,6 +14,10 @@ function Get-PluginInputs([string]$Name) {
         foreach($file in Get-ChildItem -LiteralPath $base -Recurse -File -Filter '*.cs') {
             $paths+=($file.FullName.Substring($ReleaseRoot.Length+1).Replace('\','/'))
         }
+    } elseif ($Name -eq 'Shlyopok') {
+        $paths+=@('source/CEGA.Shlyopok/ShlyopokAssets.cs','source/CEGA.Shlyopok/ShlyopokVisual.cs',
+            'source/CEGA.Shlyopok/ShlyopokPlugin.cs','source/CEGA.Shlyopok/Pack-Mesh.py',
+            'source/CEGA.Shlyopok/mesh.bin','source/CEGA.Shlyopok/coat-atlas.png')
     } else {
         $paths+=@('source/CEGARussianFont.cs','source/CEGAContractText.cs','source/CEGAScanTextGuard.cs','source/CEGAFontAtlasDiagnostics.cs','source/CEGAInterfaceText.cs')
     }
@@ -25,7 +30,12 @@ function Get-PluginSourceHash([string]$Name) {
     $sha=[Security.Cryptography.SHA256]::Create()
     try {
         foreach($path in (Get-PluginInputs $Name)) {
-            $text=[IO.File]::ReadAllText((Join-Path $ReleaseRoot $path)).Replace("`r`n","`n").Replace("`r","`n")
+            $fullPath=Join-Path $ReleaseRoot $path
+            if ($Name -eq 'Shlyopok' -and [IO.Path]::GetExtension($path) -in @('.bin','.png')) {
+                $text='sha256:'+(Get-FileHash -LiteralPath $fullPath -Algorithm SHA256).Hash.ToLowerInvariant()
+            } else {
+                $text=[IO.File]::ReadAllText($fullPath).Replace("`r`n","`n").Replace("`r","`n")
+            }
             $bytes=[Text.Encoding]::UTF8.GetBytes($path+[char]0+$text+[char]0)
             $stream.Write($bytes,0,$bytes.Length)
         }
@@ -54,7 +64,7 @@ if($RecordPlugin) {
         binarySha256=(Get-FileHash -LiteralPath (Join-Path $ReleaseRoot $specs[$RecordPlugin].Binary) -Algorithm SHA256).Hash.ToLowerInvariant()
     }
     $ordered=[ordered]@{}
-    foreach($name in @('RuntimeFixes','RussianFont')){if($records.ContainsKey($name)){$ordered[$name]=$records[$name]}}
+    foreach($name in @('RuntimeFixes','RussianFont','Shlyopok')){if($records.ContainsKey($name)){$ordered[$name]=$records[$name]}}
     $json=([ordered]@{schemaVersion=1; plugins=$ordered} | ConvertTo-Json -Depth 5)
     [IO.File]::WriteAllText($manifest,$json+"`n",[Text.UTF8Encoding]::new($false))
     return
@@ -63,7 +73,7 @@ if(!$Verify){throw 'Specify -Verify or -RecordPlugin after a successful compilat
 if(!(Test-Path -LiteralPath $manifest -PathType Leaf)){throw 'Plugin build records are missing.'}
 $data=[IO.File]::ReadAllText($manifest) | ConvertFrom-Json
 if($data.schemaVersion -ne 1){throw 'Unsupported plugin build record.'}
-foreach($name in @('RuntimeFixes','RussianFont')) {
+foreach($name in @('RuntimeFixes','RussianFont','Shlyopok')) {
     $record=$data.plugins.$name
     if(!$record){throw "Missing build record for $name."}
     Test-PluginMarkers $name
