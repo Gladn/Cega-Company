@@ -6,6 +6,7 @@
 /LAST-INSTALL.txt
 *.zip
 *.sha256
+!/app/source/CEGA.Shlyopok/music.sha256
 /release-manifest.json
 /dist/
 *.previous

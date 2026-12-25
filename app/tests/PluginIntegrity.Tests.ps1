@@ -7,7 +7,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $source 'source/CEGA.RuntimeFixes') -Destination (Join-Path $fixture 'source') -Recurse
     Copy-Item -LiteralPath (Join-Path $source 'source/CEGA.Shlyopok') -Destination (Join-Path $fixture 'source') -Recurse
     Copy-Item -LiteralPath (Join-Path $source 'source/CEGA.SoloAdmin') -Destination (Join-Path $fixture 'source') -Recurse
-    foreach($name in @('Build-PluginIntegrity.ps1','Build-RuntimeFixes.ps1','Build-RussianFont.ps1','Build-Shlyopok.ps1','Build-SoloAdmin.ps1','plugin-builds.json','CEGARussianFont.cs','CEGAContractText.cs','CEGAScanTextGuard.cs','CEGAFontAtlasDiagnostics.cs','CEGAInterfaceText.cs')) {
+    foreach($name in @('Build-PluginIntegrity.ps1','Build-RuntimeFixes.ps1','Build-RussianFont.ps1','Build-Shlyopok.ps1','Build-SoloAdmin.ps1','plugin-builds.json','CEGARussianFont.cs','CEGAContractText.cs','CEGAScanTextGuard.cs','CEGAScanFont.cs','CEGAFontAtlasDiagnostics.cs','CEGAInterfaceText.cs')) {
         Copy-Item -LiteralPath (Join-Path $source ('source/'+$name)) -Destination (Join-Path $fixture 'source')
     }
     foreach($name in @('CEGARuntimeFixes','CEGARussianFont','CEGAShlyopok','CEGASoloAdmin')) {
@@ -19,6 +19,7 @@ try {
     & $verify -ReleaseRoot $fixture -Verify
     foreach($relative in @('source/CEGAInterfaceText.cs','source/CEGA.RuntimeFixes/Startup/AutoOnlineStartup.cs',
         'source/CEGA.Shlyopok/ShlyopokVisual.cs','source/CEGA.Shlyopok/mesh.bin','source/CEGA.Shlyopok/coat-atlas.png',
+        'source/CEGA.Shlyopok/music.wav','source/CEGA.Shlyopok/music.sha256','source/CEGAScanFont.cs',
         'extras/BepInEx/plugins/CEGARuntimeFixes/CEGARuntimeFixes.dll','extras/BepInEx/plugins/CEGARussianFont/CEGARussianFont.dll',
         'extras/BepInEx/plugins/CEGAShlyopok/CEGAShlyopok.dll','source/CEGA.SoloAdmin/SoloAuthority.cs',
         'extras/BepInEx/plugins/CEGASoloAdmin/CEGASoloAdmin.dll')) {
@@ -26,7 +27,7 @@ try {
         $original=[IO.File]::ReadAllBytes($file)
         try {
             $stream=[IO.File]::Open($file,[IO.FileMode]::Append)
-            try {$stream.WriteByte(10)} finally {$stream.Dispose()}
+            try {$stream.WriteByte($(if ($relative -like '*.sha256') { 65 } else { 10 }))} finally {$stream.Dispose()}
             $failed=$false
             try {& $verify -ReleaseRoot $fixture -Verify} catch {$failed=$true}
             if(!$failed){throw "Integrity check accepted modified $relative"}

@@ -10,13 +10,14 @@ using UnityEngine;
 
 namespace Cega.Shlyopok
 {
-    [BepInPlugin("cega.company.shlyopok", "CEGA Shlyopok", "1.0.0")]
+    [BepInPlugin("cega.company.shlyopok", "CEGA Shlyopok", "1.1.0")]
     [BepInDependency("Jordo.NeedyCats", BepInDependency.DependencyFlags.SoftDependency)]
     public sealed class ShlyopokPlugin : BaseUnityPlugin
     {
         private Harmony harmony;
         internal static ManualLogSource Log;
         internal static ConfigEntry<float> Chance;
+        internal static ConfigEntry<float> MusicVolume;
         internal static ShlyopokAssets Assets;
         internal static FieldInfo Names, Skin;
         internal static Type CatType;
@@ -29,6 +30,9 @@ namespace Cega.Shlyopok
             Chance = Config.Bind("Shlyopok", "Chance percent", 25f,
                 new ConfigDescription("Chance that a newly spawned NeedyCats cat is Shlyopok. Set on the host.",
                     new AcceptableValueRange<float>(0f, 100f)));
+            MusicVolume = Config.Bind("Shlyopok", "Music volume", .12f,
+                new ConfigDescription("Local volume of Shlyopok's original instrumental music. Zero mutes it.",
+                    new AcceptableValueRange<float>(0f, 1f)));
             Type cat = AccessTools.TypeByName("NeedyCats.NeedyCatProp");
             if (cat == null) { Log.LogInfo("NeedyCats is absent; Shlyopok is inactive."); return; }
             CatType = cat;
@@ -60,6 +64,19 @@ namespace Cega.Shlyopok
             {
                 if (harmony != null) harmony.UnpatchSelf();
                 Log.LogWarning("Shlyopok integration disabled: " + e.Message);
+                return;
+            }
+            try
+            {
+                MethodInfo lateUpdate = AccessTools.DeclaredMethod(typeof(GrabbableObject), "LateUpdate");
+                if (lateUpdate == null) throw new MissingMethodException("GrabbableObject.LateUpdate");
+                HarmonyMethod heldPose = new HarmonyMethod(typeof(CatHooks), "AlignHeldShlyopok");
+                heldPose.priority = Priority.Last;
+                harmony.Patch(lateUpdate, postfix: heldPose);
+            }
+            catch (Exception e)
+            {
+                Log.LogWarning("Shlyopok held orientation unavailable: " + e.Message);
             }
         }
 
@@ -76,15 +93,52 @@ namespace Cega.Shlyopok
             }
         }
 
+        // Called before the host spawns a NeedyCats prefab from Solo Admin.
+        public static bool MarkForSpawn(GameObject instance)
+        {
+            if (instance == null || !SelectionPatched || CatType == null ||
+                instance.GetComponent(CatType) == null || !EnsureAssets()) return false;
+            if (instance.GetComponent<ShlyopokSpawnMarker>() == null)
+                instance.AddComponent<ShlyopokSpawnMarker>();
+            return true;
+        }
+
         private void OnDestroy()
         {
             if (harmony != null) harmony.UnpatchSelf();
             if (Assets != null) { Assets.Dispose(); Assets = null; }
+            ShlyopokMusic.DisposeClip();
+        }
+    }
+
+    public sealed class ShlyopokSpawnMarker : MonoBehaviour { }
+
+    internal static class ShlyopokTrace
+    {
+        private static int sequence;
+        internal static string Begin() { return "cat-" + unchecked(++sequence); }
+        internal static void Result(string op, string stage, string action, string reason)
+        {
+            if (ShlyopokPlugin.Log != null)
+                ShlyopokPlugin.Log.LogInfo("CEGA outcome: Shlyopok.Result op=" + op + " stage=" + stage
+                    + " action=" + action + " reasonCode=" + reason);
         }
     }
 
     internal static class CatHooks
     {
+        // The game resets the held object's rotation to the hand pose each LateUpdate.
+        // Apply the V6 model's forward correction after that reset on every peer.
+        internal static void AlignHeldShlyopok(GrabbableObject __instance)
+        {
+            if (__instance == null || !__instance.isHeld || __instance.isPocketed ||
+                __instance.isHeldByEnemy || __instance.parentObject == null) return;
+            ShlyopokVisual visual = __instance.GetComponent<ShlyopokVisual>();
+            if (visual == null || !visual.IsShowing) return;
+            __instance.transform.Rotate(0f, 180f, 0f, Space.Self);
+            visual.HeldPoseApplied();
+        }
+
         // Replace only the Range call immediately following the CatNames array length.
         internal static IEnumerable<CodeInstruction> SelectName(IEnumerable<CodeInstruction> instructions)
         {
@@ -103,15 +157,41 @@ namespace Cega.Shlyopok
                 { matches++; location = i; }
             }
             ShlyopokPlugin.SelectionPatched = matches == 1;
-            if (matches == 1) code[location].operand = choose;
+            if (matches == 1)
+            {
+                // Supply the cat instance so an explicitly spawned cat can select its own name.
+                CodeInstruction call = code[location];
+                CodeInstruction instance = new CodeInstruction(OpCodes.Ldarg_0);
+                instance.labels.AddRange(call.labels);
+                call.labels.Clear();
+                instance.blocks.AddRange(call.blocks);
+                call.blocks.Clear();
+                call.operand = choose;
+                code.Insert(location, instance);
+            }
             return code;
         }
 
-        public static int ChooseNameIndex(int minimum, int maximum)
+        public static int ChooseNameIndex(int minimum, int maximum, object instance)
         {
             // The appended entry is last. Existing name indices stay unchanged.
             if (maximum <= 1) return minimum;
-            if (!ShlyopokPlugin.AssetsFailed && UnityEngine.Random.value * 100f < ShlyopokPlugin.Chance.Value) return maximum - 1;
+            Component cat = instance as Component;
+            if (cat != null)
+            {
+                ShlyopokSpawnMarker marker = cat.GetComponent<ShlyopokSpawnMarker>();
+                if (marker != null)
+                {
+                    UnityEngine.Object.Destroy(marker);
+                    ShlyopokTrace.Result(ShlyopokTrace.Begin(), "selected", "spawn", "admin");
+                    return maximum - 1;
+                }
+            }
+            if (!ShlyopokPlugin.AssetsFailed && UnityEngine.Random.value * 100f < ShlyopokPlugin.Chance.Value)
+            {
+                ShlyopokTrace.Result(ShlyopokTrace.Begin(), "selected", "spawn", "chance");
+                return maximum - 1;
+            }
             return UnityEngine.Random.Range(minimum, maximum - 1);
         }
 
@@ -143,18 +223,25 @@ namespace Cega.Shlyopok
                 if (visual != null) visual.Clear();
                 return;
             }
+            string op = ShlyopokTrace.Begin();
             try
             {
-                if (!ShlyopokPlugin.EnsureAssets()) return;
+                ShlyopokTrace.Result(op, "received", "name", "shlyopok");
+                if (!ShlyopokPlugin.EnsureAssets())
+                {
+                    ShlyopokTrace.Result(op, "rejected", "visual", "assets");
+                    return;
+                }
                 SkinnedMeshRenderer source = ShlyopokPlugin.Skin.GetValue(__instance) as SkinnedMeshRenderer;
                 if (source == null) source = cat.GetComponentInChildren<SkinnedMeshRenderer>(true);
                 if (source == null) throw new InvalidOperationException("NeedyCats renderer is missing");
                 if (visual == null) visual = cat.gameObject.AddComponent<ShlyopokVisual>();
-                visual.Show(source, ShlyopokPlugin.Assets);
+                visual.Show(source, ShlyopokPlugin.Assets, op);
             }
             catch (Exception e)
             {
                 if (visual != null) visual.Clear();
+                ShlyopokTrace.Result(op, "rejected", "visual", "exception");
                 ShlyopokPlugin.Log.LogWarning("Could not show Shlyopok: " + e.Message);
             }
         }

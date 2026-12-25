@@ -5,7 +5,7 @@ $manifest=Join-Path $ReleaseRoot 'source/plugin-builds.json'
 $specs=@{
     RuntimeFixes=@{ Binary='extras/BepInEx/plugins/CEGARuntimeFixes/CEGARuntimeFixes.dll'; Builder='source/Build-RuntimeFixes.ps1'; Markers=@('EarlyStartup','AutoOnlineStartup','StartupSplashController') }
     RussianFont=@{ Binary='extras/BepInEx/plugins/CEGARussianFont/CEGARussianFont.dll'; Builder='source/Build-RussianFont.ps1'; Markers=@('TranslateInterfaceText','set_enableWordWrapping','set_enableAutoSizing') }
-    Shlyopok=@{ Binary='extras/BepInEx/plugins/CEGAShlyopok/CEGAShlyopok.dll'; Builder='source/Build-Shlyopok.ps1'; Markers=@('ShlyopokPlugin','ShlyopokVisual','ShlyopokAssets') }
+    Shlyopok=@{ Binary='extras/BepInEx/plugins/CEGAShlyopok/CEGAShlyopok.dll'; Builder='source/Build-Shlyopok.ps1'; Markers=@('ShlyopokPlugin','ShlyopokVisual','ShlyopokAssets','ShlyopokMusic') }
     SoloAdmin=@{ Binary='extras/BepInEx/plugins/CEGASoloAdmin/CEGASoloAdmin.dll'; Builder='source/Build-SoloAdmin.ps1'; Markers=@('SoloAdminPlugin','SoloAuthority','SoloSpawning','SoloMovement') }
 }
 function Get-PluginInputs([string]$Name) {
@@ -21,10 +21,10 @@ function Get-PluginInputs([string]$Name) {
         }
     } elseif ($Name -eq 'Shlyopok') {
         $paths+=@('source/CEGA.Shlyopok/ShlyopokAssets.cs','source/CEGA.Shlyopok/ShlyopokVisual.cs',
-            'source/CEGA.Shlyopok/ShlyopokPlugin.cs','source/CEGA.Shlyopok/Pack-Mesh.py',
-            'source/CEGA.Shlyopok/mesh.bin','source/CEGA.Shlyopok/coat-atlas.png')
+            'source/CEGA.Shlyopok/ShlyopokPlugin.cs','source/CEGA.Shlyopok/ShlyopokMusic.cs','source/CEGA.Shlyopok/Pack-Mesh.py',
+            'source/CEGA.Shlyopok/mesh.bin','source/CEGA.Shlyopok/coat-atlas.png','source/CEGA.Shlyopok/music.wav')
     } else {
-        $paths+=@('source/CEGARussianFont.cs','source/CEGAContractText.cs','source/CEGAScanTextGuard.cs','source/CEGAFontAtlasDiagnostics.cs','source/CEGAInterfaceText.cs')
+        $paths+=@('source/CEGARussianFont.cs','source/CEGAContractText.cs','source/CEGAScanTextGuard.cs','source/CEGAScanFont.cs','source/CEGAFontAtlasDiagnostics.cs','source/CEGAInterfaceText.cs')
     }
     [string[]]$ordered=$paths
     [Array]::Sort($ordered,[StringComparer]::Ordinal)
@@ -36,7 +36,17 @@ function Get-PluginSourceHash([string]$Name) {
     try {
         foreach($path in (Get-PluginInputs $Name)) {
             $fullPath=Join-Path $ReleaseRoot $path
-            if ($Name -eq 'Shlyopok' -and [IO.Path]::GetExtension($path) -in @('.bin','.png')) {
+            if ($Name -eq 'Shlyopok' -and $path -eq 'source/CEGA.Shlyopok/music.wav') {
+                # The release embeds this original cue in the DLL and omits the loose WAV.
+                $expected=(Get-Content -LiteralPath (Join-Path $ReleaseRoot 'source/CEGA.Shlyopok/music.sha256') -Raw).Trim()
+                if ($expected -notmatch '^[a-f0-9]{64}$') { throw 'Invalid Shlyopok music checksum.' }
+                if (Test-Path -LiteralPath $fullPath -PathType Leaf) {
+                    if ((Get-FileHash -LiteralPath $fullPath -Algorithm SHA256).Hash -ine $expected) { throw 'Shlyopok music checksum mismatch.' }
+                } elseif (Test-Path -LiteralPath (Join-Path $ReleaseRoot '.source-layout')) {
+                    throw 'Shlyopok music source is missing.'
+                }
+                $text='sha256:'+$expected.ToLowerInvariant()
+            } elseif ($Name -eq 'Shlyopok' -and [IO.Path]::GetExtension($path) -in @('.bin','.png')) {
                 $text='sha256:'+(Get-FileHash -LiteralPath $fullPath -Algorithm SHA256).Hash.ToLowerInvariant()
             } else {
                 $text=[IO.File]::ReadAllText($fullPath).Replace("`r`n","`n").Replace("`r","`n")

@@ -10,7 +10,7 @@ using UnityEngine.InputSystem;
 
 namespace Cega.SoloAdmin
 {
-    [BepInPlugin("cega.company.soloadmin", "CEGA Solo Admin", "1.0.0")]
+    [BepInPlugin("cega.company.soloadmin", "CEGA Solo Admin", "1.0.1")]
     public sealed class SoloAdminPlugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -312,10 +312,15 @@ namespace Cega.SoloAdmin
             string selected = enemyMode ? (selectedEnemy == null ? "—" : selectedEnemy.enemyName) :
                 (selectedItem == null ? "—" : selectedItem.itemName);
             GUILayout.Label("Выбрано: " + selected);
+            GUILayout.BeginHorizontal();
             GUI.enabled = target.Valid && (enemyMode ? selectedEnemy != null : selectedItem != null);
             if (GUILayout.Button("Создать") && SoloAuthority.Allowed)
                 status = enemyMode ? SoloSpawning.Spawn(selectedEnemy, target) : SoloSpawning.Spawn(selectedItem, target);
+            GUI.enabled = target.Valid;
+            if (catalog.ShlyopokBase != null && GUILayout.Button("Создать Шлёпка") && SoloAuthority.Allowed)
+                status = SoloSpawning.Spawn(catalog.ShlyopokBase, target, true);
             GUI.enabled = true;
+            GUILayout.EndHorizontal();
         }
 
         private void DrawSurvey()

@@ -15,7 +15,7 @@ namespace Cega.Shlyopok
         private Texture2D texture;
         private Material material;
 
-        private static Stream Resource(string name)
+        internal static Stream Resource(string name)
         {
             Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(name);
             if (stream == null) throw new InvalidDataException("Missing resource " + name);
@@ -79,15 +79,25 @@ namespace Cega.Shlyopok
             material = new Material(original);
             material.name = "CEGA Shlyopok coat";
             foreach (string key in new string[] { "_BaseColorMap", "_MainTex", "_BaseMap" })
-                if (material.HasProperty(key)) material.SetTexture(key, texture);
+                if (material.HasProperty(key))
+                {
+                    material.SetTexture(key, texture);
+                    material.SetTextureScale(key, Vector2.one);
+                    material.SetTextureOffset(key, Vector2.zero);
+                }
             foreach (string key in new string[] { "_BaseColor", "_Color" })
                 if (material.HasProperty(key)) material.SetColor(key, Color.white);
-            foreach (string key in new string[] { "_NormalMap", "_MaskMap", "_DetailMap" })
+            foreach (string key in new string[] { "_NormalMap", "_MaskMap", "_DetailMap", "_BumpMap", "_MetallicGlossMap",
+                "_OcclusionMap", "_DetailNormalMap", "_DetailAlbedoMap", "_EmissiveColorMap" })
                 if (material.HasProperty(key)) material.SetTexture(key, null);
-            foreach (string keyword in new string[] { "_NORMALMAP", "_MASKMAP", "_DETAIL_MAP" })
+            foreach (string keyword in new string[] { "_NORMALMAP", "_MASKMAP", "_DETAIL_MAP", "_NORMALMAP_TANGENT_SPACE",
+                "_BENTNORMALMAP", "_EMISSION", "_EMISSIVE_COLOR_MAP", "_METALLICGLOSSMAP", "_OCCLUSIONMAP" })
                 material.DisableKeyword(keyword);
             if (material.HasProperty("_Metallic")) material.SetFloat("_Metallic", 0f);
-            if (material.HasProperty("_Smoothness")) material.SetFloat("_Smoothness", .15f);
+            foreach (string key in new string[] { "_Smoothness", "_SmoothnessRemapMax" })
+                if (material.HasProperty(key)) material.SetFloat(key, .12f);
+            if (material.HasProperty("_SmoothnessRemapMin")) material.SetFloat("_SmoothnessRemapMin", 0f);
+            if (material.HasProperty("_EmissiveColor")) material.SetColor("_EmissiveColor", Color.black);
             return material;
         }
 

@@ -1,16 +1,51 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
+using BepInEx.Bootstrap;
 using GameNetcodeStuff;
+using HarmonyLib;
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.AI;
 
 namespace Cega.SoloAdmin
 {
+    internal static class ShlyopokBridge
+    {
+        private static Type catType;
+        private static MethodInfo mark;
+
+        internal static bool Available
+        {
+            get
+            {
+                if (!Chainloader.PluginInfos.ContainsKey("cega.company.shlyopok")) return false;
+                if (catType == null) catType = AccessTools.TypeByName("NeedyCats.NeedyCatProp");
+                if (mark == null)
+                {
+                    Type plugin = AccessTools.TypeByName("Cega.Shlyopok.ShlyopokPlugin");
+                    if (plugin != null) mark = AccessTools.Method(plugin, "MarkForSpawn");
+                }
+                return catType != null && mark != null;
+            }
+        }
+
+        internal static bool IsBase(Item item)
+        {
+            return Available && item != null && item.spawnPrefab != null && item.spawnPrefab.GetComponent(catType) != null;
+        }
+
+        internal static bool Mark(GameObject instance)
+        {
+            return Available && (bool)mark.Invoke(null, new object[] { instance });
+        }
+    }
+
     internal sealed class SpawnCatalog
     {
         internal readonly List<Item> Items = new List<Item>();
         internal readonly List<EnemyType> Enemies = new List<EnemyType>();
+        internal Item ShlyopokBase;
 
         private static bool Registered(GameObject prefab)
         {
@@ -35,11 +70,16 @@ namespace Cega.SoloAdmin
         {
             Items.Clear();
             Enemies.Clear();
+            ShlyopokBase = null;
             if (!SoloAuthority.Allowed) return;
             StartOfRound round = StartOfRound.Instance;
             if (round != null && round.allItemsList != null && round.allItemsList.itemsList != null)
                 foreach (Item item in round.allItemsList.itemsList)
-                    if (Valid(item) && !Items.Contains(item)) Items.Add(item);
+                    if (Valid(item) && !Items.Contains(item))
+                    {
+                        Items.Add(item);
+                        if (ShlyopokBase == null && ShlyopokBridge.IsBase(item)) ShlyopokBase = item;
+                    }
             foreach (EnemyType enemy in Resources.FindObjectsOfTypeAll<EnemyType>())
                 if (Valid(enemy) && !Enemies.Contains(enemy)) Enemies.Add(enemy);
             Items.Sort(delegate(Item a, Item b) { return StringComparer.OrdinalIgnoreCase.Compare(a.itemName, b.itemName); });
@@ -90,9 +130,9 @@ namespace Cega.SoloAdmin
                 (StartOfRound.Instance.shipHasLanded || StartOfRound.Instance.inShipPhase);
         }
 
-        internal static string Spawn(Item item, SpawnTarget target)
+        internal static string Spawn(Item item, SpawnTarget target, bool shlyopok = false)
         {
-            if (!Ready(target) || !SpawnCatalog.Valid(item))
+            if (!Ready(target) || !SpawnCatalog.Valid(item) || (shlyopok && !ShlyopokBridge.IsBase(item)))
                 return Result("loot", "unavailable", "Нет подходящей точки или предмета.");
             GameObject instance = null;
             NetworkObject networkObject = null;
@@ -102,6 +142,8 @@ namespace Cega.SoloAdmin
                 instance = UnityEngine.Object.Instantiate(item.spawnPrefab, target.Position, Quaternion.identity, round.spawnedScrapContainer);
                 GrabbableObject grabbable = instance.GetComponent<GrabbableObject>();
                 networkObject = instance.GetComponentInChildren<NetworkObject>();
+                if (shlyopok && !ShlyopokBridge.Mark(instance))
+                    throw new InvalidOperationException("Shlyopok integration is unavailable");
                 int min = Math.Max(0, item.minValue);
                 int max = Math.Max(min, item.maxValue);
                 int value = Mathf.Max(0, (int)(UnityEngine.Random.Range(min, max) * round.scrapValueMultiplier));
@@ -111,7 +153,7 @@ namespace Cega.SoloAdmin
                 if (grabbable.GetComponentInChildren<ScanNodeProperties>() != null) grabbable.SetScrapValue(value);
                 grabbable.isInFactory = SoloAuthority.LocalPlayer.isInsideFactory;
                 networkObject.Spawn(false);
-                return Result("loot", "created", "Создано: " + item.itemName + " (" + value + ").");
+                return Result("loot", "created", shlyopok ? "Создан Шлёпок (" + value + ")." : "Создано: " + item.itemName + " (" + value + ").");
             }
             catch (Exception ex)
             {

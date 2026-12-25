@@ -12,12 +12,12 @@ using UnityEngine.TextCore.LowLevel;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.russianfont", "CEGA Russian Font", "1.0.11")]
+    [BepInPlugin("cega.company.russianfont", "CEGA Russian Font", "1.0.12")]
     [BepInDependency("gravydevsupreme.xunity.autotranslator", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("com.y4ngz.company", BepInDependency.DependencyFlags.SoftDependency)]
     public sealed class RussianFont : BaseUnityPlugin
     {
-        private const string Characters = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя«»—…";
+        private const string Characters = "Cat()АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя«»—…";
         private const int Size = 1024;
         private const int Padding = 6;
         private const GlyphRenderMode RenderMode = GlyphRenderMode.SDFAA;
@@ -29,6 +29,7 @@ namespace CEGACompany
         private Harmony scanGuard;
         private Harmony atlasDiagnostics;
         private Harmony interfaceText;
+        private Harmony scanFont;
 
         private void Awake()
         {
@@ -54,6 +55,13 @@ namespace CEGACompany
             try
             {
                 RegisterFallback();
+                scanFont = new Harmony("cega.company.scanfont");
+                try { ScanFont.Install(scanFont, fallback, Logger); }
+                catch (Exception error)
+                {
+                    scanFont.UnpatchSelf();
+                    Logger.LogWarning("Could not install scan label font: " + error.Message);
+                }
                 Logger.LogInfo("Cyrillic TextMeshPro fallback registered.");
             }
             catch (Exception error)
@@ -146,6 +154,8 @@ namespace CEGACompany
         private void OnDestroy()
         {
             if (atlasDiagnostics != null) atlasDiagnostics.UnpatchSelf();
+            if (scanFont != null) scanFont.UnpatchSelf();
+            ScanFont.Clear();
             if (scanGuard != null) scanGuard.UnpatchSelf();
             if (contracts != null) contracts.UnpatchSelf();
             DisposeFont();

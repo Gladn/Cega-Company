@@ -166,7 +166,7 @@ namespace CEGACompany
 
         static bool AllowedEvent(string name)
         {
-            return name == "SoloAdmin.ModeResult" || name == "SoloAdmin.SpawnResult"
+            return name == "SoloAdmin.ModeResult" || name == "SoloAdmin.SpawnResult" || name == "Shlyopok.Result"
                 || name == "Mimic.VoiceSelected" || name == "Mimic.VoiceSent" || name == "Mimic.VoiceReceived"
                 || name == "Mimic.VoicePlayStarted" || name == "Mimic.VoiceRejected" || name == "Mimic.VoiceQueued"
                 || name == "Mimic.VoiceWindow" || name == "CreatureVoice.PlayStarted" || name == "CreatureVoice.Rejected" || name == "CreatureVoice.Window"

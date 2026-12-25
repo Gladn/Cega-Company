@@ -12,10 +12,27 @@ namespace Cega.Shlyopok
         private SkinnedMeshRenderer original;
         private SkinnedMeshRenderer replacement;
         private bool originalEnabled;
+        private int lastHeldFrame = -2;
+        private readonly Transform[] tailProxies = new Transform[3];
+        private readonly Vector3[] tailAxes = new Vector3[3];
 
-        internal void Show(SkinnedMeshRenderer source, ShlyopokAssets assets)
+        internal bool IsShowing { get { return visual != null && replacement != null; } }
+
+        internal void HeldPoseApplied()
         {
-            if (visual != null) return;
+            int frame = Time.frameCount;
+            if (lastHeldFrame != frame - 1)
+                ShlyopokTrace.Result(ShlyopokTrace.Begin(), "applied", "held_pose", "ready");
+            lastHeldFrame = frame;
+        }
+
+        internal void Show(SkinnedMeshRenderer source, ShlyopokAssets assets, string op)
+        {
+            if (visual != null)
+            {
+                ShlyopokTrace.Result(op, "applied", "visual", "already_ready");
+                return;
+            }
             original = source;
             originalEnabled = source.enabled;
             Transform[] bones = source.bones;
@@ -70,6 +87,7 @@ namespace Cega.Shlyopok
                 mesh.RecalculateBounds();
                 visual = new GameObject("CEGA Shlyopok visual");
                 visual.transform.SetParent(source.transform, false);
+                AttachTailMotion(bones, tail, source.transform);
                 SkinnedMeshRenderer skin = visual.AddComponent<SkinnedMeshRenderer>();
                 replacement = skin;
                 skin.sharedMesh = mesh;
@@ -81,11 +99,44 @@ namespace Cega.Shlyopok
                 skin.localBounds = bounds;
                 skin.enabled = originalEnabled;
                 source.enabled = false;
+                ShlyopokTrace.Result(op, "applied", "visual", "ready");
+                try { visual.AddComponent<ShlyopokMusic>().Initialize(GetComponentInChildren<AudioSource>(true), op); }
+                catch (Exception error)
+                {
+                    ShlyopokTrace.Result(op, "rejected", "music", "exception");
+                    ShlyopokPlugin.Log.LogWarning("Shlyopok music unavailable: " + error.Message);
+                }
             }
             catch
             {
                 Clear();
                 throw;
+            }
+        }
+
+        // Child transforms add a small tail sway without modifying NeedyCats' animated bones.
+        private void AttachTailMotion(Transform[] bones, int[] tail, Transform model)
+        {
+            for (int i = 0; i < tailProxies.Length; i++)
+            {
+                Transform originalBone = bones[tail[i + 1]];
+                Transform proxy = new GameObject("CEGA Shlyopok tail").transform;
+                tailProxies[i] = proxy;
+                proxy.SetParent(originalBone, false);
+                tailAxes[i] = originalBone.InverseTransformDirection(model.up).normalized;
+                bones[tail[i + 1]] = proxy;
+            }
+        }
+
+        private void LateUpdate()
+        {
+            if (replacement == null || !replacement.enabled || visual == null || !visual.activeInHierarchy) return;
+            float phase = Time.time * 3.2f;
+            for (int i = 0; i < tailProxies.Length; i++)
+            {
+                if (tailProxies[i] != null)
+                    tailProxies[i].localRotation = Quaternion.AngleAxis(
+                        Mathf.Sin(phase - i * .45f) * (8f + i * 7f), tailAxes[i]);
             }
         }
 
@@ -139,7 +190,13 @@ namespace Cega.Shlyopok
 
         internal void Clear()
         {
+            lastHeldFrame = -2;
             if (original != null) original.enabled = originalEnabled;
+            for (int i = 0; i < tailProxies.Length; i++)
+            {
+                if (tailProxies[i] != null) UnityEngine.Object.Destroy(tailProxies[i].gameObject);
+                tailProxies[i] = null;
+            }
             if (visual != null)
             {
                 visual.SetActive(false);
