@@ -2,7 +2,6 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $source = Join-Path $root 'source/CEGA.Shlyopok'
 $binary = Join-Path $root 'extras/BepInEx/plugins/CEGAShlyopok/CEGAShlyopok.dll'
-Add-Type -Path (Join-Path $root 'BepInEx/core/Mono.Cecil.dll')
 
 $reader = [IO.BinaryReader]::new([IO.File]::OpenRead((Join-Path $source 'mesh.bin')))
 try {
@@ -25,19 +24,16 @@ try {
     if ($reader.BaseStream.Position -ne $reader.BaseStream.Length) { throw 'Trailing mesh data.' }
 } finally { $reader.Dispose() }
 
-function Get-BytesHash([byte[]]$Bytes) {
+# Read manifest resources without loading Unity or resolving the plugin's types.
+$assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($binary))
+foreach ($pair in @(@('CEGA.Shlyopok.mesh','mesh.bin'), @('CEGA.Shlyopok.atlas','coat-atlas.png'))) {
+    $stream = $assembly.GetManifestResourceStream($pair[0])
+    if ($null -eq $stream) { throw "Missing embedded resource $($pair[0])." }
     $sha = [Security.Cryptography.SHA256]::Create()
-    try { return [BitConverter]::ToString($sha.ComputeHash($Bytes)).Replace('-','') }
-    finally { $sha.Dispose() }
+    try { $actual = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','') }
+    finally { $sha.Dispose(); $stream.Dispose() }
+    $expected = (Get-FileHash -LiteralPath (Join-Path $source $pair[1]) -Algorithm SHA256).Hash
+    if ($actual -ne $expected) { throw "Stale resource $($pair[0])." }
 }
-$assembly = [Mono.Cecil.AssemblyDefinition]::ReadAssembly($binary)
-try {
-    foreach ($pair in @(@('CEGA.Shlyopok.mesh','mesh.bin'), @('CEGA.Shlyopok.atlas','coat-atlas.png'))) {
-        $resource = @($assembly.MainModule.Resources | Where-Object Name -eq $pair[0])
-        if ($resource.Count -ne 1) { throw "Missing embedded resource $($pair[0])." }
-        $expected = (Get-FileHash -LiteralPath (Join-Path $source $pair[1]) -Algorithm SHA256).Hash
-        if ((Get-BytesHash $resource[0].GetResourceData()) -ne $expected) { throw "Stale resource $($pair[0])." }
-    }
-} finally { $assembly.Dispose() }
 & (Join-Path $root 'source/Build-PluginIntegrity.ps1') -ReleaseRoot $root -Verify
 Write-Host 'PASS: Shlyopok V6 mesh, embedded atlas and plugin records.'
