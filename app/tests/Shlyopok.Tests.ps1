@@ -5,9 +5,7 @@ $binary = Join-Path $root 'extras/BepInEx/plugins/CEGAShlyopok/CEGAShlyopok.dll'
 
 $reader = [IO.BinaryReader]::new([IO.File]::OpenRead((Join-Path $source 'mesh.bin')))
 try {
-    if ([Text.Encoding]::ASCII.GetString($reader.ReadBytes(4)) -ne 'SHLP' -or $reader.ReadInt32() -ne 1) {
-        throw 'Invalid mesh header.'
-    }
+    if ([Text.Encoding]::ASCII.GetString($reader.ReadBytes(4)) -ne 'SHLP' -or $reader.ReadInt32() -ne 1) { throw 'Invalid mesh header.' }
     $vertices = $reader.ReadInt32(); $indices = $reader.ReadInt32(); $body = $reader.ReadInt32()
     if ($vertices -ne 9230 -or $indices -ne 53760 -or $body -ne 7865) { throw 'Unexpected V6 mesh dimensions.' }
     for ($i = 0; $i -lt $vertices; $i++) {
@@ -24,30 +22,49 @@ try {
     if ($reader.BaseStream.Position -ne $reader.BaseStream.Length) { throw 'Trailing mesh data.' }
 } finally { $reader.Dispose() }
 
-# Read manifest resources without loading Unity or resolving the plugin's types.
 $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($binary))
-foreach ($pair in @(@('CEGA.Shlyopok.mesh','mesh.bin'), @('CEGA.Shlyopok.atlas','coat-atlas.png'), @('CEGA.Shlyopok.music','music.wav'))) {
+foreach ($pair in @(@('CEGA.Shlyopok.mesh','mesh.bin'), @('CEGA.Shlyopok.atlas','coat-atlas.png'))) {
     $stream = $assembly.GetManifestResourceStream($pair[0])
-    if ($null -eq $stream) { throw "Missing embedded resource $($pair[0])." }
+    if ($null -eq $stream) { throw "Missing resource $($pair[0])." }
     $sha = [Security.Cryptography.SHA256]::Create()
     try { $actual = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','') }
     finally { $sha.Dispose(); $stream.Dispose() }
-    $expected = (Get-FileHash -LiteralPath (Join-Path $source $pair[1]) -Algorithm SHA256).Hash
-    if ($actual -ne $expected) { throw "Stale resource $($pair[0])." }
+    if ($actual -ne (Get-FileHash -LiteralPath (Join-Path $source $pair[1]) -Algorithm SHA256).Hash) { throw "Stale resource $($pair[0])." }
 }
-$music = [IO.BinaryReader]::new([IO.File]::OpenRead((Join-Path $source 'music.wav')))
+if ($assembly.GetManifestResourceNames() -contains 'CEGA.Shlyopok.music') { throw 'Unexpected replacement music.' }
+
+Add-Type -Path (Join-Path $root 'BepInEx/core/Mono.Cecil.dll')
+$module = [Mono.Cecil.AssemblyDefinition]::ReadAssembly($binary)
 try {
-    if ([Text.Encoding]::ASCII.GetString($music.ReadBytes(4)) -ne 'RIFF') { throw 'Invalid music container.' }
-    $null = $music.ReadInt32()
-    if ([Text.Encoding]::ASCII.GetString($music.ReadBytes(8)) -ne 'WAVEfmt ' -or $music.ReadInt32() -ne 16 -or
-        $music.ReadUInt16() -ne 1 -or $music.ReadUInt16() -ne 1 -or $music.ReadInt32() -ne 24000 -or
-        $music.ReadInt32() -ne 48000 -or $music.ReadUInt16() -ne 2 -or $music.ReadUInt16() -ne 16 -or
-        [Text.Encoding]::ASCII.GetString($music.ReadBytes(4)) -ne 'data' -or $music.ReadInt32() -ne 384000) {
-        throw 'Expected eight seconds of mono 24 kHz PCM16.'
+    $strings = @()
+    foreach ($type in $module.MainModule.Types) {
+        foreach ($method in $type.Methods) {
+            if (!$method.HasBody) { continue }
+            foreach ($instruction in $method.Body.Instructions) {
+                if ($instruction.OpCode.Name -eq 'ldstr') { $strings += [string]$instruction.Operand }
+                if ($instruction.Operand -and $instruction.Operand.ToString() -match 'UnityEngine\.AudioSource::') {
+                    throw 'Shlyopok must leave Maxwell audio to LethalThingsReloaded.'
+                }
+            }
+        }
     }
-    $nonzero = $false
-    while ($music.BaseStream.Position -lt $music.BaseStream.Length) { if ($music.ReadInt16() -ne 0) { $nonzero = $true; break } }
-    if (!$nonzero) { throw 'Music is silent.' }
-} finally { $music.Dispose() }
+    if ($strings -notcontains 'LethalThings.MonoBehaviours.Dingus' -or $strings -notcontains 'dingus' -or $strings -notcontains 'Start') {
+        throw 'The Maxwell integration target is missing.'
+    }
+    if ($strings -match 'NeedyCats' -or $module.MainModule.Types.Name -contains 'ShlyopokMusic') {
+        throw 'Unexpected NeedyCats or replacement music integration.'
+    }
+} finally { $module.Dispose() }
+
+$compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework/v4.0.30319/csc.exe'
+$exe = Join-Path $env:TEMP ('cega-shlyopok-' + [guid]::NewGuid().ToString('N') + '.exe')
+try {
+    & $compiler /nologo /target:exe (('/out:' + $exe)) (Join-Path $source 'ShlyopokSpace.cs') (Join-Path $PSScriptRoot 'ShlyopokSpace.Harness.cs')
+    if ($LASTEXITCODE -ne 0) { throw 'Space fixture compilation failed.' }
+    & $exe (Join-Path $source 'mesh.bin')
+    if ($LASTEXITCODE -ne 0) { throw 'Space fixture failed.' }
+} finally {
+    if (Test-Path -LiteralPath $exe -PathType Leaf) { Remove-Item -LiteralPath $exe -Force }
+}
 & (Join-Path $root 'source/Build-PluginIntegrity.ps1') -ReleaseRoot $root -Verify
-Write-Host 'PASS: Shlyopok mesh, embedded atlas, music and plugin records.'
+Write-Host 'PASS: Maxwell target, embedded mesh and atlas, native audio boundary, and plugin records.'

@@ -15,7 +15,9 @@ static class DiagnosticsHarness
             !DiagnosticsText.Want("ErrorsOnly", 16, "CEGA outcome: Mimic.VoiceSelected op=voice-1 stage=selected")) Fail("targeted gameplay telemetry");
         string eventType;
         string detail;
-        if (!DiagnosticsText.Want("ErrorsOnly", 16, "CEGA outcome: Shlyopok.Result op=cat-1 stage=submitted action=music reasonCode=ready")
+        if (!DiagnosticsText.Want("ErrorsOnly", 16, "CEGA outcome: Shlyopok.Result op=maxwell-1 stage=applied action=maxwell_visual reasonCode=ready")
+            || !DiagnosticsText.Outcome("CEGA outcome: Shlyopok.Result op=maxwell-2 stage=rejected action=maxwell_visual reasonCode=mesh_missing", out eventType, out detail)
+            || eventType != "Shlyopok.Result" || !detail.Contains("\"reasonCode\":\"mesh_missing\"")
             || !DiagnosticsText.Outcome("CEGA outcome: Shlyopok.Result op=scan-1 stage=assigned action=scan_font reasonCode=ready", out eventType, out detail)
             || eventType != "Shlyopok.Result" || !detail.Contains("\"action\":\"scan_font\"")) Fail("shlyopok outcome");
         if (!DiagnosticsText.Outcome("CEGA outcome: SoloAdmin.SpawnResult op=admin-1 stage=finished action=loot reasonCode=created", out eventType, out detail)

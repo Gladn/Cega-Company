@@ -2,20 +2,20 @@
   "schemaVersion": 1,
   "plugins": {
     "RuntimeFixes": {
-      "sourceSha256": "42ff801623eccc89e66808b11f67f86c56638d9354b7598ee7cdb3ddccb16bb2",
-      "binarySha256": "fce48cd5c17926f99fae16f9a0bdb9466f667470ae2a90f30a3f703664482f92"
+      "sourceSha256": "453bf455053296e5175b23f5e967b4ac7179e275e97e7a68d4832c64c996ba42",
+      "binarySha256": "6c6a6b4295ac89cc3de944b84122818c9f435626d9f3bedf53791de10a6418cb"
     },
     "RussianFont": {
-      "sourceSha256": "d729c77e072d59d89aef854a13ae7609f3fc0f62a054397380cb699426dd010e",
-      "binarySha256": "7b1d2442dfe63298d771e2ec4b905e26bd1d28eee4e0d15a1d4f437eac08d7fb"
+      "sourceSha256": "f9a5422bf456eaa7a25caf8ac99b9319ee751eb6ff3f4db116060e7802b75970",
+      "binarySha256": "6405b25c8fb764a9414368ef1d134e90abbb779e7bd397e0abf0c0d7390286e8"
     },
     "Shlyopok": {
-      "sourceSha256": "11f4cc00a64355716305dca33a627f7105303eaa50edb8e2f9a7ac86666230aa",
-      "binarySha256": "e8a13ea5759977752d0a8c33d29b64b8ce884d9459bb6a15ca1fadb9dc835514"
+      "sourceSha256": "769261808acba1825e4d27e1f3e48474d1ee73738b88a1e9b21f9a1f5f44546e",
+      "binarySha256": "bc41fc74af44f137c5798bec198bbdea6f0144cff04f721248cf8ff741010caa"
     },
     "SoloAdmin": {
-      "sourceSha256": "de24ff6a88b8ef345fc3ab77635f46c1ac93e5015c16471dac3fb767d1442e69",
-      "binarySha256": "3ebfd9d38684ecab392d83a09e9bb4a55bbb4913ac6c0d4997e264b7e5ddfd4a"
+      "sourceSha256": "53dc963f0ef0b848a9dfe0ea77db8cb6e00db3ef91fbe76f5bc945136f17473c",
+      "binarySha256": "24578b566dce304b34265aabb3346b70a3d25df294b3ee5ce747d0440229b009"
     }
   }
 }

@@ -18,8 +18,8 @@ try {
     $verify=Join-Path $fixture 'source/Build-PluginIntegrity.ps1'
     & $verify -ReleaseRoot $fixture -Verify
     foreach($relative in @('source/CEGAInterfaceText.cs','source/CEGA.RuntimeFixes/Startup/AutoOnlineStartup.cs',
-        'source/CEGA.Shlyopok/ShlyopokVisual.cs','source/CEGA.Shlyopok/mesh.bin','source/CEGA.Shlyopok/coat-atlas.png',
-        'source/CEGA.Shlyopok/music.wav','source/CEGA.Shlyopok/music.sha256','source/CEGAScanFont.cs',
+        'source/CEGA.Shlyopok/ShlyopokVisual.cs','source/CEGA.Shlyopok/ShlyopokSpace.cs',
+        'source/CEGA.Shlyopok/ShlyopokPlugin.cs','source/CEGA.Shlyopok/mesh.bin','source/CEGA.Shlyopok/coat-atlas.png','source/CEGAScanFont.cs',
         'extras/BepInEx/plugins/CEGARuntimeFixes/CEGARuntimeFixes.dll','extras/BepInEx/plugins/CEGARussianFont/CEGARussianFont.dll',
         'extras/BepInEx/plugins/CEGAShlyopok/CEGAShlyopok.dll','source/CEGA.SoloAdmin/SoloAuthority.cs',
         'extras/BepInEx/plugins/CEGASoloAdmin/CEGASoloAdmin.dll')) {

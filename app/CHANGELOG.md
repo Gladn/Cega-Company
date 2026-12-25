@@ -6,6 +6,13 @@
 
 Настройки, совместимость и открытые проблемы — в [CONFIGURATION](CONFIGURATION.md), [COMPATIBILITY](COMPATIBILITY.md) и [KNOWN-ISSUES](KNOWN-ISSUES.md).
 
+## [1.151] — 2026-12-25
+
+### Исправлено
+
+- Шлёпок заменяет внешность Maxwell из LethalThingsReloaded. Сохранены штатные музыка, танец, управление и сетевая синхронизация Maxwell.
+- Шлёпок больше не появляется среди котов NeedyCats. Кнопка в F8 создаёт Maxwell с внешностью Шлёпка.
+
 ## [1.150] — 2026-12-25
 
 ### Добавлено

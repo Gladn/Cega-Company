@@ -14,6 +14,7 @@ namespace Cega.Shlyopok
         internal int BodyVertexCount;
         private Texture2D texture;
         private Material material;
+        private Mesh mesh;
 
         internal static Stream Resource(string name)
         {
@@ -37,9 +38,10 @@ namespace Cega.Shlyopok
                 {
                     float x = reader.ReadSingle(), y = reader.ReadSingle(), z = reader.ReadSingle();
                     float nx = reader.ReadSingle(), ny = reader.ReadSingle(), nz = reader.ReadSingle();
-                    // Convert the V6 coordinates to the local space of the NeedyCats renderer.
-                    Vertices[i] = new Vector3((z + .001137f) * 1.85f, (y + .003938f) * 2.55f - .0008f, -x * 2.65f + .29525f);
-                    Normals[i] = new Vector3(nz / 1.85f, ny / 2.55f, -nx / 2.65f).normalized;
+                    // Convert V6 into its front/up coordinates, then Maxwell's animated mesh space.
+                    Vertices[i] = ShlyopokSpace.Point((z + .001137f) * 1.85f, (y + .003938f) * 2.55f - .0008f, -x * 2.65f + .29525f);
+                    Vector3 normal = new Vector3(nz / 1.85f, ny / 2.55f, -nx / 2.65f).normalized;
+                    Normals[i] = ShlyopokSpace.Normal(normal.x, normal.y, normal.z);
                     UV[i] = new Vector2(reader.ReadSingle(), reader.ReadSingle());
                 }
                 Triangles = new int[indices];
@@ -70,12 +72,30 @@ namespace Cega.Shlyopok
             texture.filterMode = FilterMode.Trilinear;
         }
 
+        internal Mesh GetMesh()
+        {
+            if (mesh != null) return mesh;
+            Mesh created = new Mesh();
+            try
+            {
+                created.name = "CEGA Shlyopok V6";
+                created.vertices = Vertices;
+                created.normals = Normals;
+                created.uv = UV;
+                created.triangles = Triangles;
+                created.RecalculateBounds();
+                mesh = created;
+                return mesh;
+            }
+            catch { UnityEngine.Object.Destroy(created); throw; }
+        }
+
         internal Material GetMaterial(Material original)
         {
             if (material != null) return material;
-            if (original == null) throw new InvalidOperationException("NeedyCats material is unavailable");
+            if (original == null) throw new InvalidOperationException("Maxwell material is unavailable");
             if (!original.HasProperty("_BaseColorMap") && !original.HasProperty("_MainTex") && !original.HasProperty("_BaseMap"))
-                throw new InvalidOperationException("NeedyCats material has no supported color texture");
+                throw new InvalidOperationException("Maxwell material has no supported color texture");
             material = new Material(original);
             material.name = "CEGA Shlyopok coat";
             foreach (string key in new string[] { "_BaseColorMap", "_MainTex", "_BaseMap" })
@@ -103,6 +123,7 @@ namespace Cega.Shlyopok
 
         internal void Dispose()
         {
+            if (mesh != null) UnityEngine.Object.Destroy(mesh);
             if (material != null) UnityEngine.Object.Destroy(material);
             if (texture != null) UnityEngine.Object.Destroy(texture);
         }

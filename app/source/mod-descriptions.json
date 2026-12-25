@@ -502,9 +502,9 @@
     },
     {
       "name": "CEGA Shlyopok",
-      "version": "1.1.0",
+      "version": "2.0.0",
       "file": "extras/BepInEx/plugins/CEGAShlyopok/CEGAShlyopok.dll",
-      "description": "Добавляет в NeedyCats Шлёпка с моделью V6, фототекстурой, покачиванием хвоста и оригинальной пространственной музыкой. Хост выбирает вариант при появлении кота, клиенты получают имя через синхронизацию NeedyCats. Шанс и громкость настраиваются в cega.company.shlyopok.cfg."
+      "description": "Заменяет внешность Maxwell из LethalThingsReloaded моделью Шлёпка V6 с фототекстурой. Штатные танец, музыка, управление и сетевая синхронизация Maxwell сохраняются. NeedyCats работает независимо."
     },
     {
       "name": "CEGA Solo Admin",

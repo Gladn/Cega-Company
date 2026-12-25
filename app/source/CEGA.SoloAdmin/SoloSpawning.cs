@@ -12,32 +12,26 @@ namespace Cega.SoloAdmin
 {
     internal static class ShlyopokBridge
     {
-        private static Type catType;
-        private static MethodInfo mark;
+        private static MethodInfo isMaxwell;
 
         internal static bool Available
         {
             get
             {
                 if (!Chainloader.PluginInfos.ContainsKey("cega.company.shlyopok")) return false;
-                if (catType == null) catType = AccessTools.TypeByName("NeedyCats.NeedyCatProp");
-                if (mark == null)
+                if (isMaxwell == null)
                 {
                     Type plugin = AccessTools.TypeByName("Cega.Shlyopok.ShlyopokPlugin");
-                    if (plugin != null) mark = AccessTools.Method(plugin, "MarkForSpawn");
+                    if (plugin != null) isMaxwell = AccessTools.Method(plugin, "IsMaxwellPrefab");
                 }
-                return catType != null && mark != null;
+                return isMaxwell != null;
             }
         }
 
         internal static bool IsBase(Item item)
         {
-            return Available && item != null && item.spawnPrefab != null && item.spawnPrefab.GetComponent(catType) != null;
-        }
-
-        internal static bool Mark(GameObject instance)
-        {
-            return Available && (bool)mark.Invoke(null, new object[] { instance });
+            return Available && item != null && item.spawnPrefab != null
+                && (bool)isMaxwell.Invoke(null, new object[] { item.spawnPrefab });
         }
     }
 
@@ -142,8 +136,6 @@ namespace Cega.SoloAdmin
                 instance = UnityEngine.Object.Instantiate(item.spawnPrefab, target.Position, Quaternion.identity, round.spawnedScrapContainer);
                 GrabbableObject grabbable = instance.GetComponent<GrabbableObject>();
                 networkObject = instance.GetComponentInChildren<NetworkObject>();
-                if (shlyopok && !ShlyopokBridge.Mark(instance))
-                    throw new InvalidOperationException("Shlyopok integration is unavailable");
                 int min = Math.Max(0, item.minValue);
                 int max = Math.Max(min, item.maxValue);
                 int value = Mathf.Max(0, (int)(UnityEngine.Random.Range(min, max) * round.scrapValueMultiplier));

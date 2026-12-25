@@ -16,14 +16,11 @@ $references = @('mscorlib.dll','netstandard.dll','System.dll','System.Core.dll',
 $resources = @(
     '/resource:' + (Join-Path $source 'mesh.bin') + ',CEGA.Shlyopok.mesh'
     '/resource:' + (Join-Path $source 'coat-atlas.png') + ',CEGA.Shlyopok.atlas'
-    '/resource:' + (Join-Path $source 'music.wav') + ',CEGA.Shlyopok.music'
 )
 & $compiler @resources /nologo /codepage:65001 /noconfig /nostdlib+ /target:library /optimize+ `
     ('/out:' + (Join-Path $destination 'CEGAShlyopok.dll')) `
     ('/reference:' + (Join-Path $core 'BepInEx.dll')) ('/reference:' + (Join-Path $core '0Harmony.dll')) `
-    @references (Join-Path $source 'ShlyopokAssets.cs') (Join-Path $source 'ShlyopokVisual.cs') `
-    (Join-Path $source 'ShlyopokMusic.cs') (Join-Path $source 'ShlyopokPlugin.cs')
+    @references (Join-Path $source 'ShlyopokSpace.cs') (Join-Path $source 'ShlyopokAssets.cs') `
+    (Join-Path $source 'ShlyopokVisual.cs') (Join-Path $source 'ShlyopokPlugin.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Shlyopok compilation failed.' }
-$musicHash=(Get-FileHash -LiteralPath (Join-Path $source 'music.wav') -Algorithm SHA256).Hash.ToLowerInvariant()
-[IO.File]::WriteAllText((Join-Path $source 'music.sha256'),$musicHash+"`n",[Text.UTF8Encoding]::new($false))
 & (Join-Path $PSScriptRoot 'Build-PluginIntegrity.ps1') -ReleaseRoot $root -RecordPlugin Shlyopok

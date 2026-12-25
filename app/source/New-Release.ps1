@@ -26,9 +26,6 @@ try {
     & (Join-Path $target 'source/Build-PluginIntegrity.ps1') -ReleaseRoot $target -Verify
     Get-ChildItem -LiteralPath (Join-Path $target 'source\CEGA.Uncanny\Audio\Horror') -Filter *.wav -File -ErrorAction SilentlyContinue | Remove-Item -Force
     # Horror clips ship inside CEGAUncanny.dll. Loose wav files are source for that build, not release audio.
-    $looseMusic=Join-Path $target 'source/CEGA.Shlyopok/music.wav'
-    if (Test-Path -LiteralPath $looseMusic -PathType Leaf) { Remove-Item -LiteralPath $looseMusic -Force }
-    # The original Shlyopok cue is embedded in the DLL. Keep its checksum for source verification.
     $cliOut = Join-Path $target 'installer'
     if ($PrebuiltCliDirectory) {
         foreach ($name in @('CEGA.Cli.exe','CEGA.Cli.dll','CEGA.Cli.runtimeconfig.json','CEGA.Core.dll')) {
