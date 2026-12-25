@@ -33,28 +33,18 @@ foreach ($pair in @(@('CEGA.Shlyopok.mesh','mesh.bin'), @('CEGA.Shlyopok.atlas',
 }
 if ($assembly.GetManifestResourceNames() -contains 'CEGA.Shlyopok.music') { throw 'Unexpected replacement music.' }
 
-Add-Type -Path (Join-Path $root 'BepInEx/core/Mono.Cecil.dll')
-$module = [Mono.Cecil.AssemblyDefinition]::ReadAssembly($binary)
-try {
-    $strings = @()
-    foreach ($type in $module.MainModule.Types) {
-        foreach ($method in $type.Methods) {
-            if (!$method.HasBody) { continue }
-            foreach ($instruction in $method.Body.Instructions) {
-                if ($instruction.OpCode.Name -eq 'ldstr') { $strings += [string]$instruction.Operand }
-                if ($instruction.Operand -and $instruction.Operand.ToString() -match 'UnityEngine\.AudioSource::') {
-                    throw 'Shlyopok must leave Maxwell audio to LethalThingsReloaded.'
-                }
-            }
-        }
+# Inspect metadata and user strings without requiring a local BepInEx installation.
+$bytes = [IO.File]::ReadAllBytes($binary)
+$metadata = [Text.Encoding]::ASCII.GetString($bytes)
+$userStrings = [Text.Encoding]::Unicode.GetString($bytes) + [Text.Encoding]::Unicode.GetString($bytes, 1, $bytes.Length - 1)
+foreach ($target in @('LethalThings.MonoBehaviours.Dingus','dingus','Start')) {
+    if (!$userStrings.Contains($target)) { throw "Missing Maxwell integration target: $target" }
+}
+foreach ($forbidden in @('NeedyCats','ShlyopokMusic','AudioSource')) {
+    if ($metadata.Contains($forbidden) -or $userStrings.Contains($forbidden)) {
+        throw "Unexpected integration: $forbidden"
     }
-    if ($strings -notcontains 'LethalThings.MonoBehaviours.Dingus' -or $strings -notcontains 'dingus' -or $strings -notcontains 'Start') {
-        throw 'The Maxwell integration target is missing.'
-    }
-    if ($strings -match 'NeedyCats' -or $module.MainModule.Types.Name -contains 'ShlyopokMusic') {
-        throw 'Unexpected NeedyCats or replacement music integration.'
-    }
-} finally { $module.Dispose() }
+}
 
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework/v4.0.30319/csc.exe'
 $exe = Join-Path $env:TEMP ('cega-shlyopok-' + [guid]::NewGuid().ToString('N') + '.exe')
