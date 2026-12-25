@@ -15,6 +15,11 @@ static class DiagnosticsHarness
             !DiagnosticsText.Want("ErrorsOnly", 16, "CEGA outcome: Mimic.VoiceSelected op=voice-1 stage=selected")) Fail("targeted gameplay telemetry");
         string eventType;
         string detail;
+        if (!DiagnosticsText.Outcome("CEGA outcome: SoloAdmin.SpawnResult op=admin-1 stage=finished action=loot reasonCode=created", out eventType, out detail)
+            || eventType != "SoloAdmin.SpawnResult" || !detail.Contains("\"action\":\"loot\"")
+            || !detail.Contains("\"reasonCode\":\"created\"")
+            || !DiagnosticsText.Want("ErrorsOnly", 16, "CEGA outcome: SoloAdmin.ModeResult op=admin-2 stage=applied action=god reasonCode=disabled"))
+            Fail("solo admin outcomes");
         if (!DiagnosticsText.Outcome("CEGA outcome: Enemy.SpawnRejected op=vent-9 stage=receive reason=index_out_of_range enemyIndex=9 enemyCount=3 authority=client", out eventType, out detail)
             || eventType != "Enemy.SpawnRejected" || !detail.Contains("\"enemyIndex\":9") || !detail.Contains("\"enemyCount\":3")) Fail("enemy spawn diagnostics");
         if (!DiagnosticsText.Want("ErrorsOnly", 16, "CEGA outcome: Enemy.SpawnRejected op=spawn-2 stage=spawn reason=exception enemyIndex=2 exceptionKind=NullReferenceException")) Fail("spawn outcome upload");

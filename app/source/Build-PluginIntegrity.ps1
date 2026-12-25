@@ -6,12 +6,17 @@ $specs=@{
     RuntimeFixes=@{ Binary='extras/BepInEx/plugins/CEGARuntimeFixes/CEGARuntimeFixes.dll'; Builder='source/Build-RuntimeFixes.ps1'; Markers=@('EarlyStartup','AutoOnlineStartup','StartupSplashController') }
     RussianFont=@{ Binary='extras/BepInEx/plugins/CEGARussianFont/CEGARussianFont.dll'; Builder='source/Build-RussianFont.ps1'; Markers=@('TranslateInterfaceText','set_enableWordWrapping','set_enableAutoSizing') }
     Shlyopok=@{ Binary='extras/BepInEx/plugins/CEGAShlyopok/CEGAShlyopok.dll'; Builder='source/Build-Shlyopok.ps1'; Markers=@('ShlyopokPlugin','ShlyopokVisual','ShlyopokAssets') }
+    SoloAdmin=@{ Binary='extras/BepInEx/plugins/CEGASoloAdmin/CEGASoloAdmin.dll'; Builder='source/Build-SoloAdmin.ps1'; Markers=@('SoloAdminPlugin','SoloAuthority','SoloSpawning','SoloMovement') }
 }
 function Get-PluginInputs([string]$Name) {
     $paths=@('source/Build-PluginIntegrity.ps1',$specs[$Name].Builder)
     if ($Name -eq 'RuntimeFixes') {
         $base=Join-Path $ReleaseRoot 'source/CEGA.RuntimeFixes'
         foreach($file in Get-ChildItem -LiteralPath $base -Recurse -File -Filter '*.cs') {
+            $paths+=($file.FullName.Substring($ReleaseRoot.Length+1).Replace('\','/'))
+        }
+    } elseif ($Name -eq 'SoloAdmin') {
+        foreach($file in Get-ChildItem -LiteralPath (Join-Path $ReleaseRoot 'source/CEGA.SoloAdmin') -File -Filter '*.cs') {
             $paths+=($file.FullName.Substring($ReleaseRoot.Length+1).Replace('\','/'))
         }
     } elseif ($Name -eq 'Shlyopok') {
@@ -64,7 +69,7 @@ if($RecordPlugin) {
         binarySha256=(Get-FileHash -LiteralPath (Join-Path $ReleaseRoot $specs[$RecordPlugin].Binary) -Algorithm SHA256).Hash.ToLowerInvariant()
     }
     $ordered=[ordered]@{}
-    foreach($name in @('RuntimeFixes','RussianFont','Shlyopok')){if($records.ContainsKey($name)){$ordered[$name]=$records[$name]}}
+    foreach($name in @('RuntimeFixes','RussianFont','Shlyopok','SoloAdmin')){if($records.ContainsKey($name)){$ordered[$name]=$records[$name]}}
     $json=([ordered]@{schemaVersion=1; plugins=$ordered} | ConvertTo-Json -Depth 5)
     [IO.File]::WriteAllText($manifest,$json+"`n",[Text.UTF8Encoding]::new($false))
     return
@@ -73,7 +78,7 @@ if(!$Verify){throw 'Specify -Verify or -RecordPlugin after a successful compilat
 if(!(Test-Path -LiteralPath $manifest -PathType Leaf)){throw 'Plugin build records are missing.'}
 $data=[IO.File]::ReadAllText($manifest) | ConvertFrom-Json
 if($data.schemaVersion -ne 1){throw 'Unsupported plugin build record.'}
-foreach($name in @('RuntimeFixes','RussianFont','Shlyopok')) {
+foreach($name in @('RuntimeFixes','RussianFont','Shlyopok','SoloAdmin')) {
     $record=$data.plugins.$name
     if(!$record){throw "Missing build record for $name."}
     Test-PluginMarkers $name

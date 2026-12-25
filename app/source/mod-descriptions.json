@@ -507,6 +507,12 @@
       "description": "Добавляет в NeedyCats Шлёпка с моделью V6 и фототекстурой. Хост выбирает вариант при появлении кота, клиенты получают имя через штатную синхронизацию NeedyCats. Звуки, поведение и предмет остаются штатными. Шанс настраивается в cega.company.shlyopok.cfg."
     },
     {
+      "name": "CEGA Solo Admin",
+      "version": "1.0.0",
+      "file": "extras/BepInEx/plugins/CEGASoloAdmin/CEGASoloAdmin.dll",
+      "description": "Панель F8 для одиночного хоста. Бессмертие, ноклип, создание лута и мобов, поиск объектов и измерение границ комплекса. При подключении другого игрока режимы выключаются. Клавиша и скорость полёта настраиваются в cega.company.soloadmin.cfg."
+    },
+    {
       "name": "CEGA Runtime Fixes",
       "version": "1.3.38",
       "file": "extras/BepInEx/plugins/CEGARuntimeFixes/CEGARuntimeFixes.dll",

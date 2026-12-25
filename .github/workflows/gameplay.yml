@@ -10,6 +10,8 @@ on:
       - app/tests/PluginIntegrity.Tests.ps1
       - app/tests/Shlyopok.Tests.ps1
       - app/extras/BepInEx/plugins/CEGAShlyopok/**
+      - app/tests/SoloAdmin.*
+      - app/extras/BepInEx/plugins/CEGASoloAdmin/**
       - app/tests/Diagnostics.Harness.cs
       - app/tests/SessionStats.Tests.ps1
       - app/tests/SessionStats.Harness.cs
@@ -40,6 +42,8 @@ on:
       - app/tests/PluginIntegrity.Tests.ps1
       - app/tests/Shlyopok.Tests.ps1
       - app/extras/BepInEx/plugins/CEGAShlyopok/**
+      - app/tests/SoloAdmin.*
+      - app/extras/BepInEx/plugins/CEGASoloAdmin/**
       - app/tests/Diagnostics.Harness.cs
       - app/tests/SessionStats.Tests.ps1
       - app/tests/SessionStats.Harness.cs
@@ -83,6 +87,9 @@ jobs:
       - name: Plugin source and binary integrity
         shell: pwsh
         run: ./app/tests/PluginIntegrity.Tests.ps1
+      - name: Solo Admin authority fixture
+        shell: pwsh
+        run: ./app/tests/SoloAdmin.Tests.ps1
       - name: Shlyopok mesh and embedded resources
         shell: pwsh
         run: ./app/tests/Shlyopok.Tests.ps1
