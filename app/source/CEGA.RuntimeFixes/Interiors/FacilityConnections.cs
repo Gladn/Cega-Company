@@ -76,6 +76,7 @@ namespace CEGACompany
                 graph.Degrees[left]++;
                 graph.Degrees[right]++;
                 graph.Edges++;
+                graph.Join(left, right);
             }
             return graph;
         }
@@ -88,7 +89,8 @@ namespace CEGACompany
             log.LogInfo("CEGA outcome: Facility.Layout op=layout stage=connected reason=geometry" +
                 " tiles=" + after.Degrees.Count + " connectionsBefore=" + __state.Edges +
                 " connectionsAfter=" + after.Edges + " deadEndsBefore=" + __state.DeadEnds +
-                " deadEndsAfter=" + after.DeadEnds);
+                " deadEndsAfter=" + after.DeadEnds + " loopsBefore=" + __state.Loops +
+                " loopsAfter=" + after.Loops);
         }
 
         private sealed class GraphSnapshot
@@ -96,6 +98,27 @@ namespace CEGACompany
             internal readonly System.Collections.Generic.Dictionary<object, int> Degrees =
                 new System.Collections.Generic.Dictionary<object, int>();
             internal int Edges;
+            internal int Loops;
+            private readonly System.Collections.Generic.Dictionary<object, object> parents =
+                new System.Collections.Generic.Dictionary<object, object>();
+            private object Root(object tile)
+            {
+                object parent;
+                while (parents.TryGetValue(tile, out parent))
+                {
+                    object next;
+                    if (!parents.TryGetValue(parent, out next)) return parent;
+                    parents[tile] = next;
+                    tile = next;
+                }
+                return tile;
+            }
+            internal void Join(object left, object right)
+            {
+                object a = Root(left), b = Root(right);
+                if (ReferenceEquals(a, b)) Loops++;
+                else parents[a] = b;
+            }
             internal int DeadEnds
             {
                 get

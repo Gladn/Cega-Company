@@ -32,7 +32,7 @@ namespace CEGACompany
         }
     }
 
-    [BepInPlugin(PluginId, "CEGA Runtime Fixes", "1.3.39")]
+    [BepInPlugin(PluginId, "CEGA Runtime Fixes", "1.3.40")]
     [BepInDependency("cega.company.earlystartup", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("LCBetterSaves", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("rectorado.JKConfig", BepInDependency.DependencyFlags.SoftDependency)]
@@ -81,13 +81,15 @@ namespace CEGACompany
             patches.Register("Enemies", "VentSpawnIndex",
                 "Validate received enemy spawn indices.", EnemyVentFix.Install);
             patches.Register("Enemies", "OpeningWave",
-                "Pace the first ordinary indoor vent wave on the host.", harmony => OpeningWave.Install(harmony, Logger));
+                "Pace the opening indoor wave and space ordinary S-rank vent spawns on the host.", harmony => OpeningWave.Install(harmony, Logger));
             patches.Register("Interiors", "StorehouseWeight",
                 "Balance Storehouse against other interiors on Experimentation.", InteriorVariety.Install);
             patches.Register("Interiors", "OptionalBranches",
                 "Thin optional side branches during synchronized generation.", harmony => OptionalBranches.Install(harmony, Logger), configurable: false);
             patches.Register("Interiors", "FacilityConnections",
                 "Increase eligible facility doorway connections on all players.", harmony => FacilityConnections.Install(harmony, Logger), configurable: false);
+            patches.Register("Interiors", "LoopRoutes",
+                "Prefer compatible branch tiles that reconnect to another route.", LoopRoutes.Install, configurable: false);
             patches.Register("Weather", "MeteorLifecycle",
                 "Retire meteors whose scene objects were destroyed.", MeteorFix.Install);
             patches.Register("Ship", "ScannerReadiness",

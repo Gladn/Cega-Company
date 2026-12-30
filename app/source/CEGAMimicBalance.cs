@@ -8,12 +8,30 @@ using UnityEngine;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.mimicbalance", "CEGA Mimic Balance", "1.7.21")]
+    [BepInPlugin("cega.company.mimicbalance", "CEGA Mimic Balance", "1.7.22")]
     [BepInDependency("me.swipez.melonloader.morecompany", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("ALAN_TEAM.SkinwalkersCompat", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("Slayer6409.NightOfTheLivingMimic", BepInDependency.DependencyFlags.HardDependency)]
     public sealed class MimicBalance : BaseUnityPlugin
     {
+        public static bool HasCrewEcho(ulong clientId)
+        {
+            var manager = Unity.Netcode.NetworkManager.Singleton;
+            float[] pcm; int frequency;
+            return manager != null && manager.IsListening && VoiceLibrary.CrewEcho(clientId, manager.IsServer, out pcm, out frequency);
+        }
+
+        public static AudioClip CreateCrewEcho(ulong clientId)
+        {
+            var manager = Unity.Netcode.NetworkManager.Singleton;
+            float[] pcm; int frequency;
+            if (manager == null || !manager.IsListening || !VoiceLibrary.CrewEcho(clientId, manager.IsServer, out pcm, out frequency)) return null;
+            var clip = AudioClip.Create("cega-crew-echo", pcm.Length, 1, frequency, false);
+            if (clip == null) return null;
+            if (clip.SetData(pcm, 0)) return clip;
+            UnityEngine.Object.Destroy(clip);
+            return null;
+        }
         private static ConfigEntry<bool> addNaturalMasked;
         private static ConfigEntry<int> maskedWeight;
         private static ConfigEntry<int> naturalLimit;

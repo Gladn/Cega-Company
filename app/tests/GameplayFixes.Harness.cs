@@ -34,7 +34,7 @@ namespace Unity.Netcode {
  public class NetworkBehaviour:MonoBehaviour {public ulong NetworkObjectId;public bool IsServer,IsSpawned=true;public Stage __rpc_exec_stage;}
  public class NetworkManager {
   public bool IsHost {get;set;}
-  public event System.Action<ulong> OnClientConnectedCallback,OnClientDisconnectCallback;public static NetworkManager Singleton;public bool IsServer,IsListening;public NetworkConfig NetworkConfig=new NetworkConfig();}
+  public event System.Action<ulong> OnClientConnectedCallback,OnClientDisconnectCallback;public static NetworkManager Singleton;public ulong LocalClientId;public bool IsServer,IsListening;public NetworkConfig NetworkConfig=new NetworkConfig();}
  public class NetworkObject:Component {public bool IsSpawned=true,AutoObjectParentSync=true;}
  public class NetworkVariable<T> {T value;public bool AllowWrite=true;public int Writes;public NetworkVariable(T x){value=x;}public T Value {get{return value;}set{if(!AllowWrite)throw new Exception("Client wrote server variable");this.value=value;Writes++;}}public void Receive(T x){value=x;}}
 }
@@ -73,17 +73,17 @@ namespace UnityEngine.AI {
  public struct NavMeshHit {public Vector3 position;}
  public static class NavMesh {public const int AllAreas=-1;public static bool Found;public static bool SamplePosition(Vector3 p,out NavMeshHit hit,float radius,NavMeshQueryFilter filter){hit=new NavMeshHit{position=p};return Found;} public static bool SamplePosition(Vector3 p,out NavMeshHit hit,float radius,int mask){return SamplePosition(p,out hit,radius,new NavMeshQueryFilter());}}
 }
-public class EnemyType:Object {public string enemyName;public int MaxCount;}
+public class EnemyType:Object {public string enemyName;public int MaxCount;public float PowerLevel;}
 public class SpawnableEnemyWithRarity {public EnemyType enemyType;public int rarity;public SpawnableEnemyWithRarity(){}public SpawnableEnemyWithRarity(EnemyType e,int r){enemyType=e;rarity=r;} }
 public enum LevelWeatherType {None, Eclipsed}
-public class SelectableLevel:Object {public string PlanetName;public LevelWeatherType currentWeather;public bool spawnEnemiesAndScrap=true;public List<SpawnableEnemyWithRarity> Enemies=new List<SpawnableEnemyWithRarity>();}
+public class SelectableLevel:Object {public string PlanetName, riskLevel;public LevelWeatherType currentWeather;public bool spawnEnemiesAndScrap=true;public List<SpawnableEnemyWithRarity> Enemies=new List<SpawnableEnemyWithRarity>();}
 public partial class RoundManager:NetworkBehaviour {public static RoundManager Instance;public SelectableLevel currentLevel;public GameObject mapPropsContainer;public GameObject[] insideAINodes;public void GenerateNewFloor(){} }
 public class PlayerPhysicsRegion:MonoBehaviour {public Transform physicsTransform;public bool disablePhysicsRegion;}
 public class StartOfRound:NetworkBehaviour {public object playerTeleportedEvent;public static StartOfRound Instance;public bool inShipPhase,shipHasLanded,isChallengeFile;public int collidersRoomMaskDefaultAndPlayers,currentLevelID=-1,randomMapSeed;public SelectableLevel currentLevel;public PlayerControllerB[] allPlayerScripts;public PlayerControllerB localPlayerController;public Camera spectateCamera;public UnlockableList unlockablesList;public GameObject audioListener;public Dissonance.DissonanceComms voiceChatModule;public System.Collections.Generic.List<PlayerPhysicsRegion> CurrentPlayerPhysicsRegions;}
 public class UnlockableList {public List<object> unlockables=new List<object>();}
 public class GameNetworkManager:Object {public static GameNetworkManager Instance;public PlayerControllerB localPlayerController;}
-public class TimeOfDay:Object {public static TimeOfDay Instance; public float lengthOfHours;}
-public class EnemyVent:NetworkBehaviour {public RoundManager roundManager;}
+public class TimeOfDay:Object {public static TimeOfDay Instance; public float lengthOfHours, currentDayTime;}
+public class EnemyVent:NetworkBehaviour {public RoundManager roundManager;public bool occupied;public EnemyType enemyType;public float spawnTime;}
 public class Meteor {public int phase;public GameObject meteorObject,distantSprite;public ParticleSystem fireParticle,fireParticle2;}
 public class MeteorShowers:NetworkBehaviour {public List<Meteor> meteors=new List<Meteor>();}
 public class EndOfGameStatUIElements { public TMPro.TextMeshProUGUI penaltyAddition, penaltyTotal; }

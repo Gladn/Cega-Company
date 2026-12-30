@@ -34,6 +34,10 @@ static class DiagnosticsHarness
             || !detail.Contains("\"branchesAfter\":9")) Fail("branch outcome");
         if (!DiagnosticsText.Outcome("CEGA outcome: Enemy.OpeningWave op=vents stage=scheduled rolledTime=10 spawnTime=45", out eventType, out detail)
             || !detail.Contains("\"spawnTime\":45")) Fail("opening wave");
+        if (!DiagnosticsText.Outcome("CEGA outcome: Enemy.WavePlan op=vents stage=planned reason=high_risk enemyCount=4 threats=2 closePairs=0 threatGap=20", out eventType, out detail)
+            || !detail.Contains("\"threatGap\":20") || !detail.Contains("\"threats\":2")) Fail("S-rank wave");
+        if (!DiagnosticsText.Outcome("CEGA outcome: Facility.Layout op=layout stage=connected reason=geometry loopsBefore=1 loopsAfter=3", out eventType, out detail)
+            || !detail.Contains("\"loopsAfter\":3")) Fail("facility loops");
         if (!DiagnosticsText.Outcome("CEGA outcome: Stress.Window op=stress stage=sample stress=0.25 stressStage=1 shocks=1", out eventType, out detail)
             || !detail.Contains("\"stress\":0.25")) Fail("stress sample");
         if (!DiagnosticsText.Outcome("CEGA outcome: Bracken.Binding op=b-42-1 stage=AddBindingsClientRpc actorRef=bracken-42 playerRef=player-1 bound=true authority=client held=false", out eventType, out detail)

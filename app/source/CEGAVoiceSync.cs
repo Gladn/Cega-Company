@@ -491,6 +491,7 @@ namespace CEGACompany
             }
             string reason = PlaybackLedger.Claim(clip.ObjectId, enemy.GetInstanceID(), clip.Generation, Time.unscaledTime);
             if (reason == null) reason = VoiceProfile.PlayShared(enemy, clip.Pcm, clip.Frequency);
+            if (reason == null) VoiceLibrary.RememberCrewEcho(clip, manager.LocalClientId);
             if (reason == null) NoteVoice(enemy is MaskedPlayerEnemy ? "Mimic.VoicePlayStarted" : "CreatureVoice.PlayStarted", "started", clip.PlaybackOp);
             else NoteVoice("Mimic.VoiceRejected", reason, clip.PlaybackOp);
         }

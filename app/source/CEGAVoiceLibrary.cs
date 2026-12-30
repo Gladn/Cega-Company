@@ -72,6 +72,60 @@ namespace CEGACompany
         internal static string LastStatus = "";
         internal static bool Enabled { get { return enabled; } }
 
+        // Playback packets can carry the current lobby's speaker slot. The slot
+        // never identifies a recording on disk and is discarded on disconnect.
+        private static readonly Dictionary<ulong, WireClip> crewEchoes = new Dictionary<ulong, WireClip>();
+        private static readonly Queue<ulong> echoOrder = new Queue<ulong>();
+
+        internal static Phrase ForPlayback(Phrase phrase, ulong localClient)
+        {
+            if (phrase == null) return null;
+            ulong slot;
+            if (phrase.PeerId == localPeer) slot = localClient;
+            else if (!peerOwners.TryGetValue(phrase.PeerId, out slot)) return phrase;
+            return new Phrase { Id = phrase.Id, PeerId = "peer-slot-" + slot.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                CreatedUtc = phrase.CreatedUtc, Frequency = phrase.Frequency, Pcm = phrase.Pcm };
+        }
+
+        internal static void RememberCrewEcho(WireClip clip, ulong localClient)
+        {
+            const string prefix = "peer-slot-";
+            ulong slot;
+            if (!enabled || clip == null || clip.Kind != 3 || clip.PeerId == null ||
+                !clip.PeerId.StartsWith(prefix, StringComparison.Ordinal) ||
+                !ulong.TryParse(clip.PeerId.Substring(prefix.Length), System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out slot) || slot == localClient ||
+                clip.Pcm == null || clip.Frequency < 8000 || clip.Frequency > WireRate ||
+                clip.Pcm.Length < clip.Frequency || clip.Pcm.Length > clip.Frequency * 6) return;
+            if (!crewEchoes.ContainsKey(slot))
+            {
+                if (echoOrder.Count >= 8) crewEchoes.Remove(echoOrder.Dequeue());
+                echoOrder.Enqueue(slot);
+            }
+            crewEchoes[slot] = clip;
+        }
+
+        internal static bool CrewEcho(ulong slot, bool host, out float[] pcm, out int frequency)
+        {
+            pcm = null; frequency = 0;
+            if (!enabled) return false;
+            if (host)
+            {
+                string peer = PeerForClient(slot);
+                if (peer == null || peer == localPeer) return false;
+                for (int i = phrases.Count - 1; i >= 0; --i)
+                {
+                    Phrase p = phrases[i];
+                    if (p.PeerId != peer || p.Pcm == null || p.Frequency < 8000) continue;
+                    pcm = p.Pcm; frequency = p.Frequency; return true;
+                }
+                return false;
+            }
+            WireClip echo;
+            if (!crewEchoes.TryGetValue(slot, out echo)) return false;
+            pcm = echo.Pcm; frequency = echo.Frequency; return true;
+        }
+
         internal static int Count { get { return phrases.Count; } }
         internal static string ActivePeer { get { return activePeer; } }
         internal static string LocalPeer { get { return localPeer; } }
@@ -163,6 +217,8 @@ namespace CEGACompany
 
         internal static void EndConnection()
         {
+            crewEchoes.Clear();
+            echoOrder.Clear();
             clients.Clear();
             peerOwners.Clear();
             protocols.Clear();
@@ -170,6 +226,12 @@ namespace CEGACompany
 
         internal static void ForgetClient(ulong clientId)
         {
+            crewEchoes.Remove(clientId);
+            if (echoOrder.Contains(clientId))
+            {
+                int count = echoOrder.Count;
+                while (count-- > 0) { ulong id = echoOrder.Dequeue(); if (id != clientId) echoOrder.Enqueue(id); }
+            }
             string peer;
             if (clients.TryGetValue(clientId, out peer)) peerOwners.Remove(peer);
             clients.Remove(clientId);

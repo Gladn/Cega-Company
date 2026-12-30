@@ -20,7 +20,7 @@ namespace CEGACompany
             if (hour.FieldType != typeof(int) || rush.FieldType != typeof(int)) throw new MissingFieldException("Vent schedule");
             log = logger;
             PatchTarget.Apply(harmony, typeof(OpeningWave), PatchTarget.RequireMethod(typeof(RoundManager),
-                "PlotOutEnemiesForNextHour"), transpiler: "PaceSchedule");
+                "PlotOutEnemiesForNextHour"), postfix: "Report", transpiler: "PaceSchedule");
         }
 
         // Change the host's plan before AssignRandomEnemyToVent. Both the vent RPC
@@ -50,17 +50,37 @@ namespace CEGACompany
             code.Insert(at + 2, new CodeInstruction(OpCodes.Call, PatchTarget.RequireMethod(typeof(OpeningWave), rule)));
         }
 
-        private static bool IsOpening(RoundManager round)
+        private static bool Ordinary(RoundManager round)
         {
             var game = StartOfRound.Instance;
             return round != null && round.IsServer && game != null && !game.isChallengeFile &&
                 round.currentLevel != null && round.currentLevel.currentWeather != LevelWeatherType.Eclipsed &&
-                round.timeScript != null && (int)hour.GetValue(round) == 0 && (int)rush.GetValue(round) == -1;
+                round.timeScript != null && (int)rush.GetValue(round) == -1;
+        }
+
+        internal static bool HighRisk(string label)
+        {
+            if (string.IsNullOrEmpty(label)) return false;
+            // Some moons colour the rank with TMP tags. Reject arbitrary names like "Safe".
+            bool found = false;
+            for (int i = 0; i < label.Length; ++i)
+            {
+                char ch = label[i];
+                if (ch == '<')
+                {
+                    i = label.IndexOf('>', i + 1);
+                    if (i < 0) return false;
+                }
+                else if (char.IsWhiteSpace(ch)) continue;
+                else if (!found && (ch == 'S' || ch == 's')) found = true;
+                else if (!found || (ch != '+' && ch != '-')) return false;
+            }
+            return found;
         }
 
         internal static int Count(int planned, RoundManager round)
         {
-            if (!IsOpening(round)) return planned;
+            if (!Ordinary(round) || (int)hour.GetValue(round) != 0) return planned;
             int count = Math.Min(planned, Math.Max(1, round.minEnemiesToSpawn));
             if (log != null) log.LogInfo("CEGA outcome: Enemy.OpeningWave op=vents stage=planned reason=opening"
                 + " plannedCount=" + planned + " enemyCount=" + count);
@@ -69,16 +89,82 @@ namespace CEGACompany
 
         internal static int StartTime(int rolled, RoundManager round)
         {
-            if (!IsOpening(round)) return rolled;
-            // Vanilla samples [10, end). Map into the later part of that same
-            // interval, keeping variation even for a shorter modded day.
-            int end = (int)(round.timeScript.lengthOfHours * round.hourTimeBetweenEnemySpawnBatches);
-            int first = Math.Min(45, end / 2);
-            if (first <= 10 || rolled < 10 || rolled >= end) return rolled;
-            int scheduled = first + (int)((long)(rolled - 10) * (end - first) / (end - 10));
-            if (log != null) log.LogInfo("CEGA outcome: Enemy.OpeningWave op=vents stage=scheduled reason=opening"
+            if (!Ordinary(round)) return rolled;
+            int batch = (int)hour.GetValue(round);
+            bool highRisk = HighRisk(round.currentLevel.riskLevel);
+            if (batch != 0 && !highRisk) return rolled;
+            float start = batch * round.timeScript.lengthOfHours;
+            int low = (int)(start + 10);
+            int end = (int)(start + round.timeScript.lengthOfHours * round.hourTimeBetweenEnemySpawnBatches);
+            if (rolled < low || rolled >= end) return rolled;
+            int first = Math.Max(low, (int)start + Math.Min(batch == 0 ? 45 : 20, (end - (int)start) / 2));
+            if (highRisk) first = Math.Max(first, (int)round.timeScript.currentDayTime + 10);
+            if (first >= end) return rolled; // Catch-up batch on a custom clock.
+            int scheduled = first + (int)((long)(rolled - low) * (end - first) / (end - low));
+            // Vanilla chooses the enemy *after* this roll. Separate all successful
+            // assignments, including threats, without rerolling types or touching RPCs.
+            if (highRisk) scheduled = Spread(scheduled, first, end, round.enemySpawnTimes);
+            if (batch == 0 && log != null) log.LogInfo("CEGA outcome: Enemy.OpeningWave op=vents stage=scheduled reason=opening"
                 + " rolledTime=" + rolled + " spawnTime=" + scheduled);
             return scheduled;
+        }
+
+        private const int TargetGap = 20;
+
+        internal static int Spread(int desired, int first, int end, List<int> assigned)
+        {
+            if (assigned == null || assigned.Count == 0) return desired;
+            // The game's list is sorted only after the loop. Never reorder it here.
+            int[] sorted = assigned.ToArray();
+            Array.Sort(sorted);
+            int best = desired, bestGap = -1;
+            for (int i = 0; i <= sorted.Length; ++i)
+            {
+                int left = i == 0 ? first - TargetGap : sorted[i - 1];
+                int right = i == sorted.Length ? end - 1 + TargetGap : sorted[i];
+                int gap = Math.Min(TargetGap, (right - left) / 2);
+                int lo = Math.Max(first, left + gap), hi = Math.Min(end - 1, right - gap);
+                if (i == 0) { gap = Math.Min(TargetGap, right - first); lo = first; hi = right - gap; }
+                if (i == sorted.Length) { gap = Math.Min(TargetGap, end - 1 - left); lo = left + gap; hi = end - 1; }
+                if (gap < bestGap || lo > hi) continue;
+                int candidate = Math.Max(lo, Math.Min(hi, desired));
+                if (gap > bestGap || Math.Abs(candidate - desired) <= Math.Abs(best - desired))
+                {
+                    bestGap = gap;
+                    best = candidate;
+                }
+            }
+            return best;
+        }
+
+        private static void Report(RoundManager __instance)
+        {
+            var round = __instance;
+            if (log == null || !Ordinary(round) || !HighRisk(round.currentLevel.riskLevel)
+                || round.allEnemyVents == null || round.enemySpawnTimes == null || round.enemySpawnTimes.Count == 0) return;
+            int threats = 0, closePairs = 0, minGap = int.MaxValue;
+            var vents = round.allEnemyVents;
+            for (int i = 0; i < vents.Length; ++i)
+            {
+                if (!Threat(vents[i], round.enemySpawnTimes)) continue;
+                ++threats;
+                for (int j = 0; j < i; ++j)
+                {
+                    if (!Threat(vents[j], round.enemySpawnTimes)) continue;
+                    int gap = (int)Math.Abs(vents[i].spawnTime - vents[j].spawnTime);
+                    minGap = Math.Min(gap, minGap);
+                    if (gap < TargetGap) ++closePairs;
+                }
+            }
+            log.LogInfo("CEGA outcome: Enemy.WavePlan op=vents stage=planned reason=high_risk enemyCount="
+                + round.enemySpawnTimes.Count + " threats=" + threats + " closePairs=" + closePairs
+                + (threats > 1 ? " threatGap=" + minGap : ""));
+        }
+
+        private static bool Threat(EnemyVent vent, List<int> times)
+        {
+            return vent != null && vent.occupied && vent.enemyType != null && vent.enemyType.PowerLevel >= 2f
+                && times.Contains((int)vent.spawnTime);
         }
     }
 }

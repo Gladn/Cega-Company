@@ -463,7 +463,9 @@ namespace CEGACompany
 
         private static VoiceLibrary.WireClip SharedClip(VoiceLibrary.Phrase phrase, ulong objectId)
         {
-            byte[][] chunks = VoiceLibrary.PackPhrase(phrase, 3, objectId, CurrentPlaybackOp, VoiceLibrary.SharedEpoch);
+            NetworkManager manager = NetworkManager.Singleton;
+            var speaker = manager == null ? phrase : VoiceLibrary.ForPlayback(phrase, manager.LocalClientId);
+            byte[][] chunks = VoiceLibrary.PackPhrase(speaker, 3, objectId, CurrentPlaybackOp, VoiceLibrary.SharedEpoch);
             VoiceLibrary.WireClip shared = VoiceLibrary.Unpack(chunks);
             pendingBroadcast = shared != null ? chunks : null;
             pendingOp = shared != null ? CurrentPlaybackOp : 0;

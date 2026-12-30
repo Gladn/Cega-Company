@@ -1758,6 +1758,34 @@ namespace CEGACompany
         }
     }
 
+    public sealed class CrewSequencePlan
+    {
+        public int Phase { get; private set; }
+        public float Due { get; private set; }
+        public float Deadline { get; private set; }
+        public bool Active { get { return Phase != 0; } }
+
+        public void Begin(float now)
+        {
+            Phase = 1;
+            Due = now + 3.3f;
+            Deadline = Due + 3f;
+        }
+
+        public bool Ready(float now) { return Active && now >= Due && now <= Deadline; }
+        public bool Expired(float now) { return Active && now > Deadline; }
+
+        public void VoicePlayed(float now, float length)
+        {
+            if (Phase != 1) return;
+            Phase = 2;
+            Due = now + Math.Max(1.5f, Math.Min(6f, length)) + 2.5f;
+            Deadline = Due + 3f;
+        }
+
+        public void Clear() { Phase = 0; Due = Deadline = 0f; }
+    }
+
     public sealed class StepSeries
     {
         public int Effect = -1;

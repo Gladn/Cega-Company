@@ -87,6 +87,14 @@ static class UncannyHarness
 
     static void Main()
     {
+        var crew = new CrewSequencePlan();
+        crew.Begin(10f);
+        Assert(crew.Active && crew.Phase == 1 && !crew.Ready(12f) && crew.Ready(14f), "Crew steps precede voice");
+        crew.VoicePlayed(14f, 3f);
+        Assert(crew.Phase == 2 && !crew.Ready(19f) && crew.Ready(20f), "Crew voice precedes silhouette");
+        Assert(crew.Expired(24f), "Crew sequence expires");
+        crew.Clear();
+        Assert(!crew.Active && !crew.Ready(100f), "Crew sequence clears");
         TestStress();
         StressAccumulator shock = new StressAccumulator();
         shock.Scope(1, 2, true);

@@ -10,7 +10,7 @@ using LethalLevelLoader;
 
 namespace DunGen.Graph
 {
-    public class DungeonFlow { public BranchMode BranchMode; public List<object> TileInjectionRules; }
+    public class DungeonFlow { public BranchMode BranchMode; public List<object> TileInjectionRules; public bool RestrictConnectionToSameSection; }
 }
 namespace DunGen
 {
@@ -21,9 +21,22 @@ namespace DunGen
         public IntRange BranchCount = new IntRange(), BranchingDepth = new IntRange();
         public List<object> BranchStartTileSets, BranchCapTileSets;
     }
-    public class PlacementData { public object GraphNode, InjectionData; public DungeonArchetype Archetype = new DungeonArchetype(); }
-    public class TileProxy { public PlacementData Placement = new PlacementData(); }
-    public class DungeonProxy { public List<TileProxy> MainPathTiles = new List<TileProxy>(); }
+    public class PlacementData { public object GraphNode, GraphLine, InjectionData; public int BranchId; public bool IsOnMainPath; public DungeonArchetype Archetype = new DungeonArchetype(); }
+    public class Tile { public bool OverrideConnectionChance; public float ConnectionChance = 1f; }
+    public class TileProxy { public PlacementData Placement = new PlacementData(); public Tile PrefabTile = new Tile(); public List<DoorwayProxy> Doorways = new List<DoorwayProxy>(); }
+    public class DoorwayProxy { public bool Used, IsDisabled; public object Socket; public UnityEngine.Vector3 LocalPosition, Position, Forward, Up; public UnityEngine.Quaternion LocalRotation; }
+    public struct DoorwayPair { public TileProxy PreviousTile, NextTemplate; public DoorwayProxy PreviousDoorway, NextDoorway; }
+    public class TilePlacementParameters { public object Node; }
+    public class DoorwayPairFinder
+    {
+        public bool IsOnMainPath;
+        public TileProxy PreviousTile;
+        public DungeonProxy DungeonProxy;
+        public DungeonFlow DungeonFlow;
+        public TilePlacementParameters PlacementParameters = new TilePlacementParameters();
+        public Queue<DoorwayPair> GetDoorwayPairs(int? maxCount) { return new Queue<DoorwayPair>(); }
+    }
+    public class DungeonProxy { public List<TileProxy> MainPathTiles = new List<TileProxy>(), AllTiles = new List<TileProxy>(); }
     public class BranchCountHelper { public static void ComputeBranchCounts(DungeonFlow flow, object rng, DungeonProxy proxy, ref int[] counts) {} }
     public class DungeonGenerator { public DungeonFlow DungeonFlow; }
     public class RuntimeDungeon { public DungeonGenerator Generator = new DungeonGenerator(); }
@@ -44,6 +57,8 @@ public partial class RoundManager
 {
     public int currentHour, enemyRushIndex = -1, minEnemiesToSpawn, hourTimeBetweenEnemySpawnBatches = 2;
     public TimeOfDay timeScript = new TimeOfDay { lengthOfHours = 60 };
+    public List<int> enemySpawnTimes = new List<int>();
+    public EnemyVent[] allEnemyVents = new EnemyVent[0];
     public RuntimeDungeon dungeonGenerator = new RuntimeDungeon();
     public void PlotOutEnemiesForNextHour() {}
     public bool AssignRandomEnemyToVent(EnemyVent vent, float time) { return true; }
@@ -81,6 +96,18 @@ internal static class PacingHarness
         host.timeScript.lengthOfHours = 9;
         Check(OpeningWave.StartTime(11,host) == 11, "short custom day");
         host.timeScript.lengthOfHours = 60;
+        Check(OpeningWave.HighRisk(" <color=red>S++</color> ") && OpeningWave.HighRisk("S")
+            && !OpeningWave.HighRisk("Safe") && !OpeningWave.HighRisk(null), "rank labels");
+        var assigned = new List<int> { 160, 120, 140 };
+        int spread = OpeningWave.Spread(140, 120, 240, assigned);
+        Check(spread >= 120 && spread < 240 && assigned.All(t => Math.Abs(t - spread) >= 20)
+            && assigned.SequenceEqual(new[] {160, 120, 140}), "S-rank spacing and unchanged plan");
+        host.currentLevel.riskLevel = "S+";
+        host.currentHour = 2; host.timeScript.currentDayTime = 120;
+        host.enemySpawnTimes.Add(150);
+        int staggered = OpeningWave.StartTime(130, host);
+        Check(staggered >= 140 && staggered < 240 && Math.Abs(staggered - 150) >= 20, "S-rank batch");
+        host.currentLevel.riskLevel = "A"; host.enemySpawnTimes.Clear(); host.timeScript.currentDayTime = 0;
         host.currentHour = 2; Unchanged(host);
         host.currentHour = 0; host.enemyRushIndex = 0; Unchanged(host);
         host.enemyRushIndex = -1; host.currentLevel.currentWeather = LevelWeatherType.Eclipsed; Unchanged(host);
@@ -89,6 +116,30 @@ internal static class PacingHarness
         OptionalBranches.Install(patch, null);
         var flow = host.dungeonGenerator.Generator.DungeonFlow = new DungeonFlow();
         var proxy = new DungeonProxy();
+        LoopRoutes.Install(patch);
+        var previous = new TileProxy();
+        var entryDoor = new DoorwayProxy();
+        var exitDoor = new DoorwayProxy { LocalPosition = new UnityEngine.Vector3 { z = 1 } };
+        var template = new TileProxy();
+        template.Doorways.Add(entryDoor); template.Doorways.Add(exitDoor);
+        var socket = new DoorwayProxy { Forward = UnityEngine.Vector3.forward, Up = UnityEngine.Vector3.up };
+        var target = new TileProxy(); target.Placement.IsOnMainPath = true;
+        target.Doorways.Add(new DoorwayProxy {
+            Position = new UnityEngine.Vector3 { z = -1 }, Forward = UnityEngine.Vector3.forward
+        });
+        proxy.AllTiles.Add(previous); proxy.AllTiles.Add(target);
+        var finder = new DoorwayPairFinder { PreviousTile = previous, DungeonProxy = proxy, DungeonFlow = flow };
+        var pairs = new Queue<DoorwayPair>();
+        pairs.Enqueue(default(DoorwayPair));
+        pairs.Enqueue(new DoorwayPair { PreviousDoorway = socket, NextTemplate = template, NextDoorway = entryDoor });
+        LoopRoutes.PreferLoop(finder, ref pairs);
+        Check(pairs.Peek().NextTemplate == template, "eligible shortcut was not preferred");
+        target.Doorways[0].Used = true;
+        var unchangedPairs = new Queue<DoorwayPair>();
+        unchangedPairs.Enqueue(default(DoorwayPair));
+        unchangedPairs.Enqueue(new DoorwayPair { PreviousDoorway = socket, NextTemplate = template, NextDoorway = entryDoor });
+        LoopRoutes.PreferLoop(finder, ref unchangedPairs);
+        Check(unchangedPairs.Peek().NextTemplate == null, "used doorway was preferred");
         for (int i=0; i<10; i++) proxy.MainPathTiles.Add(new TileProxy());
         var tiles = proxy.MainPathTiles;
         tiles[0].Placement.GraphNode = new object();

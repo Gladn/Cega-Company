@@ -107,10 +107,20 @@ namespace UnityEngine {
   public float x,y,z;
   public float sqrMagnitude {get{return x*x+y*y+z*z;}}
   public static Vector3 up {get{return new Vector3{y=1};}}
+  public static Vector3 forward {get{return new Vector3{z=1};}}
   public static Vector3 down {get{return new Vector3{y=-1};}}
+  public static float Dot(Vector3 a,Vector3 b){return a.x*b.x+a.y*b.y+a.z*b.z;}
+  public static Vector3 operator -(Vector3 a){return new Vector3{x=-a.x,y=-a.y,z=-a.z};}
   public static Vector3 operator +(Vector3 a,Vector3 b){return new Vector3{x=a.x+b.x,y=a.y+b.y,z=a.z+b.z};}
   public static Vector3 operator -(Vector3 a,Vector3 b){return new Vector3{x=a.x-b.x,y=a.y-b.y,z=a.z-b.z};}
   public static Vector3 operator *(Vector3 a,float b){return new Vector3{x=a.x*b,y=a.y*b,z=a.z*b};}
+ }
+ public struct Quaternion {
+  public float yaw;
+  public static Quaternion LookRotation(Vector3 f,Vector3 up){return new Quaternion{yaw=(float)Math.Atan2(f.x,f.z)};}
+  public static Quaternion Inverse(Quaternion q){return new Quaternion{yaw=-q.yaw};}
+  public static Quaternion operator *(Quaternion a,Quaternion b){return new Quaternion{yaw=a.yaw+b.yaw};}
+  public static Vector3 operator *(Quaternion q,Vector3 v){return new Vector3{x=(float)Math.Cos(q.yaw)*v.x+(float)Math.Sin(q.yaw)*v.z,y=v.y,z=-(float)Math.Sin(q.yaw)*v.x+(float)Math.Cos(q.yaw)*v.z};}
  }
  public enum AudioClipLoadType { DecompressOnLoad, CompressedInMemory, Streaming }
  public enum AudioDataLoadState { Loaded, Unloaded }

@@ -21,6 +21,9 @@ try {
     $dunGen = Open-Assembly (Join-Path $managed 'DunGen.dll')
     $branches = Get-Method ($dunGen.MainModule.GetType('DunGen.BranchCountHelper')) 'ComputeBranchCounts'
     if ($branches.Parameters.Count -ne 4 -or $branches.Parameters[3].ParameterType.FullName -ne 'System.Int32[]&') { throw 'Changed DunGen branch plan.' }
+    $pairs = Get-Method ($dunGen.MainModule.GetType('DunGen.DoorwayPairFinder')) 'GetDoorwayPairs'
+    if ($pairs.ReturnType.FullName -ne 'System.Collections.Generic.Queue`1<DunGen.DoorwayPair>') { throw 'Changed DunGen doorway candidates.' }
+    Assert-Count (Get-Method ($dunGen.MainModule.GetType('DunGen.DungeonGenerator')) 'AddTile') '*DunGen.DoorwayPairFinder::GetDoorwayPairs*' 1
     Assert-Count (Get-Method ($base.MainModule.GetType('GameNetcodeStuff.PlayerControllerB')) 'GrabObjectClientRpc') '*UnityEngine.Transform::SetParent(UnityEngine.Transform,System.Boolean)' 2
     $camera=Get-Method ($base.MainModule.GetType('StartOfRound')) 'SwitchCamera'
     Assert-Count $camera '*StormyWeather::SwitchCamera(UnityEngine.Camera)' 1

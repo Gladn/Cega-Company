@@ -11,12 +11,12 @@ using UnityEngine.AI;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.uncanny", "CEGA Uncanny", "1.0.8")]
+    [BepInPlugin("cega.company.uncanny", "CEGA Uncanny", "1.0.9")]
     [BepInDependency("thej01.lc.FearOverhauled", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("com.insanitymod.lethalcompany", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("Jordo.NeedyCats", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("cega.company.mimicbalance", BepInDependency.DependencyFlags.SoftDependency)]
-    public sealed class UncannyPlugin : BaseUnityPlugin
+    public sealed partial class UncannyPlugin : BaseUnityPlugin
     {
         const string BaitChannel = "CEGA.Bait.v2";
 
@@ -220,6 +220,7 @@ namespace CEGACompany
             horrorEnabled = Config.Bind("Horror", "Enabled", true, "Personal hallucinations for the local player.");
             horrorAudio = Config.Bind("Horror", "Audio", true, "False sounds heard only by the local player.");
             horrorVisual = Config.Bind("Horror", "Visual", true, "Local silhouettes and phantom props.");
+            crewSequenceEnabled = Config.Bind("Horror", "CrewSequence", true, "Link footsteps, a recorded teammate voice and a local silhouette when a crew recording is available.");
             allowShip = Config.Bind("Horror", "AllowOnShip", false, "Hallucinations on the ship. Off by default.");
             baitEnabled = Config.Bind("Bait", "Enabled", true, "Physical bait sounds from Masked and Bracken.");
             maskedBait = Config.Bind("Bait", "Masked", true, "Masked may use bait sounds.");
@@ -366,6 +367,7 @@ namespace CEGACompany
             if (!memory) { CancelMemory(); if (roster != null) roster.Clear(); }
             if (!horror)
             {
+                CancelCrewSequence("disabled");
                 ReleasePulses();
                 if (leases != null) leases.Cancel(false);
             }
@@ -525,7 +527,11 @@ namespace CEGACompany
             }
             EnsureHandler();
             CacheCats();
-            if (horror && local != null && !local.isPlayerDead) ConsiderHorror(now, round, local);
+            if (horror && local != null && !local.isPlayerDead)
+            {
+                AdvanceCrewSequence(now, round, local);
+                if (!crewPlan.Active) ConsiderHorror(now, round, local);
+            }
             if (!memory) { CancelMemory(); if (roster != null) roster.Clear(); }
             if (!bait && !memory) return;
             if (round == null || !RoundManager.Instance || !RoundManager.Instance.IsServer) { CancelMemory(); return; }
@@ -567,6 +573,15 @@ namespace CEGACompany
             bool[] ready = ReadyMask();
             for (int i = 0; i < effectSince.Length; i++) effectSince[i] = effectAt[i] <= 0f ? 100000f : now - effectAt[i];
             int id = MoodPolicy.PickWeighted(insanity.Normalized, NextRoll(), horrorAudio.Value, horrorVisual.Value, eligible, ready, recentEffect, effectSince, false);
+            PlayerControllerB sequenceSpeaker = null;
+            if (crewSequenceEnabled.Value && horrorAudio.Value && horrorVisual.Value && !moment.OnShip &&
+                insanity.Normalized >= 0.45f && now >= nextCrewSequenceAt && !series.Open &&
+                ready[HorrorEvents.Footsteps] && effectSince[HorrorEvents.Footsteps] >= 25f &&
+                NextRoll() % 3 == 0)
+            {
+                sequenceSpeaker = FindCrewSpeaker(round, local);
+                if (sequenceSpeaker != null) id = HorrorEvents.Footsteps;
+            }
             if (id < 0)
             {
                 nextHorrorRetry = now + HorrorEvents.FailureWait(1);
@@ -582,6 +597,13 @@ namespace CEGACompany
                 return;
             }
             horrorFailures = 0;
+            if (sequenceSpeaker != null)
+            {
+                crewSpeaker = sequenceSpeaker;
+                crewPlan.Begin(now);
+                nextCrewSequenceAt = now + 120f;
+                Logger.LogInfo("CEGA outcome: Horror.Started op=crew-sequence stage=steps reason=sequence");
+            }
             nextHorror = now;
             effectAt[id] = now;
             recentEffect[2] = recentEffect[1];
@@ -1663,7 +1685,7 @@ namespace CEGACompany
             return ready;
         }
 
-        bool ShowCopy(int id, Camera view, Vector3 spot, float life)
+        bool ShowCopy(int id, Camera view, Vector3 spot, float life, Renderer[] copy = null)
         {
             ClearPhantom();
             Camera[] cameras = Camera.allCameras;
@@ -1677,7 +1699,7 @@ namespace CEGACompany
                 Logger.LogInfo("CEGA outcome: Horror.Rejected op=horror-" + id + " stage=failed reason=isolation_unverified");
                 return false;
             }
-            Renderer[] source = id == HorrorEvents.Monster ? enemyMesh : id == HorrorEvents.Item ? itemMesh : playerMesh;
+            Renderer[] source = copy ?? (id == HorrorEvents.Monster ? enemyMesh : id == HorrorEvents.Item ? itemMesh : playerMesh);
             try { phantom = PhantomVisual.Create(source, view, isolation.Layer, id, spot); }
             catch (Exception error)
             {
@@ -1847,6 +1869,7 @@ namespace CEGACompany
 
         void StopLocal(bool includeBait)
         {
+            CancelCrewSequence("interrupted");
             ClearPhantom();
             if (leases != null) leases.Cancel(includeBait);
             ReleasePulses();

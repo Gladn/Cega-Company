@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "plugins": {
     "RuntimeFixes": {
-      "sourceSha256": "f8eaac56b4f767d47c317d4eedc02cec5cc05be6a30eecad18d6e1c126d7893e",
-      "binarySha256": "72aee73b7b02509c1c99678c829a150e76be63be9add3b505cf30df4daf05d60"
+      "sourceSha256": "590fb5a19dbb732b603618f11ed1af2c2db30ce6a7c37411177cb89ad0d71798",
+      "binarySha256": "bf73826bfbc929cc274e6f511d0c2e7fa9db3b9fd17be44e690593040e429261"
     },
     "RussianFont": {
       "sourceSha256": "5193375ef41720ba707679a8022c6b1c3ceae4dbaaa67c6d1411be72fea3469b",

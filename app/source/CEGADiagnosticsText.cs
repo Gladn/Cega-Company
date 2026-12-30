@@ -190,7 +190,7 @@ namespace CEGACompany
                 || name == "Voice.ShelfAccepted" || name == "Voice.TransferCompleted" || name == "Voice.TransferFailed" || name == "Voice.TransferExpired" || name == "Voice.TransferCancelled"
                 || name == "Horror.Ended" || name == "Baboon.PaceResult" || name == "BodyCam.RecoveryFailed" || name == "BodyCam.RecoveryCompleted"
                 || name == "Voice.DuplicateRejected" || name == "Horror.VisibilityStatus" || name == "Horror.Ended"
-                || name == "Facility.Branches" || name == "Facility.Layout" || name == "Enemy.OpeningWave" || name == "Stress.Window"
+                || name == "Facility.Branches" || name == "Facility.Layout" || name == "Enemy.OpeningWave" || name == "Enemy.WavePlan" || name == "Stress.Window"
                 || name == "Enemy.SpawnRejected" || name == "Bracken.Binding" || name == "Bracken.DragSample" || name == "Bracken.NetworkWarning";
         }
 
@@ -304,6 +304,7 @@ namespace CEGACompany
         {
             return key == "tiles" || key == "connectionsBefore" || key == "connectionsAfter" || key == "deadEndsBefore" || key == "deadEndsAfter"
                 || key == "branchesBefore" || key == "branchesAfter" || key == "plannedCount" || key == "rolledTime" || key == "spawnTime"
+                || key == "threats" || key == "closePairs" || key == "threatGap" || key == "loopsBefore" || key == "loopsAfter"
                 || key == "stressStage" || key == "shocks";
         }
 

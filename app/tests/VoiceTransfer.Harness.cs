@@ -121,7 +121,17 @@ namespace CEGACompany
                 if (first == null || second == null || first.PeerId == second.PeerId) return false;
                 var playback = VoiceLibrary.Unpack(VoiceLibrary.PackPhrase(guestPhrase, 3, 123, 7, 1));
                 if (playback == null || playback.PeerId != guest || playback.ObjectId != 123 || playback.PlaybackOp != 7) return false;
+                float[] echo; int rate;
+                if (!VoiceLibrary.CrewEcho(1, true, out echo, out rate) || echo == null || rate < 8000 ||
+                    VoiceLibrary.CrewEcho(0, true, out echo, out rate)) return false;
+                var tagged = VoiceLibrary.ForPlayback(guestPhrase, 0);
+                if (tagged.PeerId != "peer-slot-1" || guestPhrase.PeerId != guest) return false;
+                var shared = VoiceLibrary.Unpack(VoiceLibrary.PackPhrase(tagged, 3, 123, 8, 1));
+                VoiceLibrary.RememberCrewEcho(shared, 0);
+                if (!VoiceLibrary.CrewEcho(1, false, out echo, out rate) ||
+                    VoiceLibrary.CrewEcho(0, false, out echo, out rate)) return false;
                 VoiceLibrary.ForgetClient(1);
+                if (VoiceLibrary.CrewEcho(1, false, out echo, out rate)) return false;
                 return VoiceLibrary.ChooseForCrew().PeerId == host && VoiceLibrary.ChooseForDonor(guest).PeerId == guest;
             }
             finally { VoiceLibrary.Close(); }
