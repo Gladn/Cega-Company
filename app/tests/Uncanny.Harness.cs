@@ -580,6 +580,29 @@ static class UncannyHarness
         aiLeases.Release(actor, 1, 0);
         Assert(aiLeases.Owns(actor, 2, 1), "Stale release cannot clear a new lease");
         aiLeases.Release(actor, 2, 1);
+        var slotMap = new System.Collections.Generic.Dictionary<ulong, int> { { 42UL, 3 } };
+        MemoryBook liveBook = new MemoryBook();
+        int changes = 0;
+        MemoryRoster activeRoster = new MemoryRoster(liveBook, delegate(string state, ulong token, long revision) { changes++; });
+        for (int tick = 0; tick < 500; tick++)
+        {
+            activeRoster.Begin();
+            for (int slot = 0; slot < 32; slot++)
+            {
+                ulong client = slot == 3 ? 42UL : 0UL;
+                bool controlled = slot == 0 || slot == 3;
+                if (!MemoryRoster.MatchesPlayer(slotMap, client, slot, controlled, false, slot == 0)) continue;
+                MimicMemory.NoteMotion(activeRoster.Observe(client, slot + 1, true), 1f + tick * .5f, 0, .5f);
+            }
+            Assert(activeRoster.End() == 0, "Empty player slots must not evict real profiles");
+        }
+        Assert(changes == 2 && liveBook.Used == 2 && liveBook.Find(1).Observations == 500,
+            "One profile per connected client across 500 samples");
+        slotMap.Add(0, 0);
+        Assert(MemoryRoster.MatchesPlayer(slotMap, 0, 0, false, true) &&
+            !MemoryRoster.MatchesPlayer(slotMap, 0, 2, true, false) &&
+            !MemoryRoster.MatchesPlayer(slotMap, 0, 0, false, false) &&
+            !MemoryRoster.MatchesPlayer(slotMap, 10, 4, true, false), "Check the round mapping and retain dead donors");
         MemoryBook generations = new MemoryBook();
         MemoryRoster roster = new MemoryRoster(generations);
         roster.Begin();

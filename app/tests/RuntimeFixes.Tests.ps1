@@ -1,4 +1,4 @@
-param([string]$ReleaseRoot=(Split-Path -Parent $PSScriptRoot),[string]$FixtureParent=$env:TEMP,[string]$PythonExecutable)
+param([string]$ReleaseRoot=(Split-Path -Parent $PSScriptRoot),[string]$FixtureParent=$env:TEMP,[string]$PythonExecutable,[switch]$OnlyHarness)
 $ErrorActionPreference='Stop'
 $ReleaseRoot=(Resolve-Path -LiteralPath $ReleaseRoot).ProviderPath
 $fixture=Join-Path (Resolve-Path -LiteralPath $FixtureParent).ProviderPath ('runtime-fix-tests-'+[guid]::NewGuid().ToString('N'))
@@ -6,12 +6,13 @@ New-Item -ItemType Directory -Path $fixture | Out-Null
 $compiler=Join-Path $env:WINDIR 'Microsoft.NET/Framework/v4.0.30319/csc.exe'
 $exe=Join-Path $fixture 'Regression.exe'
 $fixSources = @(Get-ChildItem -LiteralPath (Join-Path $ReleaseRoot 'source/CEGA.RuntimeFixes') -Recurse -File -Filter '*.cs' | Sort-Object FullName | ForEach-Object FullName)
-$harnesses = @('RuntimeFixes.Harness.cs', 'GameplayFixes.Harness.cs', 'VoiceProfile.Harness.cs', 'CrewAppearance.Harness.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
-$gameplaySources = @('CEGAMimicBalance.cs', 'CEGAVoiceProfile.cs', 'CEGAVoiceLibrary.cs', 'CEGAVoiceLibrary.Packets.cs', 'CEGAVoiceLibrary.Storage.cs', 'CEGALocalVoiceCapture.cs', 'CEGABackgroundMusic.cs', 'CEGACrewAppearance.cs', 'CEGACrewLook.cs') | ForEach-Object { Join-Path $ReleaseRoot ('source/'+$_) }
+$harnesses = @('RuntimeFixes.Harness.cs', 'Startup.Stubs.cs', 'GameplayFixes.Harness.cs', 'Pacing.Harness.cs', 'VoiceProfile.Harness.cs', 'CrewAppearance.Harness.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
+$gameplaySources = @('CEGAMimicBalance.cs', 'CEGAVoiceProfile.cs', 'CEGAVoicePolicy.cs', 'CEGACreatureVoiceState.cs', 'CEGABaitBridge.cs', 'CEGAVoiceTransfer.cs', 'CEGAVoiceWire.cs', 'CEGAVoiceLibrary.cs', 'CEGAVoiceLibrary.Packets.cs', 'CEGAVoiceLibrary.Storage.cs', 'CEGALocalVoiceCapture.cs', 'CEGABackgroundMusic.cs', 'CEGACrewAppearance.cs', 'CEGACrewLook.cs') | ForEach-Object { Join-Path $ReleaseRoot ('source/'+$_) }
 & $compiler /nologo /codepage:65001 /target:exe /nowarn:0067,0649 ('/out:'+$exe) @harnesses @fixSources @gameplaySources
 if ($LASTEXITCODE -ne 0) { throw 'Fixture compilation failed.' }
 & $exe
 if ($LASTEXITCODE -ne 0) { throw 'Runtime regression fixture failed.' }
+if ($OnlyHarness) { return }
 Add-Type -Path (Join-Path $ReleaseRoot 'BepInEx/core/Mono.Cecil.dll')
 $assembly=[Mono.Cecil.AssemblyDefinition]::ReadAssembly((Join-Path $ReleaseRoot 'BepInEx/plugins/Generic_GMD-ManuLib/ManuLib.dll'))
 try {

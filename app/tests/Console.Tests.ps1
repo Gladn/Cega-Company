@@ -17,6 +17,14 @@ New-Item -ItemType Directory -Path $notesHome | Out-Null
 Copy-Item -LiteralPath (Join-Path $repo 'version.json') -Destination (Join-Path $notesHome 'version.json')
 [IO.File]::WriteAllText((Join-Path $notesHome 'CHANGELOG.md'), "## [9.99] — 2026-12-14`n`n- Чужой выпуск.`n", [Text.UTF8Encoding]::new($false))
 Assert-Fails { Get-CegaReleaseNotes $notesHome } 'A changelog for another version was accepted.'
+foreach ($invalid in @(
+    "## [9.99] — 2026-12-14`n### Изменено`n- Другой выпуск.`n## [$currentVersion] — 2026-12-14`n### Изменено`n- Нужный выпуск.",
+    "## [$currentVersion] — 2026-12-14`n- Нет заголовка.",
+    "## [$currentVersion] — 2026-12-14`n### Добавлено`nНет списка."
+)) {
+    [IO.File]::WriteAllText((Join-Path $notesHome 'CHANGELOG.md'), $invalid)
+    Assert-Fails { Get-CegaReleaseNotes $notesHome } 'An invalid top release section was accepted.'
+}
 $releaseNotes=Get-CegaReleaseNotes $repo
 Assert-True ($releaseNotes.StartsWith("# Cega Company $currentVersion`n")) 'Release notes are not taken from CHANGELOG.md.'
 Assert-True ($releaseNotes.Contains("`n- ")) 'Release notes have no player-facing changes.'

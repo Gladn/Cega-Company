@@ -17,6 +17,16 @@ namespace CEGACompany
         public MemoryRoster(MemoryBook book, System.Action<string, ulong, long> status)
         { this.book = book; this.status = status; }
 
+        // Empty MoreCompany bodies can be spawned with client ID 0, just like the host.
+        public static bool MatchesPlayer(System.Collections.Generic.Dictionary<ulong, int> slots,
+            ulong client, int index, bool controlled, bool dead, bool localHost = false)
+        {
+            int mapped;
+            // The server may only list remote clients in ClientPlayerList.
+            return (controlled || dead) && (localHost ||
+                (slots != null && slots.TryGetValue(client, out mapped) && mapped == index));
+        }
+
         void Report(string state, MemoryProfile profile)
         {
             if (status != null && profile != null) status(state, profile.SessionId, profile.Revision);

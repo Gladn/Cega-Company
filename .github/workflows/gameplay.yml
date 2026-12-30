@@ -3,6 +3,14 @@ name: Gameplay
 on:
   push:
     paths:
+      - app/tests/Pacing.Harness.cs
+      - app/tests/RuntimeFixes.*
+      - app/tests/GameplayFixes.Harness.cs
+      - app/tests/Startup.Stubs.cs
+      - app/extras/BepInEx/config/com.insanitymod.lethalcompany.cfg
+      - app/tests/RoundCompatibility.*
+      - app/Presets.ps1
+      - app/Validation.ps1
       - app/version.json
       - app/source/**
       - app/extras/BepInEx/plugins/CEGARuntimeFixes/**
@@ -35,6 +43,14 @@ on:
       - .github/workflows/gameplay.yml
   pull_request:
     paths:
+      - app/tests/Pacing.Harness.cs
+      - app/tests/RuntimeFixes.*
+      - app/tests/GameplayFixes.Harness.cs
+      - app/tests/Startup.Stubs.cs
+      - app/extras/BepInEx/config/com.insanitymod.lethalcompany.cfg
+      - app/tests/RoundCompatibility.*
+      - app/Presets.ps1
+      - app/Validation.ps1
       - app/version.json
       - app/source/**
       - app/extras/BepInEx/plugins/CEGARuntimeFixes/**
@@ -87,6 +103,9 @@ jobs:
       - name: Plugin source and binary integrity
         shell: pwsh
         run: ./app/tests/PluginIntegrity.Tests.ps1
+      - name: Runtime patches and opening wave simulation
+        shell: pwsh
+        run: ./app/tests/RuntimeFixes.Tests.ps1 -OnlyHarness
       - name: Solo Admin authority fixture
         shell: pwsh
         run: ./app/tests/SoloAdmin.Tests.ps1
@@ -130,6 +149,9 @@ jobs:
       - name: RollingGiant disconnect fixture
         shell: pwsh
         run: ./app/tests/RollingGiantDisconnect.Tests.ps1
+      - name: Prefab registration, saved cats, round callbacks and track names
+        shell: pwsh
+        run: ./app/tests/RoundCompatibility.Tests.ps1
       - name: Voice codec fixture
         shell: pwsh
         run: ./app/tests/VoiceCodec.Tests.ps1

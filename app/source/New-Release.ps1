@@ -13,7 +13,7 @@ New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
 & (Join-Path $payload 'source/Build-PluginIntegrity.ps1') -ReleaseRoot $payload -Verify
 & (Join-Path $payload 'source/Build-Translations.ps1') -ReleaseRoot $payload
 & (Join-Path $payload 'source/Update-ModList.ps1') -ReleaseRoot $payload -UpdatedDate $UpdatedDate
-$runtime=@('CegaCompany.ps1','version.json','Common.ps1','Update.ps1','Remove.ps1','AutoInstall.ps1','Build.ps1','Validation.ps1','Presets.ps1','Compatibility.ps1','MODS.md','CHANGELOG.md','CONFIGURATION.md','COMPATIBILITY.md','KNOWN-ISSUES.md','TESTING.md','LOCALIZATION.md','THIRD_PARTY_NOTICES.md','mods.txt','MODS-LOCK.txt','extras','source')
+$runtime=@('CegaCompany.ps1','version.json','Common.ps1','Update.ps1','Remove.ps1','AutoInstall.ps1','Build.ps1','Validation.ps1','Presets.ps1','Compatibility.ps1','MODS.md','CHANGELOG.md','CONFIGURATION.md','COMPATIBILITY.md','KNOWN-ISSUES.md','RUNTIME-VERIFICATION.md','TESTING.md','LOCALIZATION.md','THIRD_PARTY_NOTICES.md','mods.txt','MODS-LOCK.txt','extras','source')
 $license=Join-Path $documents 'LICENSE'
 if (!(Test-Path -LiteralPath $license -PathType Leaf)) { $license=Join-Path $payload 'LICENSE' }
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
@@ -23,6 +23,9 @@ try {
     $target=Join-Path $stage 'app'
     New-Item -ItemType Directory -Path $target | Out-Null
     foreach ($name in $runtime) { Copy-Item -LiteralPath (Join-Path $payload $name) -Destination (Join-Path $target $name) -Recurse -Force -ErrorAction Stop }
+    # Developer-only bridge installer lives in source control, outside the player manifest.
+    $bridgeTest = Join-Path $target 'source/Test-Install-SpectatorBodyCam.ps1'
+    if (Test-Path -LiteralPath $bridgeTest -PathType Leaf) { Remove-Item -LiteralPath $bridgeTest -ErrorAction Stop }
     & (Join-Path $target 'source/Build-PluginIntegrity.ps1') -ReleaseRoot $target -Verify
     Get-ChildItem -LiteralPath (Join-Path $target 'source\CEGA.Uncanny\Audio\Horror') -Filter *.wav -File -ErrorAction SilentlyContinue | Remove-Item -Force
     # Horror clips ship inside CEGAUncanny.dll. Loose wav files are source for that build, not release audio.
@@ -49,7 +52,7 @@ try {
     $files=@(Get-ChildItem -LiteralPath $stage -Recurse -File -Force)
     $leaked=@($files | Where-Object {
         $relative=$_.FullName.Substring($stage.Length+1).Replace('\','/')
-        $relative -match '(^|/)RUN-[^/]*-TEST\.cmd$' -or $relative -match '^Test-[^/]+\.ps1$' -or $relative -match '^app/Test-[^/]+\.ps1$'
+        $relative -match '(^|/)RUN-[^/]*-TEST\.cmd$' -or $relative -match '(^|/)Test-[^/]+\.ps1$'
     })
     if ($leaked.Count) { throw 'Test launchers cannot be packed into a release ZIP.' }
     $entries=@($files | Sort-Object FullName | ForEach-Object { [ordered]@{path=$_.FullName.Substring($stage.Length+1).Replace('\','/');sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()} })

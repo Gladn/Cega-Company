@@ -91,5 +91,18 @@
     if (!(Test-Path -LiteralPath $sourceSongs -PathType Container)) { throw 'Minecraft source tracks are missing.' }
     if (Test-Path -LiteralPath $backgroundSongs) { throw 'Background track destination must be empty before publishing.' }
     Move-Item -LiteralPath $sourceSongs -Destination $backgroundSongs -ErrorAction Stop
+    Repair-CegaBackgroundTrackNames $backgroundSongs
     Write-Host 'Cega presets applied: rare dangerous weather, moderate creatures, balanced mimics; previous CEGA features retained.'
+}
+
+function Repair-CegaBackgroundTrackNames([string]$Folder) {
+    # The two CP437 names in Minecraft_Boombox 1.0.1 lack the UTF-8 ZIP flag.
+    # Both extractors can substitute U+FFFD. Unity fails to reopen those file URLs.
+    foreach ($track in Get-ChildItem -LiteralPath $Folder -File -Filter '*.mp3') {
+        $name = switch -Regex ($track.Name) {
+            '^[^\x00-\x7F]quinoxe\.mp3$' { 'Equinoxe.mp3' }
+            '^Oxyg[^\x00-\x7F]ne\.mp3$' { 'Oxygene.mp3' }
+        }
+        if ($name) { Rename-Item -LiteralPath $track.FullName -NewName $name -ErrorAction Stop }
+    }
 }

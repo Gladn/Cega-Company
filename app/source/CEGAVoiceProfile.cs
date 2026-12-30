@@ -386,7 +386,7 @@ namespace CEGACompany
             bool finite = TryActivity(played, out peak, out rms, out active, out activity);
             bool mimic = attempting is MaskedPlayerEnemy;
             bool plausible = activity == "plausible";
-            VoicePolicy.VoicePlayback.Plan plan = VoicePolicy.VoicePlayback.FromMeasures(peak, rms, plausible ? active : 0f, mimicBoostDb == null ? 1f : mimicBoostDb.Value, mimic, LegacyNormalize(), true, plausible, finite && activity != "invalid");
+            VoicePolicy.VoicePlayback.Plan plan = VoicePolicy.VoicePlayback.FromMeasures(peak, rms, plausible ? active : 0f, mimicBoostDb == null ? 1f : mimicBoostDb.Value, mimic, normalizeSample, true, plausible, finite && activity != "invalid");
             if (!plausible) { plan.Start = false; plan.ValidSpeech = false; plan.Reason = activity == "invalid" || !finite ? "invalid_clip" : "no_activity"; }
             float scale = plan.Gain;
             if (plan.Reason == "legacy") scale = RecordingGain(played);
@@ -404,7 +404,8 @@ namespace CEGACompany
             }
             ConfigureEmitter(source);
             if (attempting != null) VoicePolicy.Speech.Select(VoicePolicy.Profile(attempting.GetType().Name));
-            source.PlayOneShot(played, scale * UnityEngine.Random.Range(0.95f, 1.05f));
+            // Both the host and the receivers must use the final, peak-limited gain.
+            source.PlayOneShot(played, scale);
             if (attempting != null) VoicePolicy.Speech.Mark(VoicePolicy.Profile(attempting.GetType().Name), "submitted");
             NoteSuccess(attempting);
             NotePlay(plan);
@@ -485,7 +486,7 @@ namespace CEGACompany
             try
             {
                 ConfigureEmitter(source);
-                source.PlayOneShot(clip, scale * UnityEngine.Random.Range(0.95f, 1.05f));
+                source.PlayOneShot(clip, scale);
             }
             catch (Exception)
             {
@@ -683,7 +684,9 @@ namespace CEGACompany
             if (speechSamples == 0 || float.IsNaN(peak)) return 1f;
             double rms = Math.Sqrt(speechEnergy / speechSamples);
             double gain = Math.Max(0.2, Math.Min(2.0, TargetRms / (ReferenceVolume * rms)));
-            return (float)Math.Min(gain, PeakLimit / (ReferenceVolume * peak));
+            // Legacy gain limits were tuned with a 0.8 emitter. The shared
+            // emitter now runs at unity, so return the effective gain directly.
+            return (float)Math.Min(ReferenceVolume * gain, PeakLimit / peak);
         }
 
         private static void HideMaskVisuals(MaskedPlayerEnemy __instance)

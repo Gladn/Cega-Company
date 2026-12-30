@@ -190,12 +190,14 @@ namespace CEGACompany
                 || name == "Voice.ShelfAccepted" || name == "Voice.TransferCompleted" || name == "Voice.TransferFailed" || name == "Voice.TransferExpired" || name == "Voice.TransferCancelled"
                 || name == "Horror.Ended" || name == "Baboon.PaceResult" || name == "BodyCam.RecoveryFailed" || name == "BodyCam.RecoveryCompleted"
                 || name == "Voice.DuplicateRejected" || name == "Horror.VisibilityStatus" || name == "Horror.Ended"
+                || name == "Facility.Branches" || name == "Facility.Layout" || name == "Enemy.OpeningWave" || name == "Stress.Window"
                 || name == "Enemy.SpawnRejected" || name == "Bracken.Binding" || name == "Bracken.DragSample" || name == "Bracken.NetworkWarning";
         }
 
         static bool AllowedField(string key)
         {
             return MoodField(key) || ClockField(key) || key == "operationId" || key == "stage" || key == "reason" || key == "peers"
+                || PacingCount(key) || key == "stress" || key == "recoveryHold"
                 || key == "reasonCode" || key == "donorRef" || key == "actorRef" || key == "profileRevision"
                 || key == "walkCount" || key == "runCount" || key == "crouchCount" || key == "stopCount" || key == "profileCount"
                 || key == "pack" || key == "price" || key == "profile" || key == "entity"
@@ -257,6 +259,7 @@ namespace CEGACompany
 
         static string JsonValue(string key, string value)
         {
+            if (key == "recoveryHold" && (value == "True" || value == "False")) return value.ToLowerInvariant();
             if (value == "null" && IsMeasureKey(key)) return "null";
             if (IsBool(key, value) || IsDecimal(key, value) || IsWholeNumber(key, value)) return value;
             return "\"" + value + "\"";
@@ -269,13 +272,13 @@ namespace CEGACompany
                 || key.EndsWith("Mean", StringComparison.Ordinal) || key.EndsWith("Rise", StringComparison.Ordinal)
                 || key.EndsWith("Decay", StringComparison.Ordinal) || key.EndsWith("Coverage", StringComparison.Ordinal)
                 || key.EndsWith("Raw", StringComparison.Ordinal) || key.EndsWith("Normalized", StringComparison.Ordinal)
-                || key == "samplingCoverage" || key == "sourceCoverage" || key == "totalCoverage"
+                || key == "samplingCoverage" || key == "sourceCoverage" || key == "totalCoverage" || key == "stress"
                 || key == "requestedBoostDb" || key == "appliedBoostDb" || key == "inputPeak" || key == "activeRms" || key == "distance";
         }
 
         static bool IsBool(string key, string value)
         {
-            if (key == "bound" || key == "dead" || key == "stackMatch" || key == "held") return value == "true" || value == "false";
+            if (key == "bound" || key == "dead" || key == "stackMatch" || key == "held" || key == "recoveryHold") return value == "true" || value == "false";
             if (key != "referenceVerified" && key != "headroomLimited" && key != "scaleVerified" && key != "terminal") return false;
             return value == "true" || value == "false";
         }
@@ -297,9 +300,16 @@ namespace CEGACompany
             return dot > 0;
         }
 
+        static bool PacingCount(string key)
+        {
+            return key == "tiles" || key == "connectionsBefore" || key == "connectionsAfter" || key == "deadEndsBefore" || key == "deadEndsAfter"
+                || key == "branchesBefore" || key == "branchesAfter" || key == "plannedCount" || key == "rolledTime" || key == "spawnTime"
+                || key == "stressStage" || key == "shocks";
+        }
+
         static bool IsWholeNumber(string key, string value)
         {
-            if (key != "enemyIndex" && key != "enemyCount" && key != "attempts" && key != "pulses" && key != "chunks" && key != "peers" && key != "price" && key != "pack"
+            if (!PacingCount(key) && key != "enemyIndex" && key != "enemyCount" && key != "attempts" && key != "pulses" && key != "chunks" && key != "peers" && key != "price" && key != "pack"
                 && key != "plannedPulses" && key != "actualPulses" && key != "completed" && key != "cancelled"
                 && key != "expired" && key != "poolCapacity" && key != "held" && key != "free"
                 && key != "packetEpoch" && key != "currentEpoch" && key != "revision" && key != "profileRevision"

@@ -32,7 +32,7 @@ namespace CEGACompany
         }
     }
 
-    [BepInPlugin(PluginId, "CEGA Runtime Fixes", "1.3.38")]
+    [BepInPlugin(PluginId, "CEGA Runtime Fixes", "1.3.39")]
     [BepInDependency("cega.company.earlystartup", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("LCBetterSaves", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("rectorado.JKConfig", BepInDependency.DependencyFlags.SoftDependency)]
@@ -44,6 +44,10 @@ namespace CEGACompany
     [BepInDependency("egeadam.MoreScreams", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("nomnomab.rollinggiant", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("Ovchinikov.SnatchinBracken.Main", BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency("Jordo.NeedyCats", BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency("com.xmods.lethalmoonunlocks", BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency("DiggC.CruiserImproved", BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency("CodeRebirth", BepInDependency.DependencyFlags.SoftDependency)]
     public sealed class RuntimeFixes : BaseUnityPlugin
     {
         internal const string PluginId = "cega.company.runtimefixes";
@@ -61,11 +65,27 @@ namespace CEGACompany
             patches.Register("Inventory", "ItemMatching",
                 "Initialize missing JKConfig item matching data.", harmony => ItemMatchingFix.Install(harmony, Logger));
             patches.Register("Networking", "PrefabRegistration",
-                "Skip identical network prefabs and log zero or conflicting ids without changing them.", harmony => PrefabRegistrationFix.Install(harmony, Logger));
+                "Repair zero and conflicting prefab IDs before registration and report the active map.", harmony => PrefabRegistrationFix.Install(harmony, Logger));
+            patches.Register("Ship", "CatSaveIndex",
+                "Use the normal NeedyCats fallback for a removed name at the end of the list.", CatSaveIndexFix.Install);
+            patches.Register("Networking", "CatDisconnect",
+                "Keep NeedyCats cleanup working after network shutdown.", DisconnectCallbackFix.InstallCats);
+            patches.Register("Networking", "CruiserDisconnect",
+                "Keep CruiserImproved cleanup working after network shutdown.", DisconnectCallbackFix.InstallCruiser);
+            patches.Register("Networking", "MoonUnlocksDisconnect",
+                "Guard the LethalMoonUnlocks server check after network shutdown.", DisconnectCallbackFix.InstallUnlocks);
+            patches.Register("Traps", "CooldownLifecycle",
+                "Avoid using round-only trap callbacks while menu previews are created.", CooldownLifecycleFix.Install);
             patches.Register("Inventory", "FuelCylinder",
                 "Keep UsualScrap fuel cylinder timer writes on the server.", FuelCylinderFix.Install);
             patches.Register("Enemies", "VentSpawnIndex",
                 "Validate received enemy spawn indices.", EnemyVentFix.Install);
+            patches.Register("Enemies", "OpeningWave",
+                "Pace the first ordinary indoor vent wave on the host.", harmony => OpeningWave.Install(harmony, Logger));
+            patches.Register("Interiors", "StorehouseWeight",
+                "Balance Storehouse against other interiors on Experimentation.", InteriorVariety.Install);
+            patches.Register("Interiors", "OptionalBranches",
+                "Thin optional side branches during synchronized generation.", harmony => OptionalBranches.Install(harmony, Logger), configurable: false);
             patches.Register("Interiors", "FacilityConnections",
                 "Increase eligible facility doorway connections on all players.", harmony => FacilityConnections.Install(harmony, Logger), configurable: false);
             patches.Register("Weather", "MeteorLifecycle",

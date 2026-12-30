@@ -28,6 +28,14 @@ static class DiagnosticsHarness
         if (!DiagnosticsText.Outcome("CEGA outcome: Enemy.SpawnRejected op=vent-9 stage=receive reason=index_out_of_range enemyIndex=9 enemyCount=3 authority=client", out eventType, out detail)
             || eventType != "Enemy.SpawnRejected" || !detail.Contains("\"enemyIndex\":9") || !detail.Contains("\"enemyCount\":3")) Fail("enemy spawn diagnostics");
         if (!DiagnosticsText.Want("ErrorsOnly", 16, "CEGA outcome: Enemy.SpawnRejected op=spawn-2 stage=spawn reason=exception enemyIndex=2 exceptionKind=NullReferenceException")) Fail("spawn outcome upload");
+        if (!DiagnosticsText.Outcome("CEGA outcome: Facility.Layout op=layout stage=connected tiles=62 connectionsBefore=61 connectionsAfter=66 deadEndsBefore=11 deadEndsAfter=7", out eventType, out detail)
+            || !detail.Contains("\"deadEndsAfter\":7") || !detail.Contains("\"tiles\":62")) Fail("facility outcome");
+        if (!DiagnosticsText.Outcome("CEGA outcome: Facility.Branches op=layout stage=planned branchesBefore=12 branchesAfter=9", out eventType, out detail)
+            || !detail.Contains("\"branchesAfter\":9")) Fail("branch outcome");
+        if (!DiagnosticsText.Outcome("CEGA outcome: Enemy.OpeningWave op=vents stage=scheduled rolledTime=10 spawnTime=45", out eventType, out detail)
+            || !detail.Contains("\"spawnTime\":45")) Fail("opening wave");
+        if (!DiagnosticsText.Outcome("CEGA outcome: Stress.Window op=stress stage=sample stress=0.25 stressStage=1 shocks=1", out eventType, out detail)
+            || !detail.Contains("\"stress\":0.25")) Fail("stress sample");
         if (!DiagnosticsText.Outcome("CEGA outcome: Bracken.Binding op=b-42-1 stage=AddBindingsClientRpc actorRef=bracken-42 playerRef=player-1 bound=true authority=client held=false", out eventType, out detail)
             || eventType != "Bracken.Binding" || !detail.Contains("\"bound\":true") || !detail.Contains("\"held\":false")) Fail("bracken binding");
         if (!DiagnosticsText.Outcome("CEGA outcome: Bracken.DragSample op=b-42-1 stage=position_observed playerPos=1.0:-2.0:3.0 brackenPos=2.0:-2.0:3.0 distance=1.00 dead=false", out eventType, out detail)

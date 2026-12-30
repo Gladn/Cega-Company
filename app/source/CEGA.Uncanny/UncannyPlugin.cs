@@ -11,7 +11,7 @@ using UnityEngine.AI;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.uncanny", "CEGA Uncanny", "1.0.7")]
+    [BepInPlugin("cega.company.uncanny", "CEGA Uncanny", "1.0.8")]
     [BepInDependency("thej01.lc.FearOverhauled", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("com.insanitymod.lethalcompany", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("Jordo.NeedyCats", BepInDependency.DependencyFlags.SoftDependency)]
@@ -874,7 +874,7 @@ namespace CEGACompany
                 for (int i = 0; i < round.allPlayerScripts.Length; i++)
                 {
                     PlayerControllerB player = round.allPlayerScripts[i];
-                    if (!DonorPresent(player)) continue;
+                    if (!DonorPresent(round, player, i)) continue;
                     bool alive = player.isPlayerControlled && !player.isPlayerDead;
                     MemoryProfile profile = roster.Observe(player.actualClientId, player.GetInstanceID(), alive);
                     if (!alive || profile == null || profile.Frozen) continue;
@@ -919,10 +919,13 @@ namespace CEGACompany
             }
         }
 
-        static bool DonorPresent(PlayerControllerB player)
+        static bool DonorPresent(StartOfRound round, PlayerControllerB player, int index)
         {
             NetworkManager network = NetworkManager.Singleton;
             return player != null && player.IsSpawned && network != null && network.IsServer
+                && MemoryRoster.MatchesPlayer(round.ClientPlayerList, player.actualClientId, index,
+                    player.isPlayerControlled, player.isPlayerDead, network.IsHost &&
+                    player.actualClientId == network.LocalClientId && player == round.localPlayerController)
                 && network.ConnectedClients.ContainsKey(player.actualClientId);
         }
 

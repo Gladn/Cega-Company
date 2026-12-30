@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "plugins": {
     "RuntimeFixes": {
-      "sourceSha256": "453bf455053296e5175b23f5e967b4ac7179e275e97e7a68d4832c64c996ba42",
-      "binarySha256": "6c6a6b4295ac89cc3de944b84122818c9f435626d9f3bedf53791de10a6418cb"
+      "sourceSha256": "f8eaac56b4f767d47c317d4eedc02cec5cc05be6a30eecad18d6e1c126d7893e",
+      "binarySha256": "72aee73b7b02509c1c99678c829a150e76be63be9add3b505cf30df4daf05d60"
     },
     "RussianFont": {
-      "sourceSha256": "f9a5422bf456eaa7a25caf8ac99b9319ee751eb6ff3f4db116060e7802b75970",
-      "binarySha256": "6405b25c8fb764a9414368ef1d134e90abbb779e7bd397e0abf0c0d7390286e8"
+      "sourceSha256": "5193375ef41720ba707679a8022c6b1c3ceae4dbaaa67c6d1411be72fea3469b",
+      "binarySha256": "2221d27e87b47e06b467743a2d21416f801e74c66bfb474ff4a44cf1f995d686"
     },
     "Shlyopok": {
       "sourceSha256": "769261808acba1825e4d27e1f3e48474d1ee73738b88a1e9b21f9a1f5f44546e",

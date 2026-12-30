@@ -24,6 +24,8 @@ namespace CEGACompany
         private static int zeroRetargeted, zeroRejected, pairRetargeted, pairRejected;
         private static string lastMapKey;
         private static int seenManager;
+        private static readonly FieldInfo objectHash = typeof(NetworkObject).GetField("GlobalObjectIdHash",
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
 
         internal static void Install(Harmony harmony, ManualLogSource logger)
         {
@@ -80,7 +82,8 @@ namespace CEGACompany
             try { hash = __0.SourcePrefabGlobalObjectIdHash; }
             catch (InvalidOperationException) { return true; } // let Validate report malformed entries
 
-            if (hash == 0)
+            bool listening = NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening;
+            if (hash == 0 && !listening)
             {
                 zeroHashEntries++;
                 uint stable = FreeHash(__instance, __0, StableHash(__0.Prefab));
@@ -120,7 +123,7 @@ namespace CEGACompany
             bool sameStructure = existing != null && existing.Prefab != null && string.Equals(existingSig, incomingSig, StringComparison.Ordinal)
                 && string.Equals(existingName, incomingName, StringComparison.Ordinal);
             bool retargeted = false;
-            if (!sameStructure)
+            if (!sameStructure && !listening && (existing == null || existing.Override == NetworkPrefabOverride.None))
             {
                 poisonedHashes.Add(hash);
                 conflictEntries++;
@@ -135,13 +138,15 @@ namespace CEGACompany
             if (reported.Add("collision:" + hash + ":" + existingName + ":" + incomingName) && log != null)
             {
                 int registeredCount = __instance.Prefabs != null ? __instance.Prefabs.Count : __instance.NetworkPrefabOverrideLinks.Count;
-                log.LogError("Different prefabs share network hash " + hash + " at seq #" + registrationSequence +
+                string message = "Different prefabs share network hash " + hash + " at seq #" + registrationSequence +
                     " (registeredCount=" + registeredCount + ", existingIndex=" + IndexOfPrefab(__instance, existing) + "): " +
                     existingName + " / " + incomingName +
                     " | structure=" + (sameStructure ? "identical-copy" : "DIFFERENT") +
                     " | scene=" + ResolveSceneName(__0.Prefab) + " | caller=" + ResolveCaller() +
                     " | existing=[" + DescribePrefab(existing == null ? null : existing.Prefab) + "] | incoming=[" + DescribePrefab(__0.Prefab) + "]" +
-                    ". " + (sameStructure ? "Duplicate prefab left for the original check." : (retargeted ? "The collision set received stable hashes." : (lastRestoreFailed ? "Critical: rollback failed and the map was not rewritten onto a hash the prefab does not have." : "Hashes were left unchanged."))));
+                    ". " + (sameStructure ? "Duplicate prefab left for the original check." : (retargeted ? "The collision set received stable hashes." : (lastRestoreFailed ? "Critical: rollback failed and the map was not rewritten onto a hash the prefab does not have." : "Hashes were left unchanged.")));
+                if (retargeted) log.LogInfo(message);
+                else log.LogError(message);
             }
             return true;
         }
@@ -258,7 +263,7 @@ namespace CEGACompany
 
         static bool AssignHash(NetworkPrefab entry, uint hash)
         {
-            if (entry == null || hash == 0) return false;
+            if (entry == null || entry.Prefab == null || entry.Override != NetworkPrefabOverride.None || hash == 0) return false;
             if (ReadHash(entry) == hash) return true;
             try
             {
@@ -266,9 +271,15 @@ namespace CEGACompany
                 if (property != null && property.CanWrite) property.SetValue(entry, hash, null);
                 else
                 {
-                    FieldInfo field = entry.GetType().GetField("prefabGlobalObjectIdHash", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-                    if (field == null) return false;
-                    field.SetValue(entry, hash);
+                    // NGO v81 derives the read-only getter from the root NetworkObject.
+                    NetworkObject root = entry.Prefab.GetComponent<NetworkObject>();
+                    if (root == null || root.IsSpawned || objectHash == null || objectHash.FieldType != typeof(uint)) return false;
+                    uint previous = (uint)objectHash.GetValue(root);
+                    if (previous != ReadHash(entry)) return false;
+                    objectHash.SetValue(root, hash);
+                    if (ReadHash(entry) == hash) return true;
+                    objectHash.SetValue(root, previous);
+                    return false;
                 }
                 return ReadHash(entry) == hash;
             }
@@ -333,6 +344,13 @@ namespace CEGACompany
                 group = new List<NetworkPrefab>();
                 cohorts[shared] = group;
             }
+            // A manager can rebuild its registry without being destroyed. Do not
+            // reinsert stale prefabs from a previous pass or a failed registration.
+            for (int i = group.Count - 1; i >= 0; i--)
+            {
+                uint key;
+                if (!FindKey(list, group[i], out key)) group.RemoveAt(i);
+            }
             AddMember(group, existing);
             AddMember(group, incoming);
             if (group.Count == 0) return false;
@@ -390,6 +408,9 @@ namespace CEGACompany
             }
             for (int i = 0; i < order.Count; i++)
             {
+                // AddPrefabRegistration must validate and insert the incoming entry itself.
+                // Pre-inserting it makes NGO reject the prefab as a duplicate.
+                if (ReferenceEquals(order[i], incoming)) continue;
                 uint hash = assigned[i];
                 NetworkPrefab occupied;
                 if (list.NetworkPrefabOverrideLinks.TryGetValue(hash, out occupied) && !ReferenceEquals(occupied, order[i]))

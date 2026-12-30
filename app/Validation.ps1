@@ -151,6 +151,9 @@ function Assert-CegaBuild([string]$BepRoot, [string[]]$PackageIds) {
     }
     $insanity = Get-Content -LiteralPath (Join-Path $BepRoot 'config\com.insanitymod.lethalcompany.cfg') -Raw
     if ($insanity -notmatch '(?m)^ParanoiaSpawnWeight[ \t]*=[ \t]*5[ \t]*\r?$') { throw 'Paranoia weather weight must be 5.' }
+    foreach ($entry in @('InsanityRateInFacility = 0.20', 'TeammateBuffRate = 0.04', 'LightBuffRate = 0.04', 'EnableMaskedTransform = false')) {
+        if ($insanity -notmatch ('(?m)^' + [regex]::Escape($entry) + '\r?$')) { throw "Missing InsanityMod preset $entry" }
+    }
     $inventory = Get-Content -LiteralPath (Join-Path $BepRoot 'config\org.lethalcompanymodding.shipinventoryupdated.cfg') -Raw
     if ($inventory -notmatch '(?m)^MaxItemCount[ \t]*=[ \t]*100[ \t]*\r?$') { throw 'Ship inventory capacity must be 100.' }
     if ($PackageIds -notcontains 'AuroraBytes-FacelessStalker_Fork-1.2.5') { throw 'Faceless Stalker Fork is missing.' }
@@ -388,6 +391,8 @@ function Assert-CegaBuild([string]$BepRoot, [string[]]$PackageIds) {
     if ($graphics -notmatch '(?m)^AAMode\s*=\s*SMAA\s*$') { throw 'SMAA graphics preset missing.' }
     $songs = @(Get-ChildItem -LiteralPath (Join-Path $BepRoot 'plugins\CEGABackgroundMusic\Tracks') -Filter '*.mp3' -File)
     if ($songs.Count -ne 54) { throw 'Minecraft music pack must contain all 54 tracks.' }
+    if ($songs.Name -notcontains 'Equinoxe.mp3' -or $songs.Name -notcontains 'Oxygene.mp3' -or
+        $songs.Name -match '\uFFFD') { throw 'Invalid Minecraft background track names.' }
     if (Test-Path -LiteralPath (Join-Path $BepRoot 'plugins\Lodgercat-Minecraft_Boombox\Custom Songs')) { throw 'Minecraft songs must not remain in the boombox content folder.' }
     if (Test-Path -LiteralPath (Join-Path $BepRoot 'Custom Songs\Boombox Music')) { throw 'Boombox music override must not be installed.' }
     $suits = @(Get-ChildItem -LiteralPath (Join-Path $BepRoot 'plugins\x753-More_Suits\moresuits') -Filter '*.png' -File)

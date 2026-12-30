@@ -15,16 +15,31 @@ static class VoiceHarness {
  static void Set(string n,object x){t.GetField(n,BindingFlags.Static|BindingFlags.NonPublic).SetValue(null,x);}
  static void Assert(bool x,string why){if(!x)throw new Exception(why);}
  static AudioClip Sample(float level) {
-  var clip = new AudioClip { pcm = new float[3072] };
+  var clip = new AudioClip { pcm = new float[3072], frequency = 8000 };
   for (int i = 1024; i < 2048; i++) clip.pcm[i] = level * (i % 2 == 0 ? 1 : -1);
   return clip;
  }
- static void CheckLevels(AudioSource emitter) {
+ static void CheckLevels(EnemyAI creature, AudioSource emitter) {
   var quiet = Sample(0.08f);
   var loud = Sample(0.6f);
+  // MatchPlayer should not change level after the playback plan has limited the peak.
+  emitter.lastOneShotScale = 0f;
   Call("SampleTaken",true,false);
   Call("PlayCreatureSample",emitter,quiet);
-  Assert(emitter.lastOneShotScale == 1f,"Custom effects were normalized as recordings");
+  Assert(Math.Abs(emitter.lastOneShotScale - 1f) < 0.001f,"Custom effects were normalized as recordings");
+  Call("SampleTaken",true,true);
+  Call("PlayCreatureSample",emitter,quiet);
+  Assert(Math.Abs(emitter.lastOneShotScale - 1f) < 0.001f,"MatchPlayer changed the original level");
+  emitter.lastOneShotScale = 0f;
+  Assert(VoiceProfile.PlayShared(creature,quiet.pcm,quiet.frequency) == null &&
+   Math.Abs(emitter.lastOneShotScale - 1f) < 0.001f,"Receiver changed the MatchPlayer gain");
+  var legacy = new ConfigFile();
+  legacy.Settings["Voices.PlaybackMode"] = "LegacyNormalize";
+  legacy.Settings["Voices.NormalizeRecordings"] = true;
+  VoiceProfile.Configure(legacy,new BepInEx.Logging.ManualLogSource());
+  Call("SampleTaken",true,false);
+  Call("PlayCreatureSample",emitter,quiet);
+  Assert(Math.Abs(emitter.lastOneShotScale - 1f) < 0.001f,"Legacy mode normalized a custom effect");
   Call("SampleTaken",true,true);
   Call("PlayCreatureSample",emitter,quiet);
   float quietLevel = quiet.pcm[1024] * emitter.volume * emitter.lastOneShotScale;
@@ -34,6 +49,10 @@ static class VoiceHarness {
   quiet.pcm[2800] = 1f;
   Call("PlayCreatureSample",emitter,quiet);
   Assert(emitter.volume * emitter.lastOneShotScale <= 0.851f,"A transient exceeded the clip headroom");
+  float hostGain = emitter.lastOneShotScale;
+  emitter.lastOneShotScale = 0f;
+  Assert(VoiceProfile.PlayShared(creature,quiet.pcm,quiet.frequency) == null &&
+   Math.Abs(emitter.lastOneShotScale - hostGain) < 0.001f,"Receiver and host normalized differently");
   quiet.loadType = AudioClipLoadType.Streaming;
   Assert((float)Call("RecordingGain",quiet) == 1f && (float)Call("RecordingGain",Sample(0.001f)) == 1f,
    "Streamed clip or low-level noise did not retain reference gain");
@@ -43,19 +62,26 @@ static class VoiceHarness {
  }
  public static void Run(){
   VoiceProfile.Configure(new ConfigFile(),new BepInEx.Logging.ManualLogSource());
-  Assert(Math.Abs(VoiceProfile.Delay(true)-15f)<0.001f&&Math.Abs(VoiceProfile.Delay(false)-27.27f)<0.001f,"Mimic voice interval does not start at 15 seconds");
+  Assert(Math.Abs(VoiceProfile.Delay(new MaskedPlayerEnemy())-12f)<0.001f&&Math.Abs(VoiceProfile.Delay(new EnemyAI())-18f)<0.001f,"Incorrect default mimic or neutral voice interval");
   var mask=new GameObject("mask");var renderer=mask.AddComponent<MeshRenderer>();var body=new Renderer();var enemy=new MaskedPlayerEnemy {maskTypes=new[]{mask},maskEyesGlow=new[]{new MeshRenderer()},maskEyesGlowLight=new Light()};
   Call("HideMaskVisuals",enemy);Assert(!renderer.enabled&&!enemy.maskEyesGlow[0].enabled&&!enemy.maskEyesGlowLight.enabled&&body.enabled,"Mask hiding changed body or failed to hide eyes");renderer.enabled=true;Call("HideMaskVisuals",enemy);Assert(!renderer.enabled,"AI visibility updates could reveal mask again");
   Set("voiceField",typeof(VoiceFixture).GetField("audioSource"));Set("enemyField",typeof(VoiceFixture).GetField("ai"));
   var creature=new GameObject("voiceless creature").AddComponent<EnemyAI>();var behaviour=new VoiceFixture {ai=creature};Time.time=100;
   StartOfRound.Instance=new StartOfRound {localPlayerController=new GameObject("listener").AddComponent<GameNetcodeStuff.PlayerControllerB>()};
-  creature.transform.position=new Vector3 {x=30};Assert(!(bool)Call("BeforeAttempt",behaviour),"Creature at silent range consumed the shared voice opportunity");creature.transform.position=new Vector3();
+  creature.transform.position=new Vector3 {x=30};Assert(!(bool)Call("BeforeAttempt",behaviour),"Creature at silent range started playback");creature.transform.position=new Vector3();
+  Time.time=101;Assert(!(bool)Call("BeforeAttempt",behaviour),"Out-of-range retry fired early");
+  Time.time=102;
   Assert((bool)Call("BeforeAttempt",behaviour)&&behaviour.audioSource!=null&&behaviour.audioSource.spatialBlend==1&&behaviour.audioSource.maxDistance==30,"Voiceless creature did not get a positional emitter");var emitter=behaviour.audioSource;
   Assert(emitter.minDistance==2f && emitter.rolloffMode==AudioRolloffMode.Linear && emitter.dopplerLevel==0f,"Creature voice falloff or motion profile changed");
-  CheckLevels(emitter);
-  Call("AfterAttempt");Time.time=105;Assert(!(bool)Call("BeforeAttempt",behaviour),"Shared voice gap not respected");Time.time=111;Assert((bool)Call("BeforeAttempt",behaviour)&&ReferenceEquals(emitter,behaviour.audioSource),"Voice source leaked/recreated or cooldown never expired");
+  CheckLevels(creature,emitter);
+  VoiceProfile.Configure(new ConfigFile(),new BepInEx.Logging.ManualLogSource());
+  Call("AfterAttempt");
+  var other = new VoiceFixture { ai = new GameObject("second creature").AddComponent<EnemyAI>() };
+  Assert((bool)Call("BeforeAttempt",other),"One creature blocked another creature");
+  Call("AfterAttempt");Time.time=121;
+  Assert((bool)Call("BeforeAttempt",behaviour)&&ReferenceEquals(emitter,behaviour.audioSource),"Voice source leaked/recreated or cooldown never expired");
   CheckLibrary(emitter);
-  Console.WriteLine("PASS: recorded voice normalization, peak headroom, custom-sound bypass, 3D rolloff, emitter reuse and shared cooldown.");
+  Console.WriteLine("PASS: recorded voice normalization, peak headroom, custom-sound bypass, 3D rolloff, emitter reuse and independent creature timing.");
  }
  static float[] Tone(int hz, double seconds, double rate) {
   int count = (int)(hz * seconds);

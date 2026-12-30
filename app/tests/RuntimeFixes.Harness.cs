@@ -31,14 +31,18 @@ namespace BepInEx.Configuration {
  public class ConfigDescription { public ConfigDescription(string x, object y){} }
  public class AcceptableValueRange<T> { public AcceptableValueRange(T a,T b){} }
  public class ConfigFile {
+  public ConfigFile() {}
+  public ConfigFile(string path, bool save) {}
+  public bool SaveOnConfigSet;
   public readonly Dictionary<string, object> Settings = new Dictionary<string, object>();
-  public ConfigEntry<T> Bind<T>(string section, string key, T value, object description) {
+  public ConfigEntry<T> Bind<T>(string section, string key, T value, object description=null) {
    object setting;
    return new ConfigEntry<T>(Settings.TryGetValue(section + "." + key, out setting) ? (T)setting : value);
   }
  }
 }
 namespace BepInEx {
+ public static class Paths { public static string ConfigPath="."; }
  public class BepInPlugin:Attribute { public BepInPlugin(string a,string b,string c){} }
  [AttributeUsage(AttributeTargets.Class,AllowMultiple=true)] public class BepInDependency:Attribute { public enum DependencyFlags {HardDependency,SoftDependency} public BepInDependency(string a,DependencyFlags b){} }
  public class BaseUnityPlugin:UnityEngine.MonoBehaviour {
@@ -52,13 +56,18 @@ namespace HarmonyLib {
   readonly string id;
   public Harmony(string id){this.id = id;}
   public void UnpatchSelf(){Active.Remove(id);}
-  public void Patch(MethodInfo method,HarmonyMethod prefix=null,HarmonyMethod postfix=null,HarmonyMethod transpiler=null,HarmonyMethod finalizer=null){Active.Add(id);}
+  public void Patch(MethodInfo method,HarmonyMethod prefix=null,HarmonyMethod postfix=null,HarmonyMethod transpiler=null,HarmonyMethod finalizer=null,object ilmanipulator=null){Active.Add(id);}
  }
  public class HarmonyMethod { public HarmonyMethod(Type a,string b){} }
  public class HarmonyPriority : Attribute { public HarmonyPriority(int priority) {} }
  public static class Priority { public const int Last = 0; }
- public class CodeInstruction {public OpCode opcode; public object operand; public CodeInstruction(OpCode c,object o){opcode=c;operand=o;} public bool Calls(MethodInfo m){return object.Equals(operand,m);} }
+ public class CodeInstruction {public List<Label> labels=new List<Label>();public OpCode opcode; public object operand; public CodeInstruction(OpCode c,object o){opcode=c;operand=o;} public bool Calls(MethodInfo m){return object.Equals(operand,m);} }
  public static class AccessTools {
+  public static MethodInfo PropertyGetter(Type type, string name){return Property(type,name).GetGetMethod(true);}
+  public static MethodInfo EnumeratorMoveNext(MethodInfo method){
+   var attr=(System.Runtime.CompilerServices.IteratorStateMachineAttribute)Attribute.GetCustomAttribute(method,typeof(System.Runtime.CompilerServices.IteratorStateMachineAttribute));
+   return attr==null ? null : Method(attr.StateMachineType, "MoveNext");
+  }
   public static Type TypeByName(string n){return typeof(AccessTools).Assembly.GetType(n);}
   public static FieldInfo Field(Type t,string n){while(t!=null){var f=t.GetField(n,BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance|BindingFlags.Static);if(f!=null)return f;t=t.BaseType;}return null;}
   public static MethodInfo Method(Type t,string n,Type[] p=null){return p==null?t.GetMethod(n,BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Static|BindingFlags.Instance):t.GetMethod(n,p);}
@@ -79,10 +88,10 @@ namespace UnityEngine {
   public override bool Equals(object o){return ReferenceEquals(this,o);} public override int GetHashCode(){return base.GetHashCode();}
   public static Object FindObjectOfType(Type t){return null;} public static Object[] FindObjectsOfType(Type t){return new Object[0];} public static T[] FindObjectsOfType<T>(){return new T[0];}
  }
- public class Component:Object {public GameObject gameObject; public Transform transform {get{return gameObject.transform;}} public T GetComponent<T>() where T:Component {return gameObject.GetComponent<T>();} public T[] GetComponentsInChildren<T>() where T:Component {return gameObject.GetComponentsInChildren<T>(false);}}
+ public partial class Component:Object {public GameObject gameObject; public Transform transform {get{return gameObject.transform;}} public T GetComponent<T>() where T:Component {return gameObject.GetComponent<T>();} public T[] GetComponentsInChildren<T>() where T:Component {return gameObject.GetComponentsInChildren<T>(false);}}
  public class SkinnedMeshRenderer : Renderer {}
  public class BoxCollider : Component { public bool isTrigger; }
- public class GameObject:Object {
+ public partial class GameObject:Object {
   public static List<GameObject> all=new List<GameObject>(); public bool active=true; public Transform transform; public SceneManagement.Scene scene; public string assetBundle, packageId;
   public GameObject(string n){name=n;transform=new Transform {gameObject=this};all.Add(this);}
   public Dictionary<Type,Component> components=new Dictionary<Type,Component>();
@@ -91,9 +100,10 @@ namespace UnityEngine {
   public T[] GetComponentsInChildren<T>(bool inactive) where T:Component {var result=new List<T>();foreach(var c in components.Values)if(c is T)result.Add((T)c);return result.ToArray();}
   public static GameObject Find(string p){foreach(var g in all)if(g.name==p && g.active && !g.destroyed)return g;return null;}
  }
- public class Transform:Component {public Transform parent; public Dictionary<string,Transform> children=new Dictionary<string,Transform>();public Vector3 position,lossyScale=new Vector3{x=1,y=1,z=1};public bool throwOnParent,syncDuringParent; public int childCount {get{return children.Count;}} public Transform GetChild(int index){int i=0;foreach(var pair in children){if(i==index)return pair.Value;i++;}return null;} public void SetParent(Transform p,bool keep){var n=GetComponent<NetworkObject>();syncDuringParent=n!=null&&n.AutoObjectParentSync;if(throwOnParent)throw new InvalidOperationException("fixture");} public Transform Find(string p){Transform t;return children.TryGetValue(p,out t)?t:null;} }
- public class RectTransform:Transform { public Vector3[] corners=new Vector3[4]; public void GetWorldCorners(Vector3[] into){ if(into==null)return; for(int i=0;i<into.Length && i<corners.Length;i++) into[i]=corners[i]; } }
+ public partial class Transform:Component {public Transform parent; public Dictionary<string,Transform> children=new Dictionary<string,Transform>();public Vector3 position,lossyScale=new Vector3{x=1,y=1,z=1};public bool throwOnParent,syncDuringParent; public int childCount {get{return children.Count;}} public Transform GetChild(int index){int i=0;foreach(var pair in children){if(i==index)return pair.Value;i++;}return null;} public void SetParent(Transform p,bool keep){var n=GetComponent<NetworkObject>();syncDuringParent=n!=null&&n.AutoObjectParentSync;if(throwOnParent)throw new InvalidOperationException("fixture");} public Transform Find(string p){Transform t;return children.TryGetValue(p,out t)?t:null;} }
+ public partial class RectTransform:Transform { public Vector3[] corners=new Vector3[4]; public void GetWorldCorners(Vector3[] into){ if(into==null)return; for(int i=0;i<into.Length && i<corners.Length;i++) into[i]=corners[i]; } }
  public struct Vector3 {
+  public static float Distance(Vector3 a,Vector3 b){return (float)Math.Sqrt((a-b).sqrMagnitude);}
   public float x,y,z;
   public float sqrMagnitude {get{return x*x+y*y+z*z;}}
   public static Vector3 up {get{return new Vector3{y=1};}}
@@ -138,25 +148,24 @@ namespace UnityEngine {
   public void PlayOneShot(AudioClip sample,float scale){lastOneShotScale=scale;}
  }
  public class AudioListener:Component {public static bool pause;public bool isActiveAndEnabled=true;}
- public static class Time {public static float unscaledTime,unscaledDeltaTime,time,realtimeSinceStartup;}
- public static class Mathf {public static float MoveTowards(float a,float b,float c){return Math.Abs(b-a)<=c ? b : a+Math.Sign(b-a)*c;}public static float Lerp(float a,float b,float t){return a+(b-a)*Math.Max(0,Math.Min(1,t));}}
+ public static class Time {public static int frameCount;public static float unscaledTime,unscaledDeltaTime,time,realtimeSinceStartup;}
+ public static partial class Mathf {public static float MoveTowards(float a,float b,float c){return Math.Abs(b-a)<=c ? b : a+Math.Sign(b-a)*c;}public static float Lerp(float a,float b,float t){return a+(b-a)*Math.Max(0,Math.Min(1,t));}}
  public class WaitForSecondsRealtime {public WaitForSecondsRealtime(float x){} }
  public enum AudioType {MPEG}
- public static class Resources {public static List<MenuManager> menus=new List<MenuManager>();public static List<EnemyType> enemies=new List<EnemyType>();public static T[] FindObjectsOfTypeAll<T>(){return typeof(T)==typeof(EnemyType)?(T[])(object)enemies.ToArray():(T[])(object)menus.ToArray();}}
+ public static partial class Resources {public static List<MenuManager> menus=new List<MenuManager>();public static List<EnemyType> enemies=new List<EnemyType>();public static T[] FindObjectsOfTypeAll<T>(){return typeof(T)==typeof(EnemyType)?(T[])(object)enemies.ToArray():(T[])(object)menus.ToArray();}}
 }
 namespace TMPro {
  public enum TextOverflowModes { Overflow, Truncate }
- public class TextMeshProUGUI:UnityEngine.Component {
-  public string text;
+ public class TextMeshProUGUI:TMP_Text {
   public float fontSize=18f, preferredHeight;
   public bool enableAutoSizing;
   public TextOverflowModes overflowMode;
-  public UnityEngine.RectTransform rectTransform;
+  public new UnityEngine.RectTransform rectTransform;
   public void ForceMeshUpdate(bool ignoreActiveState, bool forceTextReparsing) {}
  }
 }
 namespace UnityEngine.InputSystem {public enum Key {None,F6,F7} public class Button {public bool wasPressedThisFrame;} public class Keyboard {public static Keyboard current;public Button this[Key k]{get{return new Button();}}} }
-namespace UnityEngine.SceneManagement {public enum LoadSceneMode {Single} public struct Scene {public string name;public GameObject[] roots;public bool IsValid(){return roots!=null;}public bool isLoaded {get{return roots!=null;}} public GameObject[] GetRootGameObjects(){return roots;}} public static class SceneManager {public static Scene active;public static Scene GetActiveScene(){return active;} public static event Action<Scene,LoadSceneMode> sceneLoaded;} }
+namespace UnityEngine.SceneManagement {public enum LoadSceneMode {Single} public partial struct Scene {public string name;public GameObject[] roots;public bool IsValid(){return roots!=null;}public bool isLoaded {get{return roots!=null;}} public GameObject[] GetRootGameObjects(){return roots;}} public static class SceneManager {public static Scene active;public static Scene GetActiveScene(){return active;} public static event Action<Scene,LoadSceneMode> sceneLoaded;} }
 namespace UnityEngine.Networking {
  public class DownloadHandlerAudioClip {public bool streamAudio;public static AudioClip GetContent(UnityWebRequest x){return new AudioClip();}}
  public class UnityWebRequest:IDisposable {public enum Result {Success} public Result result;public string error;public object downloadHandler=new DownloadHandlerAudioClip();public object SendWebRequest(){return null;}public void Dispose(){} }
@@ -300,6 +309,7 @@ class Harness {
  static void CheckAutoOnlineStartup(){
   var log = new BepInEx.Logging.ManualLogSource();
   var harmony = new HarmonyLib.Harmony("startup-fixture");
+  float before = Time.realtimeSinceStartup;
   AutoOnlineStartup.Install(harmony, log);
   try {
    var after = Method(typeof(AutoOnlineStartup), "AfterPanels");
@@ -309,22 +319,28 @@ class Harness {
    Assert(first.Calls == 0,"Disabled panels must not select Online");
    after.Invoke(null,new object[]{first});
    flagged.Invoke(null,new object[]{first,true});
+   Assert(first.Calls == 0,"Selection must wait for stable controls");
+   first.Tick();
    Assert(first.Calls == 1 && first.Online,"Overlapping callbacks must select Online once");
    var failed = new PreInitSceneScript { Fail = true };
    after.Invoke(null,new object[]{failed});
    after.Invoke(null,new object[]{failed});
+   failed.Tick();
    Assert(failed.Calls == 1 && log.Warnings.Exists(x=>x.Contains("fixture failure")),"Failure must preserve cause and avoid blind retry");
    var next = new PreInitSceneScript();
    after.Invoke(null,new object[]{next});
+   next.Tick();
    Assert(next.Calls == 1 && next.Online,"New scene must not inherit previous failure");
    var manual = new PreInitSceneScript();
    Method(typeof(AutoOnlineStartup), "ObserveChoice").Invoke(null,new object[]{manual});
    after.Invoke(null,new object[]{manual});
+   manual.Tick();
    Assert(manual.Calls == 0,"Manual selection must not be overridden");
-  } finally { harmony.UnpatchSelf(); AutoOnlineStartup.Shutdown(); }
+  } finally { harmony.UnpatchSelf(); AutoOnlineStartup.Shutdown(); Time.realtimeSinceStartup = before; }
   Console.WriteLine("PASS: startup selection callback guards and failure diagnostics.");
  }
  static void Main(){
+  PacingHarness.Run();
   CheckAutoOnlineStartup();
   CheckPatchIsolation();
   var cart = new GameObject("cart").AddComponent<ScanNodeProperties>();
@@ -382,7 +398,9 @@ class Harness {
   foreach(string[] order in orders){
     typeof(PrefabRegistrationFix).GetField("reported",flags).SetValue(null,new HashSet<string>());typeof(PrefabRegistrationFix).GetField("poisonedHashes",flags).SetValue(null,new HashSet<uint>());typeof(PrefabRegistrationFix).GetField("cohorts",flags).SetValue(null,new Dictionary<uint,List<NetworkPrefab>>());
     var list=new NetworkPrefabs();var made=new List<NetworkPrefab>();var first=new NetworkPrefab{Prefab=new GameObject(order[0]),SourcePrefabGlobalObjectIdHash=44};list.NetworkPrefabOverrideLinks[44]=first;made.Add(first);
-    for(int i=1;i<order.Length;i++){var next=new NetworkPrefab{Prefab=new GameObject(order[i]),SourcePrefabGlobalObjectIdHash=44};made.Add(next);Assert((bool)skip.Invoke(null,new object[]{list,next,true}),"Cohort registration did not reach validation");}
+    for(int i=1;i<order.Length;i++){var next=new NetworkPrefab{Prefab=new GameObject(order[i]),SourcePrefabGlobalObjectIdHash=44};made.Add(next);Assert((bool)skip.Invoke(null,new object[]{list,next,true}),"Cohort registration did not reach validation");
+     list.NetworkPrefabOverrideLinks.Add(next.SourcePrefabGlobalObjectIdHash,next);
+    }
     var lines=new List<string>();foreach(var entry in made)lines.Add(entry.Prefab.name+"="+entry.SourcePrefabGlobalObjectIdHash);lines.Sort(StringComparer.Ordinal);string map=string.Join(";",lines.ToArray());
     if(expectedMap==null)expectedMap=map;else Assert(map==expectedMap,"Prefab hash map changed with registration order: "+map);
   }
@@ -394,6 +412,7 @@ class Harness {
   var bare=new GameObject("boxed");var packed=new GameObject("boxed"){packageId="other.pack"};var child=new GameObject("leaf");packed.transform.children["leaf"]=child.transform;
   var identify=typeof(PrefabRegistrationFix).GetMethod("Identity",flags);
   Assert((string)identify.Invoke(null,new object[]{bare})!=(string)identify.Invoke(null,new object[]{packed}),"Hierarchy and package id were ignored");
+  fixLog.Infos.Clear(); // Count only the two map snapshots after registration.
   NetworkManager.Singleton=new NetworkManager {IsServer=true,NetworkConfig=new NetworkConfig{Prefabs=copies}};var round=new RoundManager {currentLevel=new SelectableLevel{PlanetName="Experimentation"}};Method(typeof(PrefabRegistrationFix),"LogLevelNetworkMap").Invoke(null,new object[]{round,58088356,7});Method(typeof(PrefabRegistrationFix),"LogLevelNetworkMap").Invoke(null,new object[]{round,58088356,7});Assert(fixLog.Infos.Count==1&&fixLog.Infos[0].Contains("phase=landing")&&fixLog.Infos[0].Contains("role=host")&&fixLog.Infos[0].Contains("seed=58088356")&&fixLog.Infos[0].Contains("mapHash=")&&fixLog.Infos[0].Contains("zeroHashes=")&&fixLog.Infos[0].Contains("collisions="),"Landing snapshot missing or duplicated");
   var ship=new StartOfRound {currentLevel=new SelectableLevel{PlanetName="Company"},currentLevelID=3};Method(typeof(PrefabRegistrationFix),"LogLobbyNetworkMap").Invoke(null,new object[]{ship});Assert(fixLog.Infos.Count==2&&fixLog.Infos[1].Contains("phase=lobby")&&fixLog.Infos[1].Contains("seed=0")&&fixLog.Infos[1].Contains("Company"),"Lobby snapshot missing");
   var call=new HarmonyLib.CodeInstruction(OpCodes.Call,typeof(GameObject).GetMethod("Find"));var untouched=new HarmonyLib.CodeInstruction(OpCodes.Nop,null);
@@ -406,9 +425,20 @@ class Harness {
 }
 
 // Reflection fixture; Harmony test doubles do not execute actual patches.
-public class PreInitSceneScript {
+public class PreInitSceneScript : MonoBehaviour {
+ public void Start() { }
+ public PreInitSceneScript(){
+  gameObject=new GameObject("Launch");
+  gameObject.scene=new UnityEngine.SceneManagement.Scene {roots=new[]{gameObject}};
+  var button=gameObject.AddComponent<UnityEngine.UI.Button>();
+  button.name="Online"; button.onClick.owner=this;
+ }
+ public void Tick(){
+  if(LastCoroutine==null)return;
+  for(int i=0;i<20;i++){Time.realtimeSinceStartup+=.25f;if(!LastCoroutine.MoveNext())break;}
+ }
  public int Calls; public bool Online, Fail;
  public void SetLaunchPanelsEnabled() {}
  public void SetLaunchPanelsEnabled(bool enabled) {}
- public void ChooseLaunchOption(bool online) { Calls++; Online=online; if(Fail) throw new InvalidOperationException("fixture failure"); }
+ public void ChooseLaunchOption(bool online) { Calls++; Online=online; if(Fail) throw new InvalidOperationException("fixture failure"); gameObject.SetActive(false); }
 }

@@ -85,10 +85,10 @@ namespace CEGACompany
             if (__state == null || log == null) return;
             GraphSnapshot after = ReadGraph(__instance);
             if (after == null) return;
-            log.LogInfo("Facility graph: tiles=" + after.Degrees.Count +
-                " connections=" + __state.Edges + "->" + after.Edges +
-                " deadEndTiles=" + __state.DeadEnds + "->" + after.DeadEnds +
-                "; geometric tile count, including intentional endpoints.");
+            log.LogInfo("CEGA outcome: Facility.Layout op=layout stage=connected reason=geometry" +
+                " tiles=" + after.Degrees.Count + " connectionsBefore=" + __state.Edges +
+                " connectionsAfter=" + after.Edges + " deadEndsBefore=" + __state.DeadEnds +
+                " deadEndsAfter=" + after.DeadEnds);
         }
 
         private sealed class GraphSnapshot

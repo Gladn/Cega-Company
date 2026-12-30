@@ -12,7 +12,7 @@ using UnityEngine.TextCore.LowLevel;
 
 namespace CEGACompany
 {
-    [BepInPlugin("cega.company.russianfont", "CEGA Russian Font", "1.0.12")]
+    [BepInPlugin("cega.company.russianfont", "CEGA Russian Font", "1.0.13")]
     [BepInDependency("gravydevsupreme.xunity.autotranslator", BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency("com.y4ngz.company", BepInDependency.DependencyFlags.SoftDependency)]
     public sealed class RussianFont : BaseUnityPlugin
@@ -142,6 +142,7 @@ namespace CEGACompany
             fallback.ReadFontAssetDefinition();
             registeredFonts = TMP_Settings.fallbackFontAssets;
             registeredFonts.Add(fallback);
+            FontAtlasDiagnostics.SetFallback(fallback);
         }
 
         private void SetFontField(string name, object value)
@@ -163,6 +164,7 @@ namespace CEGACompany
 
         private void DisposeFont()
         {
+            FontAtlasDiagnostics.SetFallback(null);
             if (registeredFonts != null) registeredFonts.Remove(fallback);
             if (fallback != null) Destroy(fallback);
             if (material != null) Destroy(material);

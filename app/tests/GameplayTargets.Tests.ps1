@@ -14,6 +14,13 @@ function Assert-Count($Method,[string]$Pattern,[int]$Expected) {
 }
 try {
     $base=Open-Assembly (Join-Path $managed 'Assembly-CSharp.dll')
+    $schedule = Get-Method ($base.MainModule.GetType('RoundManager')) 'PlotOutEnemiesForNextHour'
+    Assert-Count $schedule '*UnityEngine.Mathf::Clamp(System.Int32,System.Int32,System.Int32)' 1
+    Assert-Count $schedule '*System.Random::Next(System.Int32,System.Int32)' 1
+    Assert-Count $schedule '*RoundManager::AssignRandomEnemyToVent(EnemyVent,System.Single)' 1
+    $dunGen = Open-Assembly (Join-Path $managed 'DunGen.dll')
+    $branches = Get-Method ($dunGen.MainModule.GetType('DunGen.BranchCountHelper')) 'ComputeBranchCounts'
+    if ($branches.Parameters.Count -ne 4 -or $branches.Parameters[3].ParameterType.FullName -ne 'System.Int32[]&') { throw 'Changed DunGen branch plan.' }
     Assert-Count (Get-Method ($base.MainModule.GetType('GameNetcodeStuff.PlayerControllerB')) 'GrabObjectClientRpc') '*UnityEngine.Transform::SetParent(UnityEngine.Transform,System.Boolean)' 2
     $camera=Get-Method ($base.MainModule.GetType('StartOfRound')) 'SwitchCamera'
     Assert-Count $camera '*StormyWeather::SwitchCamera(UnityEngine.Camera)' 1
@@ -26,7 +33,53 @@ try {
     if(!@($base.MainModule.GetType('HUDManager').Fields|Where-Object Name -eq 'totalValueText').Count){throw 'Missing HUDManager.totalValueText field.'}
     $net=Open-Assembly (Join-Path $managed 'Unity.Netcode.Runtime.dll')
     $netPrefabs=$net.MainModule.GetType('Unity.Netcode.NetworkPrefabs')
-    Get-Method $netPrefabs 'AddPrefabRegistration' | Out-Null
+    $register=Get-Method $netPrefabs 'AddPrefabRegistration'
+    Assert-Count $register '*Dictionary*<System.UInt32,Unity.Netcode.NetworkPrefab>::ContainsKey(*)' 1
+    $getHash=Get-Method ($net.MainModule.GetType('Unity.Netcode.NetworkPrefab')) 'get_SourcePrefabGlobalObjectIdHash'
+    $hashReads=@($getHash.Body.Instructions | Where-Object {
+        $_.OpCode.Code -eq 'Ldfld' -and $_.Operand.FullName -eq 'System.UInt32 Unity.Netcode.NetworkObject::GlobalObjectIdHash'
+    })
+    if (!$hashReads.Count) { throw 'Network prefab hash no longer reads its NetworkObject.' }
+    $tmp=Open-Assembly (Join-Path $managed 'Unity.TextMeshPro.dll')
+    $addGlyph=Get-Method ($tmp.MainModule.GetType('TMPro.TMP_FontAsset')) 'TryAddCharacterInternal'
+    if ($addGlyph.FullName -ne 'System.Boolean TMPro.TMP_FontAsset::TryAddCharacterInternal(System.UInt32,TMPro.TMP_Character&)') {
+        throw 'Changed TMP glyph fallback signature.'
+    }
+    Assert-Count $addGlyph '*UnityEngine.Debug::LogWarning(System.Object,UnityEngine.Object)' 1
+    $plugins=Join-Path $ReleaseRoot 'BepInEx/plugins'
+    $loader=Open-Assembly (Join-Path $plugins 'IAmBatby-LethalLevelLoader/LethalLevelLoader.dll')
+    $pick=Get-Method ($loader.MainModule.GetType('LethalLevelLoader.LethalLevelLoaderNetworkManager')) 'GetRandomExtendedDungeonFlowServerRpc'
+    Assert-Count $pick '*DungeonManager::GetValidExtendedDungeonFlows(LethalLevelLoader.ExtendedLevel,System.Boolean)' 1
+    $insanity=Open-Assembly (Join-Path $plugins 'CptDristyler-InsanityModV81/InsanityMod/InsanityMod.dll')
+    $tick=Get-Method ($insanity.MainModule.GetType('InsanityMod.Managers.InsanityManager')) 'Tick'
+    Assert-Count $tick '*ModConfig::get_InsanityRateInFacility()' 1
+    Assert-Count $tick '*InsanityModifiers::ComputeBonusRate(*)' 1
+    $cats=(Open-Assembly (Join-Path $plugins 'Jordo-NeedyCats/NeedyCats.dll')).MainModule.GetType('NeedyCats.NeedyCatProp')
+    $load=$cats.NestedTypes | Where-Object Name -like '<NetworkSafeLoadItemSaveData>*'
+    if (@($load).Count -ne 1) { throw 'Changed NeedyCats save iterator.' }
+    $checks=@((Get-Method $load 'MoveNext').Body.Instructions | Where-Object {
+        $_.OpCode.Code -eq 'Ldfld' -and $_.Operand.Name -eq 'CatNames' -and $_.Operand.FieldType.IsArray -and
+        $_.Next.OpCode.Code -eq 'Ldlen' -and $_.Next.Next.OpCode.Code -eq 'Conv_I4' -and
+        $_.Next.Next.Next.OpCode.Code -in 'Ble','Ble_S'
+    })
+    if ($checks.Count -ne 1) { throw 'Changed NeedyCats name check. Review CatSaveIndex before updating.' }
+    $cruiser=(Open-Assembly (Join-Path $plugins 'DiggC-CruiserImproved/CruiserImproved/DiggC.CruiserImproved.dll')).MainModule.GetType('CruiserImproved.Network.NetworkSync')
+    $unlocks=(Open-Assembly (Join-Path $plugins 'explodingMods-LethalMoonUnlocks/LethalMoonUnlocks.dll')).MainModule.GetType('LethalMoonUnlocks.NetworkManager')
+    foreach ($site in @(@($cats,'OnDestroy','remove_OnClientConnectedCallback'),@($cruiser,'Cleanup','remove_OnClientDisconnectCallback'),@($unlocks,'IsServer','get_IsServer'))) {
+        $calls=@((Get-Method $site[0] $site[1]).Body.Instructions | Where-Object {
+            $_.OpCode.Code -eq 'Callvirt' -and $_.Operand.DeclaringType.FullName -eq 'Unity.Netcode.NetworkManager' -and $_.Operand.Name -eq $site[2]
+        })
+        if ($calls.Count -ne 1) { throw "Changed disconnect call site for $($site[2])." }
+    }
+    $trigger=(Open-Assembly (Join-Path $plugins 'XuXiaolan-CodeRebirth/CodeRebirth/CodeRebirth.dll')).MainModule.GetType('CodeRebirth.src.MiscScripts.BetterCooldownTrigger')
+    Get-Method $trigger 'OnEnable' | Out-Null
+    $cleanup=(Get-Method $trigger 'OnDisable').Body.Instructions
+    $unsubscribe=@($cleanup | Where-Object {
+        $_.OpCode.Code -eq 'Call' -and $_.Operand.FullName -eq 'StartOfRound StartOfRound::get_Instance()' -and
+        $_.Next.OpCode.Code -eq 'Ldfld' -and $_.Next.Operand.Name -eq 'playerTeleportedEvent'
+    })
+    if ($unsubscribe.Count -ne 1 -or $cleanup[$cleanup.Count - 1].OpCode.Code -ne 'Ret') { throw 'Changed CodeRebirth cleanup.' }
+    Write-Host 'PASS: v81 prefab ID, TMP glyph lookup, saved cat index, disconnect callbacks and CodeRebirth cleanup sites.'
     if(!@($netPrefabs.Properties|Where-Object Name -eq 'Prefabs').Count){throw 'Missing NetworkPrefabs.Prefabs property.'}
     $stage=$net.MainModule.GetType('Unity.Netcode.NetworkBehaviour').Fields|Where-Object Name -eq '__rpc_exec_stage'
     $enum=$net.MainModule.GetType($stage.FieldType.FullName)

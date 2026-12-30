@@ -12,8 +12,8 @@ using UnityEngine;
 using Object=UnityEngine.Object;
 
 namespace UnityEngine {
- public class Behaviour:Component {public bool enabled {get;set;} public Behaviour(){enabled=true;}}
- public class MonoBehaviour:Behaviour {public IEnumerator LastCoroutine;public object StartCoroutine(IEnumerator x){LastCoroutine=x;return null;} public void StopAllCoroutines(){} }
+ public class Behaviour:Component {public bool isActiveAndEnabled {get{return enabled && gameObject!=null && gameObject.activeInHierarchy;}} public bool enabled {get;set;} public Behaviour(){enabled=true;}}
+ public class MonoBehaviour:Behaviour {public IEnumerator LastCoroutine;public Coroutine StartCoroutine(IEnumerator x){LastCoroutine=x;return new Coroutine();} public void StopCoroutine(Coroutine c){LastCoroutine=null;} public void StopAllCoroutines(){} }
  public class Camera:Behaviour {}
  public class Collider:Component {public Component Parent;public T GetComponentInParent<T>() where T:Component {return Parent as T;}}
  public enum QueryTriggerInteraction { Ignore }
@@ -24,20 +24,23 @@ namespace UnityEngine {
   public static bool CheckCapsule(Vector3 a,Vector3 b,float radius,int mask,QueryTriggerInteraction query){return Blocked||a.x>3;}
  }
  public class Renderer:Behaviour {} public class MeshRenderer:Renderer {} public class Light:Behaviour {} public enum AudioRolloffMode {Linear} public class Material:Object {}
- public static class Random {public static float Range(float a,float b){return a;}public static int Range(int a,int b){return a;}}
+ public static class Random {public static float value;public static float Range(float a,float b){return a;}public static int Range(int a,int b){return a;}}
  public class ParticleSystem:Component {public bool isPlaying;public float speed;public void Stop(){isPlaying=false;}public void Play(){isPlaying=true;} public MainModule main {get{return new MainModule(this);}}public struct MainModule {ParticleSystem p;public MainModule(ParticleSystem p){this.p=p;}public float simulationSpeed {get{return p.speed;}set{p.speed=value;}}} }
  public enum LogType {Error,Warning,Log}
  public static class Application {public static event Action<string,string,LogType> logMessageReceived;}
 }
 namespace Unity.Netcode {
  public enum Stage {Send,Execute}
- public class NetworkBehaviour:MonoBehaviour {public bool IsServer,IsSpawned=true;public Stage __rpc_exec_stage;}
- public class NetworkManager {public static NetworkManager Singleton;public bool IsServer,IsListening;public NetworkConfig NetworkConfig=new NetworkConfig();}
+ public class NetworkBehaviour:MonoBehaviour {public ulong NetworkObjectId;public bool IsServer,IsSpawned=true;public Stage __rpc_exec_stage;}
+ public class NetworkManager {
+  public bool IsHost {get;set;}
+  public event System.Action<ulong> OnClientConnectedCallback,OnClientDisconnectCallback;public static NetworkManager Singleton;public bool IsServer,IsListening;public NetworkConfig NetworkConfig=new NetworkConfig();}
  public class NetworkObject:Component {public bool IsSpawned=true,AutoObjectParentSync=true;}
  public class NetworkVariable<T> {T value;public bool AllowWrite=true;public int Writes;public NetworkVariable(T x){value=x;}public T Value {get{return value;}set{if(!AllowWrite)throw new Exception("Client wrote server variable");this.value=value;Writes++;}}public void Receive(T x){value=x;}}
 }
 namespace GameNetcodeStuff {
  public class PlayerControllerB:NetworkBehaviour {
+  public GrabbableObject currentlyHeldObjectServer;
   public bool isPlayerDead,isPlayerControlled=true,disconnectedMidGame,isInsideFactory,isInHangarShipRoom;
   public int currentSuitID;
   public string playerUsername;
@@ -50,14 +53,14 @@ namespace GameNetcodeStuff {
  }
 }
 public class GrabbableObject:NetworkBehaviour {public bool isHeld,isInShipRoom;}
-public class EnemyAI:NetworkBehaviour {public AudioSource creatureVoice;public bool isEnemyDead;public UnityEngine.AI.NavMeshAgent agent;}
+public class FlowermanAI:EnemyAI {}
+public class EnemyAI:NetworkBehaviour {public bool movingTowardsTargetPlayer;public AudioSource creatureVoice;public bool isEnemyDead;public UnityEngine.AI.NavMeshAgent agent;}
 public class MaskedPlayerEnemy:EnemyAI {
  public GameObject[] maskTypes;
  public MeshRenderer[] maskEyesGlow,meshRenderers;
  public SkinnedMeshRenderer[] skinnedMeshRenderers;
  public Light maskEyesGlowLight;
  public PlayerControllerB mimickingPlayer;
- public ulong NetworkObjectId;
  public int Suit, SuitWrites;
  public void SetSuit(int suit) { Suit=suit; SuitWrites++; }
  public void Start() {}
@@ -65,20 +68,21 @@ public class MaskedPlayerEnemy:EnemyAI {
 }
 public class EnemyAICollisionDetect:Component {public EnemyAI mainScript;}
 namespace UnityEngine.AI {
- public class NavMeshAgent:Behaviour {public bool isActiveAndEnabled=true;public int agentTypeID,areaMask=-1;}
+ public class NavMeshAgent:Behaviour {public new bool isActiveAndEnabled=true;public int agentTypeID,areaMask=-1;}
  public struct NavMeshQueryFilter {public int agentTypeID,areaMask;}
  public struct NavMeshHit {public Vector3 position;}
  public static class NavMesh {public const int AllAreas=-1;public static bool Found;public static bool SamplePosition(Vector3 p,out NavMeshHit hit,float radius,NavMeshQueryFilter filter){hit=new NavMeshHit{position=p};return Found;} public static bool SamplePosition(Vector3 p,out NavMeshHit hit,float radius,int mask){return SamplePosition(p,out hit,radius,new NavMeshQueryFilter());}}
 }
 public class EnemyType:Object {public string enemyName;public int MaxCount;}
 public class SpawnableEnemyWithRarity {public EnemyType enemyType;public int rarity;public SpawnableEnemyWithRarity(){}public SpawnableEnemyWithRarity(EnemyType e,int r){enemyType=e;rarity=r;} }
-public class SelectableLevel:Object {public string PlanetName;public bool spawnEnemiesAndScrap=true;public List<SpawnableEnemyWithRarity> Enemies=new List<SpawnableEnemyWithRarity>();}
-public class RoundManager:NetworkBehaviour {public static RoundManager Instance;public SelectableLevel currentLevel;public GameObject mapPropsContainer;public GameObject[] insideAINodes;public void GenerateNewFloor(){} }
+public enum LevelWeatherType {None, Eclipsed}
+public class SelectableLevel:Object {public string PlanetName;public LevelWeatherType currentWeather;public bool spawnEnemiesAndScrap=true;public List<SpawnableEnemyWithRarity> Enemies=new List<SpawnableEnemyWithRarity>();}
+public partial class RoundManager:NetworkBehaviour {public static RoundManager Instance;public SelectableLevel currentLevel;public GameObject mapPropsContainer;public GameObject[] insideAINodes;public void GenerateNewFloor(){} }
 public class PlayerPhysicsRegion:MonoBehaviour {public Transform physicsTransform;public bool disablePhysicsRegion;}
-public class StartOfRound:NetworkBehaviour {public static StartOfRound Instance;public bool inShipPhase,shipHasLanded;public int collidersRoomMaskDefaultAndPlayers,currentLevelID=-1,randomMapSeed;public SelectableLevel currentLevel;public PlayerControllerB[] allPlayerScripts;public PlayerControllerB localPlayerController;public Camera spectateCamera;public UnlockableList unlockablesList;public GameObject audioListener;public Dissonance.DissonanceComms voiceChatModule;public System.Collections.Generic.List<PlayerPhysicsRegion> CurrentPlayerPhysicsRegions;}
+public class StartOfRound:NetworkBehaviour {public object playerTeleportedEvent;public static StartOfRound Instance;public bool inShipPhase,shipHasLanded,isChallengeFile;public int collidersRoomMaskDefaultAndPlayers,currentLevelID=-1,randomMapSeed;public SelectableLevel currentLevel;public PlayerControllerB[] allPlayerScripts;public PlayerControllerB localPlayerController;public Camera spectateCamera;public UnlockableList unlockablesList;public GameObject audioListener;public Dissonance.DissonanceComms voiceChatModule;public System.Collections.Generic.List<PlayerPhysicsRegion> CurrentPlayerPhysicsRegions;}
 public class UnlockableList {public List<object> unlockables=new List<object>();}
 public class GameNetworkManager:Object {public static GameNetworkManager Instance;public PlayerControllerB localPlayerController;}
-public class TimeOfDay:Object {public static TimeOfDay Instance;}
+public class TimeOfDay:Object {public static TimeOfDay Instance; public float lengthOfHours;}
 public class EnemyVent:NetworkBehaviour {public RoundManager roundManager;}
 public class Meteor {public int phase;public GameObject meteorObject,distantSprite;public ParticleSystem fireParticle,fireParticle2;}
 public class MeteorShowers:NetworkBehaviour {public List<Meteor> meteors=new List<Meteor>();}
